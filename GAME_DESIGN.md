@@ -1,0 +1,205 @@
+# Game Design Doc: Top-Down Tactical Shooter (Rent & Contracts)
+
+Nov 27, 2026 · @Sajeev
+
+## Pitch
+
+You are a veteran just trying to pay rent in a city that keeps getting more expensive. Take contracts, break into procedurally generated buildings, get paid, and pay rent. Miss rent or die on a mission and the run is over; your score is the number of days you survived.
+
+**Pillars**
+
+- **Lethal and readable:** you and enemies die quickly. Hits land on layered body zones, so deaths should feel like your own mistake.
+- **Money is the clock:** rent rises over time, so standing still loses. Every contract is a risk-versus-reward choice.
+- **Quiet versus loud:** noise and line of sight drive enemy behaviour. Guns are a resource decision, not a default.
+- **Fast retries, short missions:** a mission takes 2 to 5 minutes, so a 30-day run fits in one session.
+
+**References:** Intravenous II (stealth and loadout planning), Hotline Miami (pace and one-hit lethality), Streets of Rogue (procedural levels and systemic play), Project Zomboid (survive as many days as possible).
+
+## Core loop and rules
+
+Each day you pick one contract, play it, and get paid. A mission takes one in-game day. Rent comes due every 7 days and rises each cycle.
+
+1. **Morning:** review cash, wounds and the rent countdown, then choose a contract from the board.
+2. **Loadout:** buy or equip gear and optional recon, within your budget.
+3. **Mission:** infiltrate, complete the objective, extract. You may abort at the exit for a reduced payout.
+4. **Payout:** earn the contract fee plus bonuses, minus the fixer's cut.
+5. **Evening:** pay recurring costs (medical, ammo, upgrades), advance the day, and pay rent if it is due.
+
+**Lose conditions**
+
+- You die on a mission, with no replacement character.
+- You cannot pay rent on rent day.
+
+**Score:** days survived, shown on the game-over screen with the cause of death or eviction.
+
+## Systems
+
+**Character.** A single ex-military veteran. There is no hired help and no replacement if you die. The background justifies competence (steady aim, quiet movement) but not durability. Starting kit: a basic pistol, a knife and no armor.
+
+**Combat.** Top-down movement with mouse aim. Player and enemies die quickly: hits are resolved against layered body zones (see below). Weapon classes: silenced pistol, pistol, shotgun, melee, throwables. Every gunshot generates a noise event.
+
+**Body zones.** The player and every enemy are built from zones layered on top of each other in a top-down view, for example the chest above the legs. When a bullet hits, take every zone that overlaps the impact point and pick one at random among them, weighted by each zone's visible area, so a hit is far more likely to land on the chest than on the head. Each zone has its own effect:
+
+| Zone | Effect of a hit |
+| --- | --- |
+| Head | Lethal |
+| Chest | Lethal unless covered by an armor plate, which breaks instead |
+| Arms | Never lethal. Aim sways and becomes harder to control; may drop the weapon; bleeding |
+| Legs | Never lethal. Movement becomes slower and harder to control (stumbling, drifting); bleeding |
+
+The same rules apply to enemies, so a guard hit in the legs can be slowed rather than killed. Zone sizes, weights and effects live in the config file.
+
+**Enemy AI.** Vision cones with line-of-sight blocked by walls and doors. States: idle or patrol, suspicious (heard noise), alert (saw player), search. Alerted enemies alert nearby allies.
+
+**Contracts.** A contract is an objective, a building type, a client, a pay rate and 0 to 3 modifiers. Objectives: assassinate, steal, plant, rescue, sabotage, wipe out. Modifiers: blackout, rain (louder footsteps), extra guards, time limit (on some contracts only; missions have no timer by default). Bonus objectives (silent, no civilians, fast) add pay. Difficulty and pay are shown before accepting.
+
+**Clients.** Contracts come from underground fixers, private security firms and gangs. Later in a run (tunable, for example after day 15), a wealthy individual may broker a personal deal with the player directly: rarer contracts with high pay and strings attached.
+
+**Economy.** Income is contract pay. Costs are rent, medical bills, ammo, armor, recon and upgrades. Rent rises every cycle so upgrades are required to keep up.
+
+**Wounds.** Non-lethal hits cause lasting wounds by zone (see the table above) that persist across days until treated for money. Arm and leg wounds never kill on their own, but they make aiming and moving harder and less controllable. Medical bills are meant to be a real drain on your cash. A small body diagram on the HUD shows which zones are injured.
+
+**Heat.** Loud or messy missions raise heat, which makes later contracts harder and some clients unavailable. Heat decays over days.
+
+**Morality scale (Fear vs Professionalism).** The most important secondary system. One scale tracks how you play, persists across the whole run, and is shown in the hub. It moves after every mission based on who you killed, who you spared and how clean the job was. Neither end is the right answer; each changes how enemies behave and how missions feel.
+
+|  | Fear | Professionalism |
+| --- | --- | --- |
+| Rises when | You get kills, civilian or legitimate | You minimise deaths, especially non-combatants (non-lethal takedowns, clean extractions) |
+| Enemy behaviour | More likely to run away | More likely to surrender |
+| Mission feel | Messier: fleeing guards raise alarms, civilians panic | Tighter and cleaner: fewer complications, calmer civilians |
+
+Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Professionalism). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
+
+**Safety nets (all cost money).** Armor plates that cover one body zone and absorb a single hit before breaking. A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
+
+**Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, carrying two guns, a slow-motion burst.
+
+## Tech and conventions for Claude Code
+
+Build a browser game in TypeScript with Vite and Phaser 3. It runs with one command, is easy to share, and iterates fast. Put these rules in a `CLAUDE.md` at the project root.
+
+- Keep game logic (AI, economy, contract generation) separate from rendering, so it can be tested without the canvas.
+- Use a seeded random number generator everywhere. Any run or building must be reproducible from its seed.
+- Keep content in data files (JSON or TS objects): weapons, upgrades, contract types, modifiers, enemy types.
+- Build one milestone at a time. Each ends playable, committed, and with a short note of what to try. Do not build ahead.
+- Placeholder art only: coloured shapes and simple sprites until the game is fun.
+- Add a debug overlay (toggled with a key) showing vision cones, noise radius, seed and FPS.
+
+## Milestones
+
+Each milestone ends in something you can play. Give Claude Code one prompt at a time, test it, then move on.
+
+### M0: Scaffold
+
+**Goal:** a running project and a moving player.
+
+**Scope:** Vite, TypeScript and Phaser project. A single room with walls. WASD movement with collision and a camera. `CLAUDE.md` with the conventions above. Git repository.
+
+**Done when:** `npm run dev` opens a room and the player moves smoothly and cannot walk through walls.
+
+> Prompt: Set up a Vite + TypeScript + Phaser 3 project for a top-down tactical shooter. Create CLAUDE.md with these conventions: \[paste the conventions\]. Add one room with walls and a player square that moves with WASD and collides with walls. Initialise git and commit.
+
+### M1: Shooting and dying
+
+**Goal:** the core feel. Move, aim, shoot, die, retry.
+
+**Scope:** mouse aim. Pistol with fire rate and bullets that stop at walls. Player and enemies have layered body zones (head, chest, arms, legs). A hit picks a random zone among those overlapping the impact point, weighted by zone area. Head and chest hits are lethal; arm and leg hits cause wounds. Press R to restart instantly.
+
+**Done when:** a restart takes under a second and shooting feels responsive.
+
+> Prompt: Add mouse aiming and a pistol. Bullets travel fast and stop at walls. Add 3 stationary enemies that shoot at the player on sight. Give the player and enemies layered body zones (head, chest, arms, legs). On a hit, pick a random zone among those overlapping the impact point, weighted by zone area. Head and chest hits kill; arm and leg hits apply a wound effect. Put zone sizes and effects in the config file. Press R to restart the room immediately. Keep everything tunable in one config file.
+
+### M2: Enemy AI with sight and sound
+
+**Goal:** enemies that can be sneaked past or provoked.
+
+**Scope:** vision cones blocked by walls. Noise events from gunshots with a radius. States: patrol, suspicious, alert, search. Alerted enemies warn nearby allies. A silenced pistol with a small noise radius. Debug overlay for cones and noise.
+
+**Done when:** you can sneak past a guard, lure one with noise, and cause a fight that spreads to nearby enemies.
+
+> Prompt: Add enemy AI with vision cones blocked by walls, and a noise system where gunshots emit a noise event with a radius. Enemies move through patrol, suspicious, alert and search states. Alerted enemies alert allies within a radius. Add a silenced pistol with a much smaller noise radius. Add a debug overlay toggled with F1 that draws cones and noise radii.
+
+### M3: Procedural building
+
+**Goal:** a different building every time, from a seed.
+
+**Scope:** generate a floor plan from hand-made room prefabs. Doors that open and close. Enemy and loot placement. A start point and an extraction point. The same seed gives the same building.
+
+**Done when:** you can load 10 different seeds, each one is fully connected, and the start can always reach the exit.
+
+> Prompt: Generate a building layout from a seed by stitching room prefabs together with doors. Place enemies, a start point and an extraction point. Add a test that generates 200 seeds and checks every building is fully connected and the exit is reachable. Show the seed on screen and let me enter one.
+
+### M4: One complete mission
+
+**Goal:** a mission with a beginning, an objective and an end.
+
+**Scope:** one objective type (assassinate a target). Win by reaching the exit after completing it. Mission result screen with a payout figure. Optional bonus: no alarms triggered.
+
+**Done when:** you can start a mission, complete it or die, and see a result screen.
+
+> Prompt: Add a mission structure on top of the procedural building. The first objective is to kill a marked target and then reach the exit. Show a result screen with success or failure, payout, and a bonus for never raising an alarm. Keep objectives in a data-driven format so more can be added later.
+
+### M5: Days, rent and game over
+
+**Goal:** the run structure that makes the game a survival game.
+
+**Scope:** a hub screen with a contract board of 3 randomly generated contracts. A day counter. Cash. Rent due every 7 days and rising each cycle. Game over on mission death or missed rent, with a days-survived score. Save the best score.
+
+**Done when:** you can play a full run from day 1 until you die or get evicted, and the game-over screen shows your days survived.
+
+> Prompt: Add a hub screen showing day, cash and days until rent. Generate 3 contracts per day with different pay and difficulty, shown before accepting. Choosing one starts a mission and advances the day. On rent day, deduct rent (rising each cycle) or end the run. On mission death, end the run. Show a game-over screen with days survived and cause, and keep a best score in local storage.
+
+### M6: Morality scale
+
+**Goal:** how you play changes how the game plays back.
+
+**Scope:** civilians in some buildings. A morale value per enemy. Flee and surrender behaviours: fleeing enemies run for exits or raise the alarm, surrendered enemies drop their weapon and can be ignored or tied up. A Fear to Professionalism scale that moves after each mission from combatant kills, civilian kills, non-lethal takedowns and accepted surrenders. The scale is shown in the hub and shifts enemy morale thresholds and mission complications.
+
+**Done when:** after a few violent missions guards visibly run, after a few clean ones they surrender, and the hub shows where you sit on the scale.
+
+> Prompt: Add civilians to some buildings and a morale value to each enemy. Add flee and surrender behaviours: fleeing enemies run for an exit or raise the alarm, surrendered enemies drop their weapon and stop fighting. Add a persistent scale from Fear to Professionalism that moves after each mission based on combatant kills, civilian kills (weighted more heavily), non-lethal takedowns and accepted surrenders. Show it in the hub. Higher Fear makes enemies more likely to flee and missions messier; higher Professionalism makes enemies more likely to surrender and missions cleaner. Keep all weights and thresholds in the config file.
+
+### M7: Gear, costs and wounds
+
+**Goal:** make money matter between missions.
+
+**Scope:** a shop with weapons, ammo and armor plates that cover one body zone. Recon you can buy per contract (guard count, floor plan hints). Medical bills and a wound system that persists until treated. Arm and leg wounds never kill but make aiming and moving harder and less controllable. A small HUD body diagram shows which zones are injured. Recurring daily costs.
+
+**Done when:** you regularly face choices like skipping armor to afford rent, and wounds change how the next mission plays.
+
+> Prompt: Add a shop and loadout step before missions with weapons, ammo and armor plates that each cover one body zone and absorb one hit. Add paid recon per contract. Persist the wounds from arm, leg and torso hits across days (arm: aim sway, leg: harder, less controllable movement, torso: bleeding). Limb wounds never kill. Add a small HUD body diagram showing which zones are injured, and a medical cost to remove each wound. Add daily upkeep costs. Keep all prices and effects in data files and tune them so a careful player can survive about 10 days.
+
+### M8: Upgrades, heat and variety
+
+**Goal:** replayability and longer runs.
+
+**Scope:** 6 to 8 sidegrade upgrades. Heat that rises with noise and kills and falls over days. Contract modifiers (blackout, rain, extra guards, time limit). Two or three more objective types (steal, plant, rescue). Two or three more building types.
+
+**Done when:** two runs in a row feel different, and a 20-day run is possible.
+
+> Prompt: Add a data-driven upgrade list with sidegrades (silent steps, door-kick stun, noise decoy, wall-sight pulse, second weapon slot, slow-motion burst). Add heat that affects the contract board and decays daily. Add contract modifiers and three new objective types. Add two new building templates. Rebalance rent growth so runs of 20 or more days are possible.
+
+### M9: Safety nets and polish
+
+**Goal:** make the failure feel fair and the game feel finished.
+
+**Scope:** the single-use revive item, pawn shop and loan shark (with interest and nasty contracts). Abort-at-exit for a partial payout. Sound effects and basic juice (screen shake, muzzle flash, hit feedback). A run recap screen and daily-seed mode. A balance pass using logged results.
+
+**Done when:** a new player understands why they died, a comeback is possible but costly, and a daily seed produces the same run for everyone.
+
+> Prompt: Add a revive item, pawn shop and loan shark with interest and risky contracts. Add abort-at-exit with partial pay. Add sound and basic game feel effects. Add a run recap screen and a daily-seed mode. Log per-run stats (days, cause of death, cash, contract choices) so I can tune balance.
+
+### M10: Faction reputation (late addition)
+
+**Goal:** clients become factions that remember you.
+
+**Scope:** three factions that issue contracts. Reputation rises and falls with the contracts you take and how you complete them, and is influenced by the morality scale (some factions respect Fear, others pay for Professionalism). Reputation changes pay, which contracts appear, and whether rivals target you.
+
+**Done when:** helping one faction visibly changes what the others offer, and a long run has different faction relationships each time.
+
+> Prompt: Add three factions as contract clients. Track a reputation value for each that changes with contracts completed, contracts against them, and the player's Fear or Professionalism score. Reputation affects contract pay, which contracts appear on the board, and whether a faction sends rival contracts or hits against the player. Keep faction definitions in data files.
+
+## Out of scope
+
+**Out of scope for now:** multiplayer, a story and dialogue, final art and music. Faction reputation is deferred to the last milestone (M10).
