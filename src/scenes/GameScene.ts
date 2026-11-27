@@ -1,8 +1,13 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { ENEMY_TYPES } from '../data/enemies';
-import { TEST_ROOM } from '../data/rooms';
+import { LOOT } from '../data/loot';
+import { DIFFICULTIES, MISSION_TYPES } from '../data/missionTags';
+import { PREFABS } from '../data/prefabs';
 import { WEAPONS, type WeaponData } from '../data/weapons';
+import { generateBuilding } from '../logic/building';
+import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
+import { openSeedPrompt } from '../ui/seedPrompt';
 import {
   guardCanSee,
   lineOfFireClear,
@@ -22,8 +27,8 @@ import { shotAngle, spawnBullet, stepBullet, type Bullet, type BulletEvent, type
 import { hasLineOfSight, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
 import { findPath } from '../logic/pathfinding';
-import { parseRoom, type Room } from '../logic/room';
-import { parseSeed, randomSeed, Rng } from '../logic/rng';
+import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
+import { Rng } from '../logic/rng';
 import { aimSway, shotSpread, stumble, woundedMoveParams } from '../logic/wounds';
 
 type WasdKeys = Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
@@ -60,9 +65,29 @@ interface NoiseRing extends Noise {
   age: number; // ms
 }
 
+interface DoorView {
+  door: Door;
+  open: boolean;
+  block: Phaser.GameObjects.Rectangle; // static physics body while closed
+  gfx: Phaser.GameObjects.Graphics;
+}
+
+interface LootView {
+  pos: Vec2;
+  value: number;
+  name: string;
+  view: Phaser.GameObjects.Rectangle;
+}
+
 export class GameScene extends Phaser.Scene {
+  private seed!: SeedInfo;
   private room!: Room;
   private rng!: Rng;
+  private doors: DoorView[] = [];
+  private blockers: Rect[] = []; // walls plus closed doors: what stops sight and bullets
+  private loot: LootView[] = [];
+  private cash = 0;
+  private promptOpen = false;
   private combat!: CombatConfig;
   private world!: AiWorld;
   private keys!: WasdKeys;
@@ -91,7 +116,7 @@ export class GameScene extends Phaser.Scene {
   private crosshair!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Text;
   private banner!: Phaser.GameObjects.Text;
-  private outcome: 'clear' | 'dead' | null = null;
+  private outcome: 'extracted' | 'dead' | null = null;
 
   private debugText!: Phaser.GameObjects.Text;
   private debugGfx!: Phaser.GameObjects.Graphics;
@@ -102,11 +127,20 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { seed?: number }): void {
-    const seedParam = new URLSearchParams(window.location.search).get('seed');
-    const seed = data.seed ?? (seedParam ? parseSeed(seedParam) : randomSeed());
-    this.rng = new Rng(seed);
+  init(data: { seed?: SeedInfo }): void {
+    this.seed = data.seed ?? this.seedFromUrl() ?? randomSeedInfo();
+    // Keep the address bar in sync so a reload, or a copied link, gives the same building.
+    const url = new URL(window.location.href);
+    url.searchParams.set('seed', formatSeed(this.seed));
+    window.history.replaceState(null, '', url);
+    // Combat randomness (hit zones, spread) gets its own stream from the full seed.
+    this.rng = new Rng(deriveSeed(formatSeed(this.seed), 'combat'));
     // Scene instances are reused on restart, so reset every per-run field here.
+    this.doors = [];
+    this.blockers = [];
+    this.loot = [];
+    this.cash = 0;
+    this.promptOpen = false;
     this.elapsed = 0;
     this.fireCooldown = 0;
     this.shotBuffer = 0;
@@ -129,7 +163,8 @@ export class GameScene extends Phaser.Scene {
       maxRange: CONFIG.bullets.maxRange,
       wounds: CONFIG.wounds,
     };
-    this.room = parseRoom(TEST_ROOM, CONFIG.tileSize);
+    const building = generateBuilding(this.seed, CONFIG.building, CONFIG.difficulty[this.seed.difficulty], PREFABS, LOOT);
+    this.room = parseRoom(building.data, CONFIG.tileSize);
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
 
@@ -140,9 +175,12 @@ export class GameScene extends Phaser.Scene {
     for (const w of this.room.walls) {
       walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4));
     }
+    const doorBlocks = this.createDoors();
+    this.createLoot();
 
     this.createPlayer(walls);
-    this.createEnemies(walls);
+    this.physics.add.collider(this.playerProxy, doorBlocks);
+    this.createEnemies(walls, doorBlocks);
 
     this.bulletGfx = this.add.graphics().setDepth(6);
     this.indicatorGfx = this.add.graphics().setDepth(8);
@@ -162,11 +200,99 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- setup
 
+  private seedFromUrl(): SeedInfo | null {
+    const text = new URLSearchParams(window.location.search).get('seed');
+    if (!text) return null;
+    const parsed = parseSeedString(text);
+    if (!parsed.ok) console.warn(`Ignoring seed in URL: ${parsed.error}`);
+    return parsed.ok ? parsed.seed : null;
+  }
+
+  private loadSeed(seed: SeedInfo): void {
+    this.scene.restart({ seed });
+  }
+
+  private openPrompt(): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    openSeedPrompt({
+      current: formatSeed(this.seed),
+      submit: (text) => {
+        const parsed = parseSeedString(text);
+        if (!parsed.ok) return parsed.error;
+        this.time.delayedCall(0, () => this.loadSeed(parsed.seed));
+        return null;
+      },
+      close: () => {
+        this.promptOpen = false;
+        kb.enabled = true;
+        kb.resetKeys();
+      },
+    });
+  }
+
+  private createDoors(): Phaser.Physics.Arcade.StaticGroup {
+    const group = this.physics.add.staticGroup();
+    for (const door of this.room.doors) {
+      const r = door.rect;
+      const block = this.add.rectangle(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, 0x000000, 0);
+      group.add(block);
+      const gfx = this.add.graphics().setDepth(4);
+      const view: DoorView = { door, open: false, block, gfx };
+      this.doors.push(view);
+      this.drawDoor(view);
+    }
+    this.updateBlockers();
+    return group;
+  }
+
+  private createLoot(): void {
+    for (const l of this.room.loot) {
+      const item = LOOT.find((x) => x.id === l.item)!;
+      const view = this.add.rectangle(l.pos.x, l.pos.y, 10, 10, 0xf1c40f).setStrokeStyle(2, 0x7a5c00).setRotation(Math.PI / 4).setDepth(3);
+      this.tweens.add({ targets: view, scale: 1.25, yoyo: true, repeat: -1, duration: 600 });
+      this.loot.push({ pos: l.pos, value: item.value, name: item.name, view });
+    }
+  }
+
+  private updateBlockers(): void {
+    this.blockers = [...this.room.walls, ...this.doors.filter((d) => !d.open).map((d) => d.door.rect)];
+  }
+
+  private setDoor(d: DoorView, open: boolean): void {
+    if (d.open === open) return;
+    d.open = open;
+    (d.block.body as Phaser.Physics.Arcade.StaticBody).enable = !open;
+    this.drawDoor(d);
+    this.updateBlockers();
+  }
+
+  /** E: open or close the nearest door in reach, unless someone is standing in it. */
+  private toggleNearestDoor(): void {
+    if (!this.player.alive) return;
+    let best: DoorView | null = null;
+    let bestD: number = CONFIG.doors.interactRadius;
+    for (const d of this.doors) {
+      const dist = Math.hypot(d.door.centre.x - this.player.pos.x, d.door.centre.y - this.player.pos.y);
+      if (dist <= bestD) (best = d), (bestD = dist);
+    }
+    if (!best) return;
+    if (best.open) {
+      const c = best.door.centre;
+      const chars = [this.player, ...this.enemies.map((e) => e.guard.char)].filter((ch) => ch.alive);
+      if (chars.some((ch) => Math.hypot(ch.pos.x - c.x, ch.pos.y - c.y) < CONFIG.doors.blockedRadius)) return;
+    }
+    this.setDoor(best, !best.open);
+  }
+
   private makeAiWorld(): AiWorld {
     const ts = CONFIG.tileSize;
     const clearance = CONFIG.pathfinding.clearance;
     return {
-      los: (a, b) => hasLineOfSight(a, b, this.room.walls),
+      los: (a, b) => hasLineOfSight(a, b, this.blockers),
       clearShot: (shooter, target) =>
         lineOfFireClear(
           shooter.char.pos,
@@ -207,7 +333,7 @@ export class GameScene extends Phaser.Scene {
     this.redraw(this.player, this.playerGfx, CONFIG.colors.player);
   }
 
-  private createEnemies(walls: Phaser.Physics.Arcade.StaticGroup): void {
+  private createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const e = CONFIG.enemy;
     const type = ENEMY_TYPES[e.type];
     this.room.guards.forEach((spawn, i) => {
@@ -221,6 +347,7 @@ export class GameScene extends Phaser.Scene {
       body.setImmovable(true); // you cannot shove guards around
       body.setCollideWorldBounds(true);
       this.physics.add.collider(proxy, walls);
+      this.physics.add.collider(proxy, doorBlocks);
       this.physics.add.collider(this.playerProxy, proxy);
 
       const gfx = this.add.graphics();
@@ -248,7 +375,10 @@ export class GameScene extends Phaser.Scene {
     // capture=true stops the browser opening its help page on F1.
     kb.addKey(K.F1, true).on('down', () => this.setDebug(!this.debugVisible));
     // Same seed on retry, so a room plays out the same way given the same inputs.
-    kb.addKey(K.R).on('down', () => this.scene.restart({ seed: this.rng.seed }));
+    kb.addKey(K.R).on('down', () => this.loadSeed(this.seed));
+    kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
+    kb.addKey(K.ENTER).on('down', () => this.openPrompt());
+    kb.addKey(K.E).on('down', () => this.toggleNearestDoor());
     kb.addKey(K.ONE).on('down', () => this.selectSlot(0));
     kb.addKey(K.TWO).on('down', () => this.selectSlot(1));
     kb.addKey(K.Q).on('down', () => this.selectSlot((this.slot + 1) % this.slots.length));
@@ -262,12 +392,24 @@ export class GameScene extends Phaser.Scene {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
     this.add
-      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | R restart | F1 debug', {
+      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door | R restart | F1 debug', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#888888',
       })
       .setOrigin(1, 0)
+      .setScrollFactor(0)
+      .setDepth(1000);
+    const s = this.seed;
+    this.add
+      .text(
+        CONFIG.view.width - 8,
+        CONFIG.view.height - 8,
+        `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${MISSION_TYPES[s.mission]}  |  Enter: type seed  N: new`,
+        { ...style, align: 'right' },
+      )
+      .setPadding(6, 4, 6, 4)
+      .setOrigin(1, 1)
       .setScrollFactor(0)
       .setDepth(1000);
     this.banner = this.add
@@ -294,6 +436,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- frame
 
   update(_time: number, deltaMs: number): void {
+    if (this.outcome === 'extracted') return; // world frozen on the result banner
     const dt = Math.min(deltaMs, 100) / 1000;
     this.elapsed += dt;
     const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
@@ -376,6 +519,14 @@ export class GameScene extends Phaser.Scene {
     const speedMul = CONFIG.wounds.leg.speedMulPerWound ** g.char.wounds.leg;
     const out = updateGuard(g, this.player, this.world, CONFIG.ai, dt, speedMul);
     e.body.setVelocity(out.velocity.x, out.velocity.y);
+    // Guards open closed doors they walk into; they do not close them behind them.
+    if (out.velocity.x !== 0 || out.velocity.y !== 0) {
+      for (const d of this.doors) {
+        if (d.open) continue;
+        const dist = Math.hypot(d.door.centre.x - g.char.pos.x, d.door.centre.y - g.char.pos.y);
+        if (dist <= CONFIG.doors.guardOpenRadius) this.setDoor(d, true);
+      }
+    }
     if (out.fire) this.fire(g.char, g.weapon, g.type.extraSpread);
     e.view.setPosition(g.char.pos.x, g.char.pos.y);
     e.view.setRotation(g.char.facing + aimSway(this.elapsed, g.char.wounds, CONFIG.wounds, g.char.swayPhase));
@@ -402,7 +553,7 @@ export class GameScene extends Phaser.Scene {
   private updateBullets(dt: number): void {
     const chars = [this.player, ...this.enemies.map((e) => e.guard.char)];
     for (const b of this.bullets) {
-      for (const ev of stepBullet(b, dt, this.room.walls, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
+      for (const ev of stepBullet(b, dt, this.blockers, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
         this.onBulletEvent(b, ev);
       }
     }
@@ -474,6 +625,14 @@ export class GameScene extends Phaser.Scene {
   /** Walk over a dropped gun to take it, if you have an empty slot. */
   private updatePickups(): void {
     if (!this.player.alive) return;
+    const reach = CONFIG.player.pickupRadius;
+    this.loot = this.loot.filter((l) => {
+      if (Math.hypot(l.pos.x - this.player.pos.x, l.pos.y - this.player.pos.y) > reach) return true;
+      this.cash += l.value;
+      this.floatText(l.pos, `${l.name} +$${l.value}`, '#f1c40f');
+      l.view.destroy();
+      return false;
+    });
     const empty = this.slots.indexOf(null);
     if (empty < 0) return;
     const i = this.drops.findIndex(
@@ -487,14 +646,28 @@ export class GameScene extends Phaser.Scene {
   }
 
   private checkEnd(): void {
-    // A bullet already in flight can still kill you after the room is cleared, so death overrides.
-    if (this.outcome === 'dead') return;
+    if (this.outcome) return;
     if (!this.player.alive) {
       this.outcome = 'dead';
-      this.banner.setText(`YOU DIED\n${this.player.deathCause ?? ''}\n\nR to retry`).setColor('#ff6b6b').setVisible(true);
-    } else if (this.outcome === null && this.enemies.every((e) => !e.guard.char.alive)) {
-      this.outcome = 'clear';
-      this.banner.setText(`ROOM CLEAR\n${this.elapsed.toFixed(1)}s\n\nR to restart`).setColor('#8fe388').setVisible(true);
+      this.banner
+        .setText(`YOU DIED\n${this.player.deathCause ?? ''}\n\nR retry  |  N new building`)
+        .setColor('#ff6b6b')
+        .setVisible(true);
+      return;
+    }
+    const exit = this.room.exit;
+    const p = this.player.pos;
+    if (exit && p.x >= exit.x && p.x <= exit.x + exit.w && p.y >= exit.y && p.y <= exit.y + exit.h) {
+      // Objectives arrive in M4; for now reaching the exit ends the run.
+      this.outcome = 'extracted';
+      this.physics.pause();
+      const down = this.enemies.filter((e) => !e.guard.char.alive).length;
+      this.banner
+        .setText(
+          `EXTRACTED\n${this.elapsed.toFixed(1)}s  |  loot $${this.cash}  |  guards down ${down}/${this.enemies.length}\n\nR replay  |  N new building`,
+        )
+        .setColor('#8fe388')
+        .setVisible(true);
     }
   }
 
@@ -608,7 +781,9 @@ export class GameScene extends Phaser.Scene {
       .map((s, i) => `${i === this.slot ? '>' : ' '}${i + 1} ${s ? s.name : '(empty)'}`)
       .join('  ');
     const hint = this.player.armed ? '' : '  [walk over a gun]';
-    this.hud.setText(`${slots}${hint}  |  arm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${this.enemies.length}`);
+    this.hud.setText(
+      `${slots}${hint}\narm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${this.enemies.length}  |  loot $${this.cash}`,
+    );
   }
 
   private setDebug(visible: boolean): void {
@@ -624,14 +799,24 @@ export class GameScene extends Phaser.Scene {
     const hit = this.lastHit
       ? `${this.lastHit.target}: ${this.lastHit.res.candidates.map((c) => `${c.id} ${c.weight.toFixed(0)}`).join(', ') || 'none'}`
       : '-';
-    const states = this.enemies.map((e) => {
-      const g = e.guard;
-      return `  ${g.name.padEnd(8)} ${g.char.alive ? g.state.padEnd(10) : 'dead      '} aw ${g.awareness.toFixed(2)}`;
-    });
+    // Buildings can hold dozens of guards, so list only the ones that are not calm.
+    const counts: Record<string, number> = {};
+    for (const e of this.enemies) {
+      const st = e.guard.char.alive ? e.guard.state : 'dead';
+      counts[st] = (counts[st] ?? 0) + 1;
+    }
+    const states = [
+      `  ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}`,
+      ...this.enemies
+        .filter((e) => e.guard.char.alive && e.guard.state !== 'idle' && e.guard.state !== 'patrol')
+        .slice(0, 8)
+        .map((e) => `  ${e.guard.name.padEnd(9)} ${e.guard.state.padEnd(10)} aw ${e.guard.awareness.toFixed(2)}`),
+    ];
     this.debugText.setText(
       [
         `FPS   ${this.game.loop.actualFps.toFixed(0)}`,
-        `seed  ${this.rng.seed}`,
+        `seed  ${formatSeed(this.seed)}`,
+        `map   ${this.room.cols}x${this.room.rows} tiles, ${this.room.doors.length} doors (${this.doors.filter((d) => d.open).length} open)`,
         `pos   ${b.center.x.toFixed(0)}, ${b.center.y.toFixed(0)}`,
         `noise ${this.weapon ? `${this.weapon.noiseRadius}px shot, ${this.weapon.impactNoiseRadius}px impact` : '-'}`,
         `last hit candidates (visible area)`,
@@ -693,7 +878,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i <= rays; i++) {
       const a = gd.char.facing - fov / 2 + (fov * i) / rays;
       const end = { x: o.x + Math.cos(a) * sightRange, y: o.y + Math.sin(a) * sightRange };
-      const t = segmentWallsT(o, end, this.room.walls) ?? 1;
+      const t = segmentWallsT(o, end, this.blockers) ?? 1;
       pts.push({ x: o.x + (end.x - o.x) * t, y: o.y + (end.y - o.y) * t });
     }
     g.fillStyle(color, 0.12);
@@ -710,5 +895,52 @@ export class GameScene extends Phaser.Scene {
     g.lineStyle(1, 0xffffff, 0.04);
     for (let c = 0; c <= this.room.cols; c++) g.lineBetween(c * ts, 0, c * ts, this.room.heightPx);
     for (let r = 0; r <= this.room.rows; r++) g.lineBetween(0, r * ts, this.room.widthPx, r * ts);
+
+    // Start: a faint blue square. Extraction: a pulsing green pad with a label.
+    const s = this.room.spawn;
+    g.fillStyle(CONFIG.colors.player.chest, 0.15);
+    g.fillRect(s.x - ts / 2, s.y - ts / 2, ts, ts);
+    const exit = this.room.exit;
+    if (exit) {
+      const pad = this.add
+        .rectangle(exit.x + exit.w / 2, exit.y + exit.h / 2, exit.w, exit.h, CONFIG.exit.color, 0.35)
+        .setStrokeStyle(2, CONFIG.exit.color)
+        .setDepth(1);
+      this.tweens.add({ targets: pad, alpha: 0.5, yoyo: true, repeat: -1, duration: 700 });
+      this.add
+        .text(exit.x + exit.w / 2, exit.y - 4, 'EXIT', {
+          fontFamily: 'monospace',
+          fontSize: '11px',
+          color: '#2ecc71',
+          stroke: '#000000',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(8);
+    }
+  }
+
+  /** Closed: a solid panel across the gap. Open: the panel swung against the wall. */
+  private drawDoor(d: DoorView): void {
+    const g = d.gfx;
+    const r = d.door.rect;
+    const ts = CONFIG.tileSize;
+    const thick = 6;
+    g.clear();
+    if (!d.open) {
+      g.fillStyle(0x8d6e63, 1);
+      g.lineStyle(1, 0x3e2723, 1);
+      if (d.door.inVerticalWall) {
+        g.fillRect(r.x + (ts - thick) / 2, r.y, thick, ts);
+        g.strokeRect(r.x + (ts - thick) / 2, r.y, thick, ts);
+      } else {
+        g.fillRect(r.x, r.y + (ts - thick) / 2, ts, thick);
+        g.strokeRect(r.x, r.y + (ts - thick) / 2, ts, thick);
+      }
+    } else {
+      g.fillStyle(0x8d6e63, 0.5);
+      if (d.door.inVerticalWall) g.fillRect(r.x + ts - thick / 2, r.y - ts + 4, thick / 2, ts - 4);
+      else g.fillRect(r.x - ts + 4, r.y + ts - thick / 2, ts - 4, thick / 2);
+    }
   }
 }

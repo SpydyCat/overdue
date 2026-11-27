@@ -1,8 +1,11 @@
-// Hand-made room layouts. Legend:
+// The room format the game plays on. Buildings are generated into this format by
+// logic/building.ts from the prefabs in data/prefabs.ts. Row legend:
 //   #  wall
-//   .  floor
-//   P  player spawn (floor)
-// Guards are listed separately in tile coordinates (col, row). Facing is in degrees, 0 = east,
+//   D  door (starts closed)
+//   P  player spawn
+//   X  extraction point
+//   anything else is floor
+// Guards and loot are listed in tile coordinates (col, row). Facing is in degrees, 0 = east,
 // 90 = south. A guard with a route walks it in a loop; without one it holds its post.
 export interface GuardSpawn {
   tile: [number, number];
@@ -10,51 +13,14 @@ export interface GuardSpawn {
   route?: [number, number][];
 }
 
+export interface LootSpawn {
+  tile: [number, number];
+  item: string; // id in data/loot.ts
+}
+
 export interface RoomData {
   id: string;
   rows: string[];
   guards: GuardSpawn[];
+  loot?: LootSpawn[];
 }
-
-export const TEST_ROOM: RoomData = {
-  id: 'test-room',
-  rows: [
-    '########################################',
-    '#......................................#',
-    '#......................................#',
-    '#...#####..................#####.......#',
-    '#...#..........................#.......#',
-    '#...#..........................#.......#',
-    '#......................................#',
-    '#..............######..................#',
-    '#..............#....#..................#',
-    '#..............#....#..................#',
-    '#......................................#',
-    '#......................................#',
-    '#######..##########....###########..####',
-    '#........#........................#....#',
-    '#........#........................#....#',
-    '#........#.........P..............#....#',
-    '#........#........................#....#',
-    '#........#.....##.........##......#....#',
-    '#........#.....##.........##......#....#',
-    '#......................................#',
-    '#........#........................#....#',
-    '#........#........................#....#',
-    '#........#.....##.........##......#....#',
-    '#........#.....##.........##......#....#',
-    '#........#........................#....#',
-    '#........#........................#....#',
-    '#........###########..#############....#',
-    '#......................................#',
-    '#......................................#',
-    '########################################',
-  ],
-  guards: [
-    { tile: [6, 4], facing: 0 }, // top-left alcove
-    { tile: [17, 8], facing: 90 }, // inside the U, looking out
-    { tile: [37, 14], facing: 90, route: [[37, 14], [37, 27]] }, // east corridor
-    { tile: [10, 1], facing: 0, route: [[10, 1], [34, 1]] }, // north corridor
-    { tile: [2, 28], facing: 0, route: [[2, 28], [37, 28]] }, // south corridor
-  ],
-};

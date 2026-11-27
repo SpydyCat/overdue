@@ -31,6 +31,28 @@ export class Rng {
     if (items.length === 0) throw new Error('pick from empty array');
     return items[Math.floor(this.next() * items.length)];
   }
+
+  /** Pick by relative weight. */
+  weighted<T>(items: readonly T[], weight: (item: T) => number): T {
+    const total = items.reduce((t, i) => t + weight(i), 0);
+    if (items.length === 0 || total <= 0) throw new Error('weighted pick from empty set');
+    let roll = this.next() * total;
+    for (const i of items) {
+      roll -= weight(i);
+      if (roll < 0) return i;
+    }
+    return items[items.length - 1];
+  }
+
+  /** Shuffled copy (Fisher-Yates). */
+  shuffle<T>(items: readonly T[]): T[] {
+    const out = [...items];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(this.next() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
 }
 
 /** Seed from a string (e.g. typed by the player) or a number. */

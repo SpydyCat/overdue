@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { ENEMY_TYPES } from '../src/data/enemies';
-import { TEST_ROOM } from '../src/data/rooms';
 import { WEAPONS } from '../src/data/weapons';
 import {
   guardCanSee,
@@ -16,10 +15,7 @@ import {
   type Guard,
 } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
-import { hasLineOfSight } from '../src/logic/geometry';
 import type { Vec2 } from '../src/logic/movement';
-import { findPath } from '../src/logic/pathfinding';
-import { parseRoom } from '../src/logic/room';
 import { Rng } from '../src/logic/rng';
 
 const AI = CONFIG.ai;
@@ -184,31 +180,5 @@ describe('patrol', () => {
     expect(maxX).toBeGreaterThan(200 - AI.waypointReach - 1);
     run(g, hidden, 3);
     expect(g.char.pos.x).toBeLessThan(150); // heading back
-  });
-});
-
-describe('test room', () => {
-  const room = parseRoom(TEST_ROOM, CONFIG.tileSize);
-  const world: AiWorld = {
-    los: (a, b) => hasLineOfSight(a, b, room.walls),
-    clearShot: () => true,
-    findPath: (a, b) => findPath(room, room.walls, CONFIG.tileSize, a, b, CONFIG.pathfinding.clearance),
-    randomFloorNear: () => null,
-    rng: new Rng(1),
-  };
-
-  it('no guard can see the spawn at the start', () => {
-    expect(room.guards.length).toBeGreaterThanOrEqual(3);
-    for (const s of room.guards) {
-      expect(guardCanSee(guardAt(s.pos, s.facing, s.route), room.spawn, world, AI)).toBe(false);
-    }
-  });
-
-  it('every patrol route is walkable', () => {
-    for (const s of room.guards) {
-      for (let i = 0; i < s.route.length; i++) {
-        expect(world.findPath(s.route[i], s.route[(i + 1) % s.route.length])).not.toBeNull();
-      }
-    }
   });
 });

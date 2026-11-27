@@ -96,6 +96,36 @@ export const CONFIG = {
     friendlyFireMargin: 6, // px beyond an ally's hit radius that blocks a guard's shot
   },
 
+  /** Procedural buildings: a grid of cells, merged into rooms filled from data/prefabs.ts. */
+  building: {
+    cellW: 12, // tiles per cell including one shared wall line
+    cellH: 10,
+    cols: [3, 5], // min, max cells across
+    rows: [2, 4], // min, max cells down
+    shapeWeights: { '1x1': 6, '2x1': 2, '1x2': 2, '2x2': 1 }, // how often each room size is tried
+    extraDoorChance: 0.3, // chance each extra adjacency gets a door, making loops
+    lootChance: 0.5, // chance a room (not the start room) gets one loot item
+    doorMargin: 2, // tiles kept clear of wall corners when placing a door
+  },
+
+  /** Per seed difficulty tag. Guards are placed per eligible room (every room but the start). */
+  difficulty: {
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2 },
+    MDM: { guardsPerRoom: 1.0, patrolChance: 0.35, minGuards: 3 },
+    HRD: { guardsPerRoom: 1.5, patrolChance: 0.45, minGuards: 5 },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 8 },
+  },
+
+  doors: {
+    interactRadius: 44, // px from door centre for E to work
+    guardOpenRadius: 30, // px, a moving guard opens a closed door this close
+    blockedRadius: 20, // px, a door will not close on someone standing in it
+  },
+
+  exit: {
+    color: 0x2ecc71,
+  },
+
   pathfinding: {
     clearance: 12, // px, body radius used when smoothing paths
   },

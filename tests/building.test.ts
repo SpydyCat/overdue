@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../src/config';
+import { DIFFICULTIES } from '../src/data/missionTags';
+import { PREFABS } from '../src/data/prefabs';
+import { guardCanSee, makeGuard } from '../src/logic/ai';
+import { makeCharacter } from '../src/logic/character';
+import { ENEMY_TYPES } from '../src/data/enemies';
+import { WEAPONS } from '../src/data/weapons';
+import { hasLineOfSight } from '../src/logic/geometry';
+import { findPath } from '../src/logic/pathfinding';
+import { Rng } from '../src/logic/rng';
+import { parseRoom, type Room } from '../src/logic/room';
+import { baseCode } from '../src/logic/seed';
+import { building } from './helpers';
+
+const TS = CONFIG.tileSize;
+const DIFFS = Object.keys(DIFFICULTIES);
+// 200 seeds spread over all four difficulties.
+const SEEDS = Array.from({ length: 200 }, (_, i) => `${baseCode(i * 2654435761 + 17)}-${DIFFS[i % 4]}-SSNT-NLL`);
+
+/** Every non-wall tile reachable from (x, y), walking through doors. */
+function flood(room: Room, start: [number, number]): Set<string> {
+  const seen = new Set([start.join(',')]);
+  const stack = [start];
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const k = `${x + dx},${y + dy}`;
+      if (!room.isWall(x + dx, y + dy) && !seen.has(k)) {
+        seen.add(k);
+        stack.push([x + dx, y + dy]);
+      }
+    }
+  }
+  return seen;
+}
+
+const tileOf = (p: { x: number; y: number }): [number, number] => [Math.floor(p.x / TS), Math.floor(p.y / TS)];
+
+describe('prefabs', () => {
+  const { cellW, cellH } = CONFIG.building;
+  for (const pf of PREFABS) {
+    it(`${pf.id} is well formed`, () => {
+      const w = pf.size[0] * cellW - 1;
+      const h = pf.size[1] * cellH - 1;
+      expect(pf.rows).toHaveLength(h);
+      for (const r of pf.rows) expect(r).toHaveLength(w);
+      // Clear outer ring, so doors can go anywhere along a wall.
+      pf.rows.forEach((r, y) =>
+        [...r].forEach((c, x) => {
+          if (x === 0 || y === 0 || x === w - 1 || y === h - 1) expect(c, `${pf.id} ${x},${y}`).not.toBe('#');
+        }),
+      );
+      // All floor connected.
+      const room = parseRoom({ id: pf.id, rows: pf.rows.map((r, y) => (y === 0 ? 'P' + r.slice(1) : r)), guards: [] }, TS);
+      const floor = pf.rows.join('').replace(/#/g, '').length;
+      expect(flood(room, [0, 0]).size).toBe(floor);
+    });
+  }
+
+  it('every room size the generator may pick has a prefab', () => {
+    for (const [shape, weight] of Object.entries(CONFIG.building.shapeWeights)) {
+      if (weight > 0) expect(PREFABS.some((p) => `${p.size[0]}x${p.size[1]}` === shape), shape).toBe(true);
+    }
+  });
+});
+
+describe('building generation over 200 seeds', () => {
+  it('the same seed always gives the same building', () => {
+    for (const s of SEEDS.slice(0, 40)) expect(building(s)).toEqual(building(s));
+  });
+
+  it('every building is fully connected and the exit is reachable from the start', () => {
+    for (const s of SEEDS) {
+      const room = parseRoom(building(s).data, TS);
+      const reach = flood(room, tileOf(room.spawn));
+      const floor = room.rows * room.cols - building(s).data.rows.join('').split('').filter((c) => c === '#').length;
+      expect(reach.size, s).toBe(floor);
+      expect(reach.has(tileOf({ x: room.exit!.x, y: room.exit!.y }).join(',')), s).toBe(true);
+    }
+  });
+
+  it('guards stand on floor, away from the start room, and none can see the start', () => {
+    const type = ENEMY_TYPES.guard;
+    for (const s of SEEDS) {
+      const b = building(s);
+      const room = parseRoom(b.data, TS);
+      const blockers = [...room.walls, ...room.doors.map((d) => d.rect)]; // doors start closed
+      const world = {
+        los: (a: { x: number; y: number }, c: { x: number; y: number }) => hasLineOfSight(a, c, blockers),
+        clearShot: () => true,
+        findPath: () => null,
+        randomFloorNear: () => null,
+        rng: new Rng(1),
+      };
+      const startTiles = new Set(b.rooms[b.startRoom].floor.map((t) => t.join(',')));
+      const seen = new Set<string>();
+      for (const g of room.guards) {
+        const t = tileOf(g.pos).join(',');
+        expect(startTiles.has(t), `${s} guard in start room`).toBe(false);
+        expect(seen.has(t), `${s} two guards on ${t}`).toBe(false);
+        seen.add(t);
+        const guard = makeGuard(makeCharacter('g', 'enemy', g.pos, g.facing, 14, 0), 'g', type, WEAPONS.pistol, g.route);
+        expect(guardCanSee(guard, room.spawn, world, CONFIG.ai), s).toBe(false);
+      }
+      const diff = CONFIG.difficulty[s.split('-')[1] as keyof typeof CONFIG.difficulty];
+      expect(room.guards.length, s).toBeGreaterThanOrEqual(diff.minGuards);
+    }
+  });
+
+  it('patrol routes are walkable', () => {
+    for (const s of SEEDS.slice(0, 60)) {
+      const room = parseRoom(building(s).data, TS);
+      for (const g of room.guards) {
+        for (let i = 0; i < g.route.length; i++) {
+          const path = findPath(room, room.walls, TS, g.route[i], g.route[(i + 1) % g.route.length], CONFIG.pathfinding.clearance);
+          expect(path, s).not.toBeNull();
+        }
+      }
+    }
+  });
+
+  it('changing the difficulty or mission tag keeps the layout and loot, and only the guards change', () => {
+    let fewer = 0;
+    for (let i = 0; i < 50; i++) {
+      const base = baseCode(i * 7919 + 3);
+      const easy = building(`${base}-ESY-SSNT-NLL`);
+      const hard = building(`${base}-PSB-RSCU-NLL`);
+      expect(hard.data.rows).toEqual(easy.data.rows);
+      expect(hard.data.loot).toEqual(easy.data.loot);
+      expect(building(`${base}-ESY-DSTYR-NLL`).data.guards).toEqual(easy.data.guards);
+      if (easy.data.guards.length < hard.data.guards.length) fewer++;
+    }
+    expect(fewer).toBe(50);
+  });
+
+  it('produces varied buildings', () => {
+    const layouts = new Set(SEEDS.map((s) => building(s).data.rows.join('\n')));
+    expect(layouts.size).toBeGreaterThan(190);
+  });
+});

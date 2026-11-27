@@ -75,6 +75,16 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 **Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, carrying two guns, a slow-motion burst.
 
+**Seeds.** Every mission seed ends in three tags, so players can tell at a glance what they are sharing, for example `K7Q2XM-MDM-SSNT-NLL`:
+
+| Tag | Values |
+| --- | --- |
+| Difficulty | Easy `ESY`, Medium `MDM`, Hard `HRD`, Impossible `PSB` |
+| Mission type | Rescue `RSCU`, Intel `NTLL`, Assassinate `SSNT`, Destroy `DSTYR` |
+| Special parameters | `NLL` for none. Later ones (for example a time limit or armed civilians) are joined with `+` |
+
+The code before the tags decides the building layout and loot on its own, so a player can change the difficulty or mission type and keep the same building. The difficulty tag decides the guards.
+
 ## Tech and conventions for Claude Code
 
 Build a browser game in TypeScript with Vite and Phaser 3. It runs with one command, is easy to share, and iterates fast. Put these rules in a `CLAUDE.md` at the project root.

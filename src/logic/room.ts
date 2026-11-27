@@ -1,4 +1,4 @@
-// Turns ASCII room data into wall rectangles and spawn points. No Phaser here.
+// Turns ASCII room data into wall rectangles, doors, spawn and exit points. No Phaser here.
 import type { RoomData } from '../data/rooms';
 import type { Vec2 } from './movement';
 
@@ -9,17 +9,31 @@ export interface Rect {
   h: number;
 }
 
+export interface Door {
+  col: number;
+  row: number;
+  centre: Vec2;
+  rect: Rect; // the whole tile, which blocks movement, sight and bullets while closed
+  /** True when the door sits in a vertical wall line (you walk through it left-right). */
+  inVerticalWall: boolean;
+}
+
 export interface Room {
+  id: string;
   cols: number;
   rows: number;
   widthPx: number;
   heightPx: number;
   walls: Rect[]; // in pixels
-  spawn: { x: number; y: number }; // pixel centre of spawn tile
+  doors: Door[];
+  spawn: Vec2; // pixel centre of spawn tile
+  exit: Rect | null; // extraction tile
   guards: { pos: Vec2; facing: number; route: Vec2[] }[]; // pixels and radians
+  loot: { pos: Vec2; item: string }[];
   isWall(col: number, row: number): boolean;
 }
 
+/** Legend: # wall, D door (floor tile with a door), P player spawn, X extraction, anything else floor. */
 export function parseRoom(data: RoomData, tileSize: number): Room {
   const rows = data.rows.length;
   const cols = data.rows[0]?.length ?? 0;
@@ -30,25 +44,41 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
 
   const grid = data.rows.map((r) => [...r].map((c) => c === '#'));
   const isWall = (c: number, r: number) => r < 0 || r >= rows || c < 0 || c >= cols || grid[r][c];
+  const tileCentre = (c: number, r: number): Vec2 => ({ x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize });
 
-  let spawn: { x: number; y: number } | null = null;
-  data.rows.forEach((r, row) => {
-    const col = r.indexOf('P');
-    if (col >= 0) spawn = { x: (col + 0.5) * tileSize, y: (row + 0.5) * tileSize };
-  });
+  let spawn: Vec2 | null = null;
+  let exit: Rect | null = null;
+  const doors: Door[] = [];
+  data.rows.forEach((line, row) =>
+    [...line].forEach((ch, col) => {
+      if (ch === 'P') spawn = tileCentre(col, row);
+      if (ch === 'X') exit = { x: col * tileSize, y: row * tileSize, w: tileSize, h: tileSize };
+      if (ch === 'D') {
+        doors.push({
+          col,
+          row,
+          centre: tileCentre(col, row),
+          rect: { x: col * tileSize, y: row * tileSize, w: tileSize, h: tileSize },
+          inVerticalWall: isWall(col, row - 1) && isWall(col, row + 1),
+        });
+      }
+    }),
+  );
   if (!spawn) throw new Error(`room ${data.id} has no spawn (P)`);
 
-  const centre = ([c, r]: [number, number]): Vec2 => {
-    if (isWall(c, r)) throw new Error(`room ${data.id}: guard tile ${c},${r} is not floor`);
-    return { x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize };
+  const floor = ([c, r]: [number, number], what: string): Vec2 => {
+    if (isWall(c, r)) throw new Error(`room ${data.id}: ${what} tile ${c},${r} is not floor`);
+    return tileCentre(c, r);
   };
   const guards = data.guards.map((g) => ({
-    pos: centre(g.tile),
+    pos: floor(g.tile, 'guard'),
     facing: (g.facing * Math.PI) / 180,
-    route: (g.route ?? []).map(centre),
+    route: (g.route ?? []).map((t) => floor(t, 'route')),
   }));
+  const loot = (data.loot ?? []).map((l) => ({ pos: floor(l.tile, 'loot'), item: l.item }));
 
   return {
+    id: data.id,
     cols,
     rows,
     widthPx: cols * tileSize,
@@ -59,8 +89,11 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
       w: r.w * tileSize,
       h: r.h * tileSize,
     })),
+    doors,
     spawn,
+    exit,
     guards,
+    loot,
     isWall,
   };
 }

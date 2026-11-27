@@ -16,6 +16,7 @@ The full design is in `GAME_DESIGN.md`. Read it before starting any work, and fo
 - TypeScript + Vite + Phaser 3. The game runs with `npm run dev`.
 - Keep game logic (AI, economy, contract generation, morality scale) separate from rendering so it can be tested without the canvas.
 - Use a seeded random number generator everywhere. Any run or building must be reproducible from its seed.
+- Seeds look like `K7Q2XM-MDM-SSNT-NLL`: a code, then difficulty, mission type and special-parameter tags (see Seeds in `GAME_DESIGN.md`). The layout must depend only on the code, so changing a tag keeps the building.
 - Keep content in data files (weapons, upgrades, contract types, modifiers, enemy types). Keep tunable numbers (zone sizes, weights, prices, rent growth) in one config file.
 - Add a debug overlay toggled with F1 that shows vision cones, noise radius, seed and FPS.
 

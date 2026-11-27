@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { TEST_ROOM } from '../src/data/rooms';
 import { clearPath, findPath, findTilePath } from '../src/logic/pathfinding';
 import { parseRoom } from '../src/logic/room';
+import { building } from './helpers';
 
-const room = parseRoom(TEST_ROOM, CONFIG.tileSize);
+const room = parseRoom(building('K7Q2XM-MDM-SSNT-NLL').data, CONFIG.tileSize);
 const C = CONFIG.pathfinding.clearance;
 
 describe('pathfinding', () => {
   it('finds a path around walls that keeps clear of them', () => {
     const from = room.spawn;
-    const to = { x: 2.5 * 32, y: 1.5 * 32 };
+    const exit = room.exit!;
+    const to = { x: exit.x + exit.w / 2, y: exit.y + exit.h / 2 };
     const path = findPath(room, room.walls, 32, from, to, C)!;
     expect(path).not.toBeNull();
     expect(path[path.length - 1]).toEqual(to);
