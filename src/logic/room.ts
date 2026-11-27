@@ -15,6 +15,7 @@ export interface Room {
   heightPx: number;
   walls: Rect[]; // in pixels
   spawn: { x: number; y: number }; // pixel centre of spawn tile
+  enemies: { x: number; y: number }[]; // pixel centres of enemy tiles
   isWall(col: number, row: number): boolean;
 }
 
@@ -36,6 +37,13 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
   });
   if (!spawn) throw new Error(`room ${data.id} has no spawn (P)`);
 
+  const enemies: { x: number; y: number }[] = [];
+  data.rows.forEach((r, row) =>
+    [...r].forEach((ch, col) => {
+      if (ch === 'E') enemies.push({ x: (col + 0.5) * tileSize, y: (row + 0.5) * tileSize });
+    }),
+  );
+
   return {
     cols,
     rows,
@@ -48,6 +56,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
       h: r.h * tileSize,
     })),
     spawn,
+    enemies,
     isWall,
   };
 }

@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --open",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && node scripts/real-cwd.mjs vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "node scripts/real-cwd.mjs vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

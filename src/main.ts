@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CONFIG } from './config';
 import { GameScene } from './scenes/GameScene';
 
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
   width: CONFIG.view.width,
@@ -13,3 +13,6 @@ new Phaser.Game({
   physics: { default: 'arcade', arcade: { debug: false } },
   scene: [GameScene],
 });
+
+// Dev-only handle for poking at the running game from the console.
+if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
