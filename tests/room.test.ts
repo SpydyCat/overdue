@@ -38,6 +38,6 @@ describe('room parsing', () => {
   });
 
   it('rejects ragged rows', () => {
-    expect(() => parseRoom({ id: 'bad', rows: ['###', '#P', '###'] }, 32)).toThrow();
+    expect(() => parseRoom({ id: 'bad', rows: ['###', '#P', '###'], guards: [] }, 32)).toThrow();
   });
 });

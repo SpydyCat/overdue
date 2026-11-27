@@ -1,5 +1,6 @@
 // Turns ASCII room data into wall rectangles and spawn points. No Phaser here.
 import type { RoomData } from '../data/rooms';
+import type { Vec2 } from './movement';
 
 export interface Rect {
   x: number;
@@ -15,7 +16,7 @@ export interface Room {
   heightPx: number;
   walls: Rect[]; // in pixels
   spawn: { x: number; y: number }; // pixel centre of spawn tile
-  enemies: { x: number; y: number }[]; // pixel centres of enemy tiles
+  guards: { pos: Vec2; facing: number; route: Vec2[] }[]; // pixels and radians
   isWall(col: number, row: number): boolean;
 }
 
@@ -37,12 +38,15 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
   });
   if (!spawn) throw new Error(`room ${data.id} has no spawn (P)`);
 
-  const enemies: { x: number; y: number }[] = [];
-  data.rows.forEach((r, row) =>
-    [...r].forEach((ch, col) => {
-      if (ch === 'E') enemies.push({ x: (col + 0.5) * tileSize, y: (row + 0.5) * tileSize });
-    }),
-  );
+  const centre = ([c, r]: [number, number]): Vec2 => {
+    if (isWall(c, r)) throw new Error(`room ${data.id}: guard tile ${c},${r} is not floor`);
+    return { x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize };
+  };
+  const guards = data.guards.map((g) => ({
+    pos: centre(g.tile),
+    facing: (g.facing * Math.PI) / 180,
+    route: (g.route ?? []).map(centre),
+  }));
 
   return {
     cols,
@@ -56,7 +60,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
       h: r.h * tileSize,
     })),
     spawn,
-    enemies,
+    guards,
     isWall,
   };
 }

@@ -1,10 +1,12 @@
-// Enemy types. M1 guards are stationary and shoot on sight.
+// Enemy types.
 export interface EnemyTypeData {
   id: string;
   weapon: string;
   sightRange: number; // px
-  reactionTime: number; // s from first seeing the player to the first shot
-  turnSpeed: number; // rad/s
+  fov: number; // rad, full width of the vision cone
+  awarenessRate: number; // awareness gained per second when seeing you at the edge of sight range
+  reactionTime: number; // s of seeing you while alert before the first shot
+  turnSpeed: number; // rad/s when alert
   aimTolerance: number; // rad, fires only when aim is this close to the target
   fireIntervalMul: number; // multiplies the weapon's fire interval (guards shoot slower than you)
   extraSpread: number; // rad added to the weapon spread
@@ -15,8 +17,10 @@ export const ENEMY_TYPES: Record<string, EnemyTypeData> = {
   guard: {
     id: 'guard',
     weapon: 'pistol',
-    sightRange: 520,
-    reactionTime: 0.55,
+    sightRange: 380,
+    fov: (110 * Math.PI) / 180,
+    awarenessRate: 0.9,
+    reactionTime: 0.35,
     turnSpeed: 5,
     aimTolerance: 0.12,
     fireIntervalMul: 4.5,

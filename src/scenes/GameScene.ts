@@ -1,14 +1,27 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
-import { ENEMY_TYPES, type EnemyTypeData } from '../data/enemies';
+import { ENEMY_TYPES } from '../data/enemies';
 import { TEST_ROOM } from '../data/rooms';
 import { WEAPONS, type WeaponData } from '../data/weapons';
+import {
+  guardCanSee,
+  lineOfFireClear,
+  hearNoise,
+  makeGuard,
+  onAttacked,
+  propagateAlerts,
+  updateGuard,
+  type AiWorld,
+  type Guard,
+  type GuardState,
+  type Noise,
+} from '../logic/ai';
 import { visibleAreas, type HitResolution, type ZoneDef } from '../logic/body';
 import { makeCharacter, type Character } from '../logic/character';
 import { shotAngle, spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConfig } from '../logic/combat';
-import { canSeeTarget, newBrain, updateEnemy, type EnemyBrain } from '../logic/enemyBrain';
-import { hasLineOfSight, toWorld } from '../logic/geometry';
+import { hasLineOfSight, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
+import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Room } from '../logic/room';
 import { parseSeed, randomSeed, Rng } from '../logic/rng';
 import { aimSway, shotSpread, stumble, woundedMoveParams } from '../logic/wounds';
@@ -19,32 +32,45 @@ type Palette = { chest: number; arm: number; leg: number; head: number };
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
 const AREAS = visibleAreas(ZONES, CONFIG.body.areaSampleStep); // computed once per page load
 const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', arm: 'ARM', leg: 'LEG' };
+const STATE_COLOR: Record<GuardState, number> = {
+  idle: 0x6fdc6f,
+  patrol: 0x6fdc6f,
+  suspicious: 0xffd34d,
+  search: 0xffa23d,
+  alert: 0xff4040,
+};
 
-interface Enemy {
-  char: Character;
-  name: string;
-  brain: EnemyBrain;
-  type: EnemyTypeData;
-  weapon: WeaponData;
+/** A guard plus its Phaser objects. */
+interface EnemyView {
+  guard: Guard;
   view: Phaser.GameObjects.Container;
   gfx: Phaser.GameObjects.Graphics;
+  body: Phaser.Physics.Arcade.Body;
   proxy: Phaser.GameObjects.Arc;
+  marker: Phaser.GameObjects.Text;
 }
 
 interface DroppedWeapon {
   pos: Vec2;
+  weapon: WeaponData;
   view: Phaser.GameObjects.Rectangle;
+}
+
+interface NoiseRing extends Noise {
+  age: number; // ms
 }
 
 export class GameScene extends Phaser.Scene {
   private room!: Room;
   private rng!: Rng;
   private combat!: CombatConfig;
+  private world!: AiWorld;
   private keys!: WasdKeys;
   private elapsed = 0;
 
   private player!: Character;
-  private playerWeapon!: WeaponData;
+  private slots: (WeaponData | null)[] = [];
+  private slot = 0;
   private playerProxy!: Phaser.GameObjects.Arc;
   private playerBody!: Phaser.Physics.Arcade.Body;
   private playerView!: Phaser.GameObjects.Container;
@@ -52,13 +78,16 @@ export class GameScene extends Phaser.Scene {
   private fireCooldown = 0;
   private shotBuffer = 0; // s left in which a click still fires once the cooldown ends
 
-  private enemies: Enemy[] = [];
+  private enemies: EnemyView[] = [];
   private bullets: Bullet[] = [];
+  private bulletWeapon = new WeakMap<Bullet, WeaponData>(); // for impact noise
   private drops: DroppedWeapon[] = [];
+  private noises: NoiseRing[] = [];
   private camTarget!: Phaser.GameObjects.Zone;
 
   private bulletGfx!: Phaser.GameObjects.Graphics;
   private stainGfx!: Phaser.GameObjects.Graphics;
+  private indicatorGfx!: Phaser.GameObjects.Graphics;
   private crosshair!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Text;
   private banner!: Phaser.GameObjects.Text;
@@ -84,6 +113,9 @@ export class GameScene extends Phaser.Scene {
     this.enemies = [];
     this.bullets = [];
     this.drops = [];
+    this.noises = [];
+    this.slots = [];
+    this.slot = 0;
     this.outcome = null;
     this.lastHit = null;
   }
@@ -98,6 +130,7 @@ export class GameScene extends Phaser.Scene {
       wounds: CONFIG.wounds,
     };
     this.room = parseRoom(TEST_ROOM, CONFIG.tileSize);
+    this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
 
     this.drawFloor();
@@ -109,9 +142,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.createPlayer(walls);
-    this.createEnemies();
+    this.createEnemies(walls);
 
     this.bulletGfx = this.add.graphics().setDepth(6);
+    this.indicatorGfx = this.add.graphics().setDepth(8);
     this.crosshair = this.add.graphics().setDepth(950);
     this.input.setDefaultCursor('none');
 
@@ -128,10 +162,38 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- setup
 
+  private makeAiWorld(): AiWorld {
+    const ts = CONFIG.tileSize;
+    const clearance = CONFIG.pathfinding.clearance;
+    return {
+      los: (a, b) => hasLineOfSight(a, b, this.room.walls),
+      clearShot: (shooter, target) =>
+        lineOfFireClear(
+          shooter.char.pos,
+          target,
+          this.enemies.filter((e) => e.guard !== shooter && e.guard.char.alive).map((e) => e.guard.char.pos),
+          CONFIG.enemy.hitRadius + CONFIG.ai.friendlyFireMargin,
+        ),
+      findPath: (from, to) => findPath(this.room, this.room.walls, ts, from, to, clearance),
+      randomFloorNear: (c, r) => {
+        for (let i = 0; i < 20; i++) {
+          const p = { x: c.x + this.rng.range(-r, r), y: c.y + this.rng.range(-r, r) };
+          const col = Math.floor(p.x / ts);
+          const row = Math.floor(p.y / ts);
+          if (this.room.isWall(col, row)) continue;
+          const centre = { x: (col + 0.5) * ts, y: (row + 0.5) * ts };
+          if (findPath(this.room, this.room.walls, ts, c, centre, clearance)) return centre;
+        }
+        return null;
+      },
+      rng: this.rng,
+    };
+  }
+
   private createPlayer(walls: Phaser.Physics.Arcade.StaticGroup): void {
     const p = CONFIG.player;
     this.player = makeCharacter('player', 'player', this.room.spawn, 0, p.hitRadius, this.rng.range(0, Math.PI * 2));
-    this.playerWeapon = WEAPONS[p.weapon];
+    this.slots = p.weapons.map((id) => WEAPONS[id]);
 
     this.playerProxy = this.add.circle(this.room.spawn.x, this.room.spawn.y, p.collisionRadius, 0x000000, 0);
     this.physics.add.existing(this.playerProxy);
@@ -145,23 +207,38 @@ export class GameScene extends Phaser.Scene {
     this.redraw(this.player, this.playerGfx, CONFIG.colors.player);
   }
 
-  private createEnemies(): void {
+  private createEnemies(walls: Phaser.Physics.Arcade.StaticGroup): void {
     const e = CONFIG.enemy;
     const type = ENEMY_TYPES[e.type];
-    const solid = this.physics.add.staticGroup();
-    this.room.enemies.forEach((pos, i) => {
-      const facing = this.rng.range(-Math.PI, Math.PI);
-      const char = makeCharacter(`enemy${i}`, 'enemy', pos, facing, e.hitRadius, this.rng.range(0, Math.PI * 2));
-      const proxy = this.add.circle(pos.x, pos.y, e.collisionRadius, 0x000000, 0);
-      solid.add(proxy);
-      (proxy.body as Phaser.Physics.Arcade.StaticBody).setCircle(e.collisionRadius);
+    this.room.guards.forEach((spawn, i) => {
+      const char = makeCharacter(`enemy${i}`, 'enemy', spawn.pos, spawn.facing, e.hitRadius, this.rng.range(0, Math.PI * 2));
+      const guard = makeGuard(char, `Guard ${i + 1}`, type, WEAPONS[type.weapon], spawn.route);
+
+      const proxy = this.add.circle(spawn.pos.x, spawn.pos.y, e.collisionRadius, 0x000000, 0);
+      this.physics.add.existing(proxy);
+      const body = proxy.body as Phaser.Physics.Arcade.Body;
+      body.setCircle(e.collisionRadius);
+      body.setImmovable(true); // you cannot shove guards around
+      body.setCollideWorldBounds(true);
+      this.physics.add.collider(proxy, walls);
+      this.physics.add.collider(this.playerProxy, proxy);
+
       const gfx = this.add.graphics();
-      const view = this.add.container(pos.x, pos.y, [gfx]).setDepth(5).setRotation(facing);
-      const enemy: Enemy = { char, name: `Guard ${i + 1}`, brain: newBrain(), type, weapon: WEAPONS[type.weapon], view, gfx, proxy };
+      const view = this.add.container(spawn.pos.x, spawn.pos.y, [gfx]).setDepth(5).setRotation(spawn.facing);
+      const marker = this.add
+        .text(spawn.pos.x, spawn.pos.y - 24, '', {
+          fontFamily: 'monospace',
+          fontSize: '16px',
+          fontStyle: 'bold',
+          color: '#ffffff',
+          stroke: '#000000',
+          strokeThickness: 4,
+        })
+        .setOrigin(0.5)
+        .setDepth(8);
       this.redraw(char, gfx, CONFIG.colors.enemy);
-      this.enemies.push(enemy);
+      this.enemies.push({ guard, view, gfx, body, proxy, marker });
     });
-    this.physics.add.collider(this.playerProxy, solid);
   }
 
   private setupInput(): void {
@@ -172,6 +249,9 @@ export class GameScene extends Phaser.Scene {
     kb.addKey(K.F1, true).on('down', () => this.setDebug(!this.debugVisible));
     // Same seed on retry, so a room plays out the same way given the same inputs.
     kb.addKey(K.R).on('down', () => this.scene.restart({ seed: this.rng.seed }));
+    kb.addKey(K.ONE).on('down', () => this.selectSlot(0));
+    kb.addKey(K.TWO).on('down', () => this.selectSlot(1));
+    kb.addKey(K.Q).on('down', () => this.selectSlot((this.slot + 1) % this.slots.length));
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (p.leftButtonDown()) this.shotBuffer = 0.12;
     });
@@ -182,7 +262,7 @@ export class GameScene extends Phaser.Scene {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
     this.add
-      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | R restart | F1 debug', {
+      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | R restart | F1 debug', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#888888',
@@ -203,7 +283,7 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(1001)
       .setVisible(false);
-    this.debugGfx = this.add.graphics().setDepth(900);
+    this.debugGfx = this.add.graphics().setDepth(7);
     this.debugText = this.add
       .text(8, 8, '', { fontFamily: 'monospace', fontSize: '13px', color: '#9cff9c', backgroundColor: '#000000aa' })
       .setPadding(6, 4, 6, 4)
@@ -219,12 +299,19 @@ export class GameScene extends Phaser.Scene {
     const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
 
     this.player.pos = { x: this.playerBody.center.x, y: this.playerBody.center.y };
+    for (const e of this.enemies) e.guard.char.pos = { x: e.body.center.x, y: e.body.center.y };
+
     if (this.player.alive) this.updatePlayer(dt, aim);
     else this.playerBody.setVelocity(0, 0);
 
     for (const e of this.enemies) this.updateEnemy(e, dt);
+    propagateAlerts(
+      this.enemies.map((e) => e.guard),
+      CONFIG.ai.allyAlertRadius,
+    );
     this.updateBullets(dt);
     this.updatePickups();
+    this.noises = this.noises.filter((n) => (n.age += deltaMs) < CONFIG.noise.debugDisplayMs);
 
     this.playerView.setPosition(this.player.pos.x, this.player.pos.y);
     this.playerView.setRotation(this.player.facing + aimSway(this.elapsed, this.player.wounds, CONFIG.wounds, this.player.swayPhase));
@@ -235,10 +322,22 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.drawBullets();
+    this.drawIndicators();
     this.drawCrosshair(aim);
     this.updateHud();
     this.checkEnd();
     if (this.debugVisible) this.drawDebug();
+  }
+
+  private get weapon(): WeaponData | null {
+    return this.slots[this.slot] ?? null;
+  }
+
+  private selectSlot(i: number): void {
+    if (i < 0 || i >= this.slots.length || !this.player.alive) return;
+    this.slot = i;
+    this.player.armed = this.weapon !== null;
+    this.redraw(this.player, this.playerGfx, CONFIG.colors.player);
   }
 
   private updatePlayer(dt: number, aim: Vec2): void {
@@ -258,46 +357,71 @@ export class GameScene extends Phaser.Scene {
 
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.shotBuffer = Math.max(0, this.shotBuffer - dt);
-    const held = this.playerWeapon.automatic && this.input.activePointer.leftButtonDown();
+    const weapon = this.weapon;
+    if (!weapon) return;
+    const held = weapon.automatic && this.input.activePointer.leftButtonDown();
     if ((this.shotBuffer > 0 || held) && this.fireCooldown <= 0 && this.player.armed) {
       this.shotBuffer = 0;
-      this.fireCooldown = this.playerWeapon.fireInterval;
-      this.fire(this.player, this.playerWeapon, 0);
+      this.fireCooldown = weapon.fireInterval;
+      this.fire(this.player, weapon, 0);
     }
   }
 
-  private updateEnemy(e: Enemy, dt: number): void {
-    if (!e.char.alive) return;
-    const sees =
-      this.player.alive &&
-      canSeeTarget(e.char.pos, this.player.pos, e.type.sightRange, (a, b) => hasLineOfSight(a, b, this.room.walls));
-    if (updateEnemy(e.char, e.brain, e.type, e.weapon, sees, this.player.pos, dt)) this.fire(e.char, e.weapon, e.type.extraSpread);
-    e.view.setRotation(e.char.facing + aimSway(this.elapsed, e.char.wounds, CONFIG.wounds, e.char.swayPhase));
+  private updateEnemy(e: EnemyView, dt: number): void {
+    const g = e.guard;
+    if (!g.char.alive) {
+      e.body.setVelocity(0, 0);
+      return;
+    }
+    const speedMul = CONFIG.wounds.leg.speedMulPerWound ** g.char.wounds.leg;
+    const out = updateGuard(g, this.player, this.world, CONFIG.ai, dt, speedMul);
+    e.body.setVelocity(out.velocity.x, out.velocity.y);
+    if (out.fire) this.fire(g.char, g.weapon, g.type.extraSpread);
+    e.view.setPosition(g.char.pos.x, g.char.pos.y);
+    e.view.setRotation(g.char.facing + aimSway(this.elapsed, g.char.wounds, CONFIG.wounds, g.char.swayPhase));
   }
 
   private fire(shooter: Character, weapon: WeaponData, extraSpread: number): void {
     const angle = shotAngle(shooter, weapon, extraSpread, CONFIG.wounds, this.elapsed, this.rng);
-    this.bullets.push(spawnBullet(shooter, angle, weapon.bulletSpeed));
+    const bullet = spawnBullet(shooter, angle, weapon.bulletSpeed);
+    this.bullets.push(bullet);
+    this.bulletWeapon.set(bullet, weapon);
     const m = toWorld({ x: CONFIG.bullets.muzzleOffset, y: 0 }, angle);
-    const flash = this.add.circle(shooter.pos.x + m.x, shooter.pos.y + m.y, 6, 0xfff1a8, 0.9).setDepth(7);
+    const size = weapon.noiseRadius > 200 ? 6 : 3; // silenced shots barely flash
+    const flash = this.add.circle(shooter.pos.x + m.x, shooter.pos.y + m.y, size, 0xfff1a8, 0.9).setDepth(7);
     this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
+    this.emitNoise({ pos: { ...shooter.pos }, radius: weapon.noiseRadius, source: shooter === this.player ? 'player' : 'guard' });
+  }
+
+
+  private emitNoise(n: Noise): void {
+    this.noises.push({ ...n, age: 0 });
+    for (const e of this.enemies) hearNoise(e.guard, n, CONFIG.ai);
   }
 
   private updateBullets(dt: number): void {
-    const chars = [this.player, ...this.enemies.map((e) => e.char)];
+    const chars = [this.player, ...this.enemies.map((e) => e.guard.char)];
     for (const b of this.bullets) {
       for (const ev of stepBullet(b, dt, this.room.walls, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
-        this.onBulletEvent(ev);
+        this.onBulletEvent(b, ev);
       }
     }
     this.bullets = this.bullets.filter((b) => b.alive);
   }
 
-  private onBulletEvent(ev: BulletEvent): void {
+  private onBulletEvent(b: Bullet, ev: BulletEvent): void {
     if (ev.type === 'wall') {
       const puff = this.add.circle(ev.point.x, ev.point.y, 3, 0xcfcfcf, 0.8).setDepth(7);
       this.tweens.add({ targets: puff, alpha: 0, scale: 2, duration: 180, onComplete: () => puff.destroy() });
+      const w = this.bulletWeapon.get(b);
+      if (w) this.emitNoise({ pos: ev.point, radius: w.impactNoiseRadius, source: 'impact' });
       return;
+    }
+    if (ev.type === 'graze' || ev.type === 'hit') {
+      // Shot at, hit or not: a guard knows where it came from.
+      const shooter = b.ownerId === this.player.id ? this.player : null;
+      const target = this.enemies.find((e) => e.guard.char === ev.target);
+      if (shooter && target && ev.target.alive) onAttacked(target.guard, shooter.pos);
     }
     if (ev.type !== 'hit') return;
     const t = ev.target;
@@ -312,16 +436,25 @@ export class GameScene extends Phaser.Scene {
       this.redraw(t, this.playerGfx, CONFIG.colors.player);
       if (!t.alive) this.playerView.setDepth(2);
     } else {
-      const e = this.enemies.find((x) => x.char === t)!;
+      const e = this.enemies.find((x) => x.guard.char === t)!;
       this.redraw(t, e.gfx, CONFIG.colors.enemy);
       if (!t.alive) {
         e.view.setDepth(2);
-        (e.proxy.body as Phaser.Physics.Arcade.StaticBody).enable = false;
+        e.body.setVelocity(0, 0);
+        e.body.enable = false;
+        e.marker.setVisible(false);
       }
     }
   }
 
   private dropWeapon(owner: Character): void {
+    let weapon: WeaponData;
+    if (owner === this.player) {
+      weapon = this.weapon!;
+      this.slots[this.slot] = null;
+    } else {
+      weapon = this.enemies.find((x) => x.guard.char === owner)!.guard.weapon;
+    }
     const a = this.rng.range(-Math.PI, Math.PI);
     const d = this.rng.range(18, 30);
     let pos = { x: owner.pos.x + Math.cos(a) * d, y: owner.pos.y + Math.sin(a) * d };
@@ -332,22 +465,25 @@ export class GameScene extends Phaser.Scene {
       .setStrokeStyle(1, 0xaaaaaa)
       .setRotation(this.rng.range(0, Math.PI))
       .setDepth(3);
-    this.drops.push({ pos, view });
+    this.drops.push({ pos, weapon, view });
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
-    const gfx = owner === this.player ? this.playerGfx : this.enemies.find((x) => x.char === owner)!.gfx;
+    const gfx = owner === this.player ? this.playerGfx : this.enemies.find((x) => x.guard.char === owner)!.gfx;
     this.redraw(owner, gfx, owner === this.player ? CONFIG.colors.player : CONFIG.colors.enemy);
   }
 
+  /** Walk over a dropped gun to take it, if you have an empty slot. */
   private updatePickups(): void {
-    if (!this.player.alive || this.player.armed) return;
+    if (!this.player.alive) return;
+    const empty = this.slots.indexOf(null);
+    if (empty < 0) return;
     const i = this.drops.findIndex(
       (d) => Math.hypot(d.pos.x - this.player.pos.x, d.pos.y - this.player.pos.y) <= CONFIG.player.pickupRadius,
     );
     if (i < 0) return;
+    this.slots[empty] = this.drops[i].weapon;
     this.drops[i].view.destroy();
     this.drops.splice(i, 1);
-    this.player.armed = true;
-    this.redraw(this.player, this.playerGfx, CONFIG.colors.player);
+    this.selectSlot(empty);
   }
 
   private checkEnd(): void {
@@ -356,14 +492,14 @@ export class GameScene extends Phaser.Scene {
     if (!this.player.alive) {
       this.outcome = 'dead';
       this.banner.setText(`YOU DIED\n${this.player.deathCause ?? ''}\n\nR to retry`).setColor('#ff6b6b').setVisible(true);
-    } else if (this.outcome === null && this.enemies.every((e) => !e.char.alive)) {
+    } else if (this.outcome === null && this.enemies.every((e) => !e.guard.char.alive)) {
       this.outcome = 'clear';
       this.banner.setText(`ROOM CLEAR\n${this.elapsed.toFixed(1)}s\n\nR to restart`).setColor('#8fe388').setVisible(true);
     }
   }
 
   private nameOf(id: string): string {
-    return id === this.player.id ? 'you' : (this.enemies.find((e) => e.char.id === id)?.name ?? id);
+    return id === this.player.id ? 'you' : (this.enemies.find((e) => e.guard.char.id === id)?.guard.name ?? id);
   }
 
   // ---------------------------------------------------------------- drawing
@@ -402,6 +538,26 @@ export class GameScene extends Phaser.Scene {
     g.fillRect(10, -1.5, 11, 3);
   }
 
+  /** "?" / "!" over guards and an awareness bar while they are noticing you. Always visible. */
+  private drawIndicators(): void {
+    const g = this.indicatorGfx;
+    g.clear();
+    for (const e of this.enemies) {
+      const gd = e.guard;
+      const p = gd.char.pos;
+      e.marker.setPosition(p.x, p.y - 26);
+      if (!gd.char.alive) continue;
+      const mark = gd.state === 'alert' ? '!' : gd.state === 'suspicious' || gd.state === 'search' ? '?' : '';
+      e.marker.setText(mark).setColor(gd.state === 'alert' ? '#ff4040' : '#ffd34d');
+      if (gd.state !== 'alert' && gd.awareness > 0) {
+        g.fillStyle(0x000000, 0.6);
+        g.fillRect(p.x - 12, p.y - 19, 24, 4);
+        g.fillStyle(gd.awareness >= CONFIG.ai.suspiciousThreshold ? 0xffd34d : 0xdddddd, 1);
+        g.fillRect(p.x - 11, p.y - 18, 22 * gd.awareness, 2);
+      }
+    }
+  }
+
   private splatter(p: Vec2, amount: number): void {
     this.stainGfx.fillStyle(CONFIG.colors.blood, 0.7);
     for (let i = 0; i < 3 * amount; i++) {
@@ -434,7 +590,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.crosshair;
     g.clear();
     const dist = Math.hypot(aim.x - this.player.pos.x, aim.y - this.player.pos.y);
-    const spread = shotSpread(this.playerWeapon.spread, this.player.wounds, CONFIG.wounds);
+    const spread = shotSpread(this.weapon?.spread ?? 0, this.player.wounds, CONFIG.wounds);
     const gap = Math.max(4, Math.tan(spread) * dist);
     const color = !this.player.alive ? 0x777777 : this.player.armed ? 0xffffff : 0xff6b6b;
     g.lineStyle(2, color, 0.9);
@@ -447,9 +603,12 @@ export class GameScene extends Phaser.Scene {
 
   private updateHud(): void {
     const w = this.player.wounds;
-    const alive = this.enemies.filter((e) => e.char.alive).length;
-    const weapon = this.player.armed ? this.playerWeapon.name : 'UNARMED - walk over your gun';
-    this.hud.setText(`${weapon}  |  arm wounds ${w.arm}  leg wounds ${w.leg}  |  guards ${alive}/${this.enemies.length}`);
+    const alive = this.enemies.filter((e) => e.guard.char.alive).length;
+    const slots = this.slots
+      .map((s, i) => `${i === this.slot ? '>' : ' '}${i + 1} ${s ? s.name : '(empty)'}`)
+      .join('  ');
+    const hint = this.player.armed ? '' : '  [walk over a gun]';
+    this.hud.setText(`${slots}${hint}  |  arm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${this.enemies.length}`);
   }
 
   private setDebug(visible: boolean): void {
@@ -465,35 +624,82 @@ export class GameScene extends Phaser.Scene {
     const hit = this.lastHit
       ? `${this.lastHit.target}: ${this.lastHit.res.candidates.map((c) => `${c.id} ${c.weight.toFixed(0)}`).join(', ') || 'none'}`
       : '-';
+    const states = this.enemies.map((e) => {
+      const g = e.guard;
+      return `  ${g.name.padEnd(8)} ${g.char.alive ? g.state.padEnd(10) : 'dead      '} aw ${g.awareness.toFixed(2)}`;
+    });
     this.debugText.setText(
       [
         `FPS   ${this.game.loop.actualFps.toFixed(0)}`,
         `seed  ${this.rng.seed}`,
         `pos   ${b.center.x.toFixed(0)}, ${b.center.y.toFixed(0)}`,
-        `vel   ${b.velocity.x.toFixed(0)}, ${b.velocity.y.toFixed(0)}`,
-        `bullets ${this.bullets.length}`,
+        `noise ${this.weapon ? `${this.weapon.noiseRadius}px shot, ${this.weapon.impactNoiseRadius}px impact` : '-'}`,
         `last hit candidates (visible area)`,
         `  ${hit}`,
+        `guards`,
+        ...states,
       ].join('\n'),
     );
     const g = this.debugGfx;
     g.clear();
-    g.lineStyle(1, 0xff00ff, 0.5);
-    for (const w of this.room.walls) g.strokeRect(w.x, w.y, w.w, w.h);
-    for (const c of [this.player, ...this.enemies.map((e) => e.char)]) {
+    for (const c of [this.player, ...this.enemies.map((e) => e.guard.char)]) {
       if (!c.alive) continue;
-      g.lineStyle(1, 0x00ff00, 0.8);
+      g.lineStyle(1, 0x00ff00, 0.6);
       g.strokeCircle(c.pos.x, c.pos.y, c.hitRadius);
     }
-    // Sight lines: red when a guard sees you, grey when blocked or out of range.
-    // Vision cones and noise radii are added in M2.
     for (const e of this.enemies) {
-      if (!e.char.alive) continue;
-      g.lineStyle(1, e.brain.seesTarget ? 0xff3333 : 0x666666, e.brain.seesTarget ? 0.9 : 0.4);
-      g.lineBetween(e.char.pos.x, e.char.pos.y, this.player.pos.x, this.player.pos.y);
-      g.lineStyle(1, 0xffaa00, 0.4);
-      g.strokeCircle(e.char.pos.x, e.char.pos.y, e.type.sightRange);
+      const gd = e.guard;
+      if (!gd.char.alive) continue;
+      const color = STATE_COLOR[gd.state];
+      this.drawCone(g, gd, color);
+      g.lineStyle(1, color, 0.35);
+      g.strokeCircle(gd.char.pos.x, gd.char.pos.y, CONFIG.ai.closeSenseRadius);
+      // Planned path.
+      if (gd.path.length) {
+        g.lineStyle(1, color, 0.6);
+        g.beginPath();
+        g.moveTo(gd.char.pos.x, gd.char.pos.y);
+        for (const p of gd.path) g.lineTo(p.x, p.y);
+        g.strokePath();
+      }
+      if (gd.lastKnown && (gd.state === 'alert' || gd.state === 'search')) {
+        g.lineStyle(2, 0xff4040, 0.8);
+        g.strokeCircle(gd.lastKnown.x, gd.lastKnown.y, 6);
+      }
+      if (guardCanSee(gd, this.player.pos, this.world, CONFIG.ai)) {
+        g.lineStyle(1, 0xff3333, 0.9);
+        g.lineBetween(gd.char.pos.x, gd.char.pos.y, this.player.pos.x, this.player.pos.y);
+      }
     }
+    // Noise rings fade out over their display time.
+    for (const n of this.noises) {
+      const a = 1 - n.age / CONFIG.noise.debugDisplayMs;
+      const color = n.source === 'player' ? 0x4fc3f7 : n.source === 'guard' ? 0xff7043 : 0xcccccc;
+      g.lineStyle(2, color, 0.8 * a);
+      g.strokeCircle(n.pos.x, n.pos.y, n.radius);
+    }
+    if (this.weapon && this.player.alive) {
+      g.lineStyle(1, 0x4fc3f7, 0.25);
+      g.strokeCircle(this.player.pos.x, this.player.pos.y, this.weapon.noiseRadius);
+    }
+  }
+
+  /** Vision cone clipped against walls with a fan of rays. */
+  private drawCone(g: Phaser.GameObjects.Graphics, gd: Guard, color: number): void {
+    const rays = 28;
+    const { fov, sightRange } = gd.type;
+    const o = gd.char.pos;
+    const pts: Vec2[] = [o];
+    for (let i = 0; i <= rays; i++) {
+      const a = gd.char.facing - fov / 2 + (fov * i) / rays;
+      const end = { x: o.x + Math.cos(a) * sightRange, y: o.y + Math.sin(a) * sightRange };
+      const t = segmentWallsT(o, end, this.room.walls) ?? 1;
+      pts.push({ x: o.x + (end.x - o.x) * t, y: o.y + (end.y - o.y) * t });
+    }
+    g.fillStyle(color, 0.12);
+    g.fillPoints(pts, true);
+    g.lineStyle(1, color, 0.4);
+    g.strokePoints(pts, true);
   }
 
   private drawFloor(): void {

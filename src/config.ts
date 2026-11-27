@@ -12,7 +12,7 @@ export const CONFIG = {
     maxSpeed: 200, // px/s
     acceleration: 1800, // px/s^2 while a key is held
     deceleration: 2400, // px/s^2 when no key is held
-    weapon: 'pistol',
+    weapons: ['silenced', 'pistol'], // starting slots, switch with 1 / 2 / Q
     pickupRadius: 18, // px, walk over a dropped weapon to pick it up
   },
   enemy: {
@@ -71,6 +71,37 @@ export const CONFIG = {
       maxStacks: 3,
     },
     swayFrequency: 1.6, // Hz-ish base frequency of the aim wobble
+  },
+
+  /** Guard behaviour. Per-type perception lives in data/enemies.ts. */
+  ai: {
+    closeSenseRadius: 34, // px, guards notice you this close even outside their cone
+    awarenessNearBonus: 3, // awareness rate multiplier grows by up to this much as you get closer
+    awarenessDecay: 0.2, // per second when not seeing you
+    suspiciousThreshold: 0.3, // awareness at which a calm guard comes to look
+    heightenedRateMul: 1.6, // awareness builds faster while suspicious or searching
+    walkSpeed: 75, // px/s calm and investigating
+    runSpeed: 150, // px/s alert or searching
+    calmTurnSpeed: 3.5, // rad/s
+    waypointReach: 6, // px
+    repathDistance: 24, // px, a goal that moves further than this triggers a new path
+    routePause: 1.2, // s pause at each patrol waypoint
+    idleSweepAngle: 0.7, // rad either side of the post facing
+    idleSweepPeriod: 5, // s per full look-around
+    investigateLookTime: 3, // s looking around at the investigated spot
+    searchDuration: 12, // s searching before calming down
+    searchRadius: 220, // px around the last known position
+    searchPause: 1.2, // s looking around at each search spot
+    allyAlertRadius: 320, // px, guards that become alert warn others within this radius
+    friendlyFireMargin: 6, // px beyond an ally's hit radius that blocks a guard's shot
+  },
+
+  pathfinding: {
+    clearance: 12, // px, body radius used when smoothing paths
+  },
+
+  noise: {
+    debugDisplayMs: 800, // how long a noise ring stays on the debug overlay
   },
 
   bullets: {

@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { TEST_ROOM } from '../src/data/rooms';
-import { ENEMY_TYPES } from '../src/data/enemies';
-import { WEAPONS } from '../src/data/weapons';
 import { makeCharacter } from '../src/logic/character';
 import { spawnBullet, stepBullet } from '../src/logic/combat';
-import { newBrain, updateEnemy } from '../src/logic/enemyBrain';
-import { hasLineOfSight, segmentRectT } from '../src/logic/geometry';
-import { parseRoom } from '../src/logic/room';
+import { segmentRectT } from '../src/logic/geometry';
 import { Rng } from '../src/logic/rng';
 import { applyHit, noWounds, stumble, woundedMoveParams } from '../src/logic/wounds';
 import { combatCfg } from './helpers';
@@ -93,31 +88,3 @@ describe('wounds', () => {
   });
 });
 
-describe('guard brain', () => {
-  const type = ENEMY_TYPES.guard;
-  const weapon = WEAPONS.pistol;
-
-  it('waits for its reaction time, then fires', () => {
-    const g = makeCharacter('g', 'enemy', { x: 0, y: 0 }, 0, 14, 0);
-    const brain = newBrain();
-    let firedAt = -1;
-    for (let i = 0; i < 120 && firedAt < 0; i++) if (updateEnemy(g, brain, type, weapon, true, { x: 100, y: 0 }, 1 / 60)) firedAt = i / 60;
-    expect(firedAt).toBeGreaterThanOrEqual(type.reactionTime - 1 / 60);
-  });
-
-  it('does not fire without sight or when disarmed', () => {
-    const g = makeCharacter('g', 'enemy', { x: 0, y: 0 }, 0, 14, 0);
-    const brain = newBrain();
-    for (let i = 0; i < 300; i++) expect(updateEnemy(g, brain, type, weapon, false, { x: 100, y: 0 }, 1 / 60)).toBe(false);
-    g.armed = false;
-    for (let i = 0; i < 300; i++) expect(updateEnemy(g, brain, type, weapon, true, { x: 100, y: 0 }, 1 / 60)).toBe(false);
-  });
-});
-
-describe('test room', () => {
-  it('has three enemies, none visible from the spawn', () => {
-    const room = parseRoom(TEST_ROOM, CONFIG.tileSize);
-    expect(room.enemies).toHaveLength(3);
-    for (const e of room.enemies) expect(hasLineOfSight(room.spawn, e, room.walls)).toBe(false);
-  });
-});

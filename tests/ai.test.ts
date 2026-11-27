@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'vitest';
+import { CONFIG } from '../src/config';
+import { ENEMY_TYPES } from '../src/data/enemies';
+import { TEST_ROOM } from '../src/data/rooms';
+import { WEAPONS } from '../src/data/weapons';
+import {
+  guardCanSee,
+  hearNoise,
+  inVisionCone,
+  lineOfFireClear,
+  makeGuard,
+  onAttacked,
+  propagateAlerts,
+  updateGuard,
+  type AiWorld,
+  type Guard,
+} from '../src/logic/ai';
+import { makeCharacter } from '../src/logic/character';
+import { hasLineOfSight } from '../src/logic/geometry';
+import type { Vec2 } from '../src/logic/movement';
+import { findPath } from '../src/logic/pathfinding';
+import { parseRoom } from '../src/logic/room';
+import { Rng } from '../src/logic/rng';
+
+const AI = CONFIG.ai;
+const type = ENEMY_TYPES.guard;
+const DT = 1 / 60;
+const hidden = { pos: { x: 9999, y: 9999 }, alive: true };
+
+/** Open field, no walls: straight-line paths. */
+const openWorld = (rng = new Rng(1)): AiWorld => ({
+  los: () => true,
+  clearShot: () => true,
+  findPath: (_from, to) => [to],
+  randomFloorNear: (c, r) => ({ x: c.x + rng.range(-r, r), y: c.y + rng.range(-r, r) }),
+  rng,
+});
+
+function guardAt(pos: Vec2, facing = 0, route: Vec2[] = []): Guard {
+  return makeGuard(makeCharacter('g', 'enemy', pos, facing, 14, 0), 'G', type, WEAPONS.pistol, route);
+}
+
+/** Simulate a guard for `seconds`, moving it by its own velocity. Returns shots fired. */
+function run(g: Guard, target: { pos: Vec2; alive: boolean }, seconds: number, world = openWorld()): number {
+  let fired = 0;
+  for (let t = 0; t < seconds; t += DT) {
+    const out = updateGuard(g, target, world, AI, DT);
+    g.char.pos = { x: g.char.pos.x + out.velocity.x * DT, y: g.char.pos.y + out.velocity.y * DT };
+    if (out.fire) fired++;
+  }
+  return fired;
+}
+
+describe('vision', () => {
+  it('cone checks angle and range', () => {
+    expect(inVisionCone({ x: 0, y: 0 }, 0, { x: 100, y: 10 }, type.fov, 380)).toBe(true);
+    expect(inVisionCone({ x: 0, y: 0 }, 0, { x: -100, y: 0 }, type.fov, 380)).toBe(false);
+    expect(inVisionCone({ x: 0, y: 0 }, 0, { x: 500, y: 0 }, type.fov, 380)).toBe(false);
+  });
+
+  it('walls block sight', () => {
+    const g = guardAt({ x: 0, y: 0 });
+    expect(guardCanSee(g, { x: 100, y: 0 }, { ...openWorld(), los: () => false }, AI)).toBe(false);
+  });
+
+  it('you can stand behind a guard without being seen', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    // Stay outside the look-around sweep: directly behind.
+    expect(run(g, { pos: { x: -80, y: 0 }, alive: true }, 5)).toBe(0);
+    expect(g.state).toBe('idle');
+  });
+
+  it('but not right on top of them', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    run(g, { pos: { x: -20, y: 0 }, alive: true }, 3);
+    expect(g.state).toBe('alert');
+  });
+});
+
+describe('awareness', () => {
+  it('builds gradually: suspicious first, then alert, then shoots', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    const target = { pos: { x: 300, y: 0 }, alive: true };
+    run(g, target, 0.3);
+    expect(g.state).toBe('suspicious');
+    run(g, target, 1.5);
+    expect(g.state).toBe('alert');
+    expect(run(g, target, 2)).toBeGreaterThan(0);
+  });
+
+  it('is faster up close', () => {
+    const far = guardAt({ x: 0, y: 0 });
+    const near = guardAt({ x: 0, y: 0 });
+    run(far, { pos: { x: 350, y: 0 }, alive: true }, 0.2);
+    run(near, { pos: { x: 60, y: 0 }, alive: true }, 0.2);
+    expect(near.awareness).toBeGreaterThan(far.awareness * 2);
+  });
+
+  it('a brief glimpse decays and the guard calms down', () => {
+    const g = guardAt({ x: 0, y: 0 });
+    run(g, { pos: { x: 300, y: 0 }, alive: true }, 0.3);
+    expect(g.state).toBe('suspicious');
+    run(g, { pos: { x: 300, y: 0 }, alive: false }, 15);
+    expect(g.state).toBe('idle');
+    expect(g.awareness).toBe(0);
+  });
+});
+
+describe('noise', () => {
+  it('a noise in range makes a guard come and look, then go back to its post', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    expect(hearNoise(g, { pos: { x: -100, y: 50 }, radius: 150, source: 'impact' }, AI)).toBe(true);
+    expect(g.state).toBe('suspicious');
+    run(g, hidden, 3);
+    expect(Math.hypot(g.char.pos.x + 100, g.char.pos.y - 50)).toBeLessThan(AI.waypointReach + 1);
+    run(g, hidden, AI.investigateLookTime + 6);
+    expect(g.state).toBe('idle');
+    expect(Math.hypot(g.char.pos.x, g.char.pos.y)).toBeLessThan(AI.waypointReach + 1);
+  });
+
+  it('a noise out of range is ignored', () => {
+    const g = guardAt({ x: 0, y: 0 });
+    expect(hearNoise(g, { pos: { x: 500, y: 0 }, radius: 150, source: 'player' }, AI)).toBe(false);
+    expect(g.state).toBe('idle');
+  });
+
+  it('the silenced pistol is much quieter than the pistol', () => {
+    expect(WEAPONS.silenced.noiseRadius * 4).toBeLessThan(WEAPONS.pistol.noiseRadius);
+  });
+});
+
+describe('alert and search', () => {
+  it('being shot makes a guard alert and warns allies in range only', () => {
+    const a = guardAt({ x: 0, y: 0 });
+    const near = guardAt({ x: AI.allyAlertRadius - 10, y: 0 });
+    const far = guardAt({ x: AI.allyAlertRadius + 200, y: 0 });
+    onAttacked(a, { x: -200, y: 0 });
+    expect(propagateAlerts([a, near, far], AI.allyAlertRadius)).toEqual([near]);
+    expect(near.state).toBe('alert');
+    expect(near.lastKnown).toEqual({ x: -200, y: 0 });
+    expect(far.state).toBe('idle');
+    // Warned guards do not warn others in turn.
+    expect(propagateAlerts([a, near, far], AI.allyAlertRadius)).toEqual([]);
+  });
+
+  it('an alert guard who loses you goes to your last position, searches, then calms down', () => {
+    const g = guardAt({ x: 0, y: 0 });
+    onAttacked(g, { x: 200, y: 0 });
+    run(g, hidden, 2);
+    expect(g.state).toBe('search');
+    run(g, hidden, AI.searchDuration + 1);
+    expect(g.state).toBe('idle');
+  });
+
+  it('guards hold fire when an ally is in the way', () => {
+    expect(lineOfFireClear({ x: 0, y: 0 }, { x: 200, y: 0 }, [{ x: 100, y: 10 }], 20)).toBe(false);
+    expect(lineOfFireClear({ x: 0, y: 0 }, { x: 200, y: 0 }, [{ x: 100, y: 40 }], 20)).toBe(true);
+    expect(lineOfFireClear({ x: 0, y: 0 }, { x: 200, y: 0 }, [{ x: -50, y: 0 }], 20)).toBe(true);
+    // Overlapping the shooter from behind still blocks: the bullet starts inside the ally.
+    expect(lineOfFireClear({ x: 0, y: 0 }, { x: 200, y: 0 }, [{ x: -8, y: 3 }], 20)).toBe(false);
+    const g = guardAt({ x: 0, y: 0 });
+    onAttacked(g, { x: 100, y: 0 });
+    const blocked = { ...openWorld(), clearShot: () => false };
+    expect(run(g, { pos: { x: 100, y: 0 }, alive: true }, 3, blocked)).toBe(0);
+  });
+
+  it('disarmed guards never fire', () => {
+    const g = guardAt({ x: 0, y: 0 });
+    g.char.armed = false;
+    onAttacked(g, { x: 100, y: 0 });
+    expect(run(g, { pos: { x: 100, y: 0 }, alive: true }, 3)).toBe(0);
+  });
+});
+
+describe('patrol', () => {
+  it('walks its route in a loop', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0, [{ x: 0, y: 0 }, { x: 200, y: 0 }]);
+    expect(g.state).toBe('patrol');
+    let maxX = 0;
+    for (let i = 0; i < 6 * 60; i++) {
+      run(g, hidden, DT);
+      maxX = Math.max(maxX, g.char.pos.x);
+    }
+    expect(maxX).toBeGreaterThan(200 - AI.waypointReach - 1);
+    run(g, hidden, 3);
+    expect(g.char.pos.x).toBeLessThan(150); // heading back
+  });
+});
+
+describe('test room', () => {
+  const room = parseRoom(TEST_ROOM, CONFIG.tileSize);
+  const world: AiWorld = {
+    los: (a, b) => hasLineOfSight(a, b, room.walls),
+    clearShot: () => true,
+    findPath: (a, b) => findPath(room, room.walls, CONFIG.tileSize, a, b, CONFIG.pathfinding.clearance),
+    randomFloorNear: () => null,
+    rng: new Rng(1),
+  };
+
+  it('no guard can see the spawn at the start', () => {
+    expect(room.guards.length).toBeGreaterThanOrEqual(3);
+    for (const s of room.guards) {
+      expect(guardCanSee(guardAt(s.pos, s.facing, s.route), room.spawn, world, AI)).toBe(false);
+    }
+  });
+
+  it('every patrol route is walkable', () => {
+    for (const s of room.guards) {
+      for (let i = 0; i < s.route.length; i++) {
+        expect(world.findPath(s.route[i], s.route[(i + 1) % s.route.length])).not.toBeNull();
+      }
+    }
+  });
+});
