@@ -8,12 +8,27 @@ export const DIFFICULTIES = {
   PSB: 'Impossible',
 } as const;
 
+export type MissionKind = 'rescue' | 'intel' | 'assassinate' | 'destroy';
+
+export interface MissionTypeData {
+  name: string;
+  kind: MissionKind;
+  /** Intel missions: what the player has been sent to find. */
+  item?: { name: string; color: number };
+}
+
+/**
+ * Intel missions get one code per item (NTLA, NTLB, ...), so a seed says exactly what you are
+ * looking for. Add more items by adding codes here.
+ */
 export const MISSION_TYPES = {
-  RSCU: 'Rescue',
-  NTLL: 'Intel',
-  SSNT: 'Assassinate',
-  DSTYR: 'Destroy',
-} as const;
+  RSCU: { name: 'Rescue', kind: 'rescue' },
+  NTLA: { name: 'Intel: hard drive', kind: 'intel', item: { name: 'Hard drive', color: 0x9aa5b1 } },
+  NTLB: { name: 'Intel: documents', kind: 'intel', item: { name: 'Documents', color: 0xf5f0e1 } },
+  NTLC: { name: 'Intel: laptop', kind: 'intel', item: { name: 'Laptop', color: 0x4a5568 } },
+  SSNT: { name: 'Assassinate', kind: 'assassinate' },
+  DSTYR: { name: 'Destroy', kind: 'destroy' },
+} as const satisfies Record<string, MissionTypeData>;
 
 /** Special mission parameters (time limit, armed civilians, ...) get added here later. */
 export const MISSION_PARAMS: Record<string, string> = {};
@@ -23,3 +38,7 @@ export const NO_PARAMS = 'NLL';
 
 export type DifficultyCode = keyof typeof DIFFICULTIES;
 export type MissionCode = keyof typeof MISSION_TYPES;
+
+export function missionType(code: MissionCode): MissionTypeData {
+  return MISSION_TYPES[code];
+}

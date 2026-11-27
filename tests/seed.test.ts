@@ -22,7 +22,8 @@ describe('seed strings', () => {
   it('rejects unknown or duplicated tags instead of guessing', () => {
     expect(parseSeedString('K7Q2XM-MED').ok).toBe(false);
     expect(parseSeedString('K7Q2XM-ESY-HRD').ok).toBe(false);
-    expect(parseSeedString('K7Q2XM-SSNT-NTLL').ok).toBe(false);
+    expect(parseSeedString('K7Q2XM-SSNT-NTLA').ok).toBe(false);
+    expect(parseSeedString('K7Q2XM-NTLL').ok).toBe(false); // retired: intel codes now name the item
     expect(parseSeedString('').ok).toBe(false);
     expect(parseSeedString('MDM-SSNT').ok).toBe(false);
     expect(parseSeedString('K7Q2XM!-MDM').ok).toBe(false);

@@ -1,11 +1,13 @@
-// The room format the game plays on. Buildings are generated into this format by
+// The map format the game plays on. Buildings are generated into this format by
 // logic/building.ts from the prefabs in data/prefabs.ts. Row legend:
-//   #  wall
+//   #  wall or furniture
+//   %  outdoor cover (cars, bins): blocks like a wall
+//   ,  outdoor ground
 //   D  door (starts closed)
-//   P  player spawn
-//   X  extraction point
-//   anything else is floor
-// Guards and loot are listed in tile coordinates (col, row). Facing is in degrees, 0 = east,
+//   P  player spawn (outdoors)
+//   X  extraction point (outdoors)
+//   anything else is indoor floor
+// Guards are listed in tile coordinates (col, row). Facing is in degrees, 0 = east,
 // 90 = south. A guard with a route walks it in a loop; without one it holds its post.
 export interface GuardSpawn {
   tile: [number, number];
@@ -13,14 +15,10 @@ export interface GuardSpawn {
   route?: [number, number][];
 }
 
-export interface LootSpawn {
-  tile: [number, number];
-  item: string; // id in data/loot.ts
-}
-
 export interface RoomData {
   id: string;
   rows: string[];
   guards: GuardSpawn[];
-  loot?: LootSpawn[];
+  /** Where the mission objective sits (intel item, target, ...). */
+  objective?: [number, number];
 }

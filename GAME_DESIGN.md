@@ -80,10 +80,12 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 | Tag | Values |
 | --- | --- |
 | Difficulty | Easy `ESY`, Medium `MDM`, Hard `HRD`, Impossible `PSB` |
-| Mission type | Rescue `RSCU`, Intel `NTLL`, Assassinate `SSNT`, Destroy `DSTYR` |
+| Mission type | Rescue `RSCU`, Assassinate `SSNT`, Destroy `DSTYR`, and one Intel code per item to find: hard drive `NTLA`, documents `NTLB`, laptop `NTLC` (more items get the next letters) |
 | Special parameters | `NLL` for none. Later ones (for example a time limit or armed civilians) are joined with `+` |
 
-The code before the tags decides the building layout and loot on its own, so a player can change the difficulty or mission type and keep the same building. The difficulty tag decides the guards.
+The code before the tags decides the building layout and the objective's spot on its own, so a player can change the difficulty or mission type and keep the same building. The difficulty tag decides the guards.
+
+**Map layout.** The player starts outdoors in a yard around the building, with cover to move between, and can circle the building looking for a way in. The objective sits in a room at one end of the building and the entrances are only in outside rooms at the far end, so reaching the objective means crossing most of the building. A guard always holds the objective room. Extraction is in the yard near the start. There is no loot lying around: what you are looking for is the mission objective.
 
 ## Tech and conventions for Claude Code
 
@@ -134,7 +136,7 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 **Goal:** a different building every time, from a seed.
 
-**Scope:** generate a floor plan from hand-made room prefabs. Doors that open and close. Enemy and loot placement. A start point and an extraction point. The same seed gives the same building.
+**Scope:** generate a floor plan from hand-made room prefabs. Doors that open and close. Enemy and objective placement. A start point and an extraction point outdoors, with entrances on the far side of the building from the objective. The same seed gives the same building.
 
 **Done when:** you can load 10 different seeds, each one is fully connected, and the start can always reach the exit.
 

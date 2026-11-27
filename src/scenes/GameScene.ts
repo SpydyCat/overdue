@@ -1,8 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { ENEMY_TYPES } from '../data/enemies';
-import { LOOT } from '../data/loot';
-import { DIFFICULTIES, MISSION_TYPES } from '../data/missionTags';
+import { DIFFICULTIES, missionType } from '../data/missionTags';
 import { PREFABS } from '../data/prefabs';
 import { WEAPONS, type WeaponData } from '../data/weapons';
 import { generateBuilding } from '../logic/building';
@@ -72,21 +71,18 @@ interface DoorView {
   gfx: Phaser.GameObjects.Graphics;
 }
 
-interface LootView {
-  pos: Vec2;
-  value: number;
-  name: string;
-  view: Phaser.GameObjects.Rectangle;
-}
-
 export class GameScene extends Phaser.Scene {
   private seed!: SeedInfo;
   private room!: Room;
   private rng!: Rng;
   private doors: DoorView[] = [];
   private blockers: Rect[] = []; // walls plus closed doors: what stops sight and bullets
-  private loot: LootView[] = [];
-  private cash = 0;
+  /** Intel missions: the item lying in the objective room, until picked up. */
+  private intelView: Phaser.GameObjects.Container | null = null;
+  private hasIntel = false;
+  /** Extraction only counts once you have been inside, so you cannot finish at the spawn. */
+  private wasInside = false;
+  private exitPad: Phaser.GameObjects.Rectangle | null = null;
   private promptOpen = false;
   private combat!: CombatConfig;
   private world!: AiWorld;
@@ -138,8 +134,10 @@ export class GameScene extends Phaser.Scene {
     // Scene instances are reused on restart, so reset every per-run field here.
     this.doors = [];
     this.blockers = [];
-    this.loot = [];
-    this.cash = 0;
+    this.intelView = null;
+    this.hasIntel = false;
+    this.wasInside = false;
+    this.exitPad = null;
     this.promptOpen = false;
     this.elapsed = 0;
     this.fireCooldown = 0;
@@ -163,7 +161,7 @@ export class GameScene extends Phaser.Scene {
       maxRange: CONFIG.bullets.maxRange,
       wounds: CONFIG.wounds,
     };
-    const building = generateBuilding(this.seed, CONFIG.building, CONFIG.difficulty[this.seed.difficulty], PREFABS, LOOT);
+    const building = generateBuilding(this.seed, CONFIG.building, CONFIG.difficulty[this.seed.difficulty], PREFABS);
     this.room = parseRoom(building.data, CONFIG.tileSize);
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
@@ -175,8 +173,15 @@ export class GameScene extends Phaser.Scene {
     for (const w of this.room.walls) {
       walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4));
     }
+    // Outdoor cover is already in the wall bodies; paint it so it reads as cars and bins, not building.
+    for (const c of this.room.cover) {
+      this.add
+        .rectangle(c.x + c.w / 2, c.y + c.h / 2, c.w - 2, c.h - 2, CONFIG.colors.cover)
+        .setStrokeStyle(1, 0x000000, 0.5)
+        .setDepth(4);
+    }
     const doorBlocks = this.createDoors();
-    this.createLoot();
+    this.createObjective();
 
     this.createPlayer(walls);
     this.physics.add.collider(this.playerProxy, doorBlocks);
@@ -249,13 +254,18 @@ export class GameScene extends Phaser.Scene {
     return group;
   }
 
-  private createLoot(): void {
-    for (const l of this.room.loot) {
-      const item = LOOT.find((x) => x.id === l.item)!;
-      const view = this.add.rectangle(l.pos.x, l.pos.y, 10, 10, 0xf1c40f).setStrokeStyle(2, 0x7a5c00).setRotation(Math.PI / 4).setDepth(3);
-      this.tweens.add({ targets: view, scale: 1.25, yoyo: true, repeat: -1, duration: 600 });
-      this.loot.push({ pos: l.pos, value: item.value, name: item.name, view });
-    }
+  /**
+   * Intel missions put their item on the objective spot. Other mission types get their
+   * objective (target, hostage, ...) in M4, so for now nothing is placed for them.
+   */
+  private createObjective(): void {
+    const item = missionType(this.seed.mission).item;
+    const at = this.room.objective;
+    if (!item || !at) return;
+    const glint = this.add.circle(0, 0, 12, 0xffffff, 0).setStrokeStyle(1, 0xffffff, 0.6);
+    const thing = this.add.rectangle(0, 0, 12, 9, item.color).setStrokeStyle(1, 0x000000, 0.8);
+    this.intelView = this.add.container(at.x, at.y, [glint, thing]).setDepth(3);
+    this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1200 });
   }
 
   private updateBlockers(): void {
@@ -405,7 +415,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         CONFIG.view.height - 8,
-        `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${MISSION_TYPES[s.mission]}  |  Enter: type seed  N: new`,
+        `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}  |  Enter: type seed  N: new`,
         { ...style, align: 'right' },
       )
       .setPadding(6, 4, 6, 4)
@@ -626,13 +636,13 @@ export class GameScene extends Phaser.Scene {
   private updatePickups(): void {
     if (!this.player.alive) return;
     const reach = CONFIG.player.pickupRadius;
-    this.loot = this.loot.filter((l) => {
-      if (Math.hypot(l.pos.x - this.player.pos.x, l.pos.y - this.player.pos.y) > reach) return true;
-      this.cash += l.value;
-      this.floatText(l.pos, `${l.name} +$${l.value}`, '#f1c40f');
-      l.view.destroy();
-      return false;
-    });
+    const intel = this.intelView;
+    if (intel && Math.hypot(intel.x - this.player.pos.x, intel.y - this.player.pos.y) <= reach) {
+      this.hasIntel = true;
+      this.floatText({ x: intel.x, y: intel.y }, `${missionType(this.seed.mission).item!.name} secured`, '#8fe388');
+      intel.destroy();
+      this.intelView = null;
+    }
     const empty = this.slots.indexOf(null);
     if (empty < 0) return;
     const i = this.drops.findIndex(
@@ -655,20 +665,39 @@ export class GameScene extends Phaser.Scene {
         .setVisible(true);
       return;
     }
-    const exit = this.room.exit;
     const p = this.player.pos;
-    if (exit && p.x >= exit.x && p.x <= exit.x + exit.w && p.y >= exit.y && p.y <= exit.y + exit.h) {
-      // Objectives arrive in M4; for now reaching the exit ends the run.
+    const ts = CONFIG.tileSize;
+    if (!this.wasInside && !this.room.isOutdoors(Math.floor(p.x / ts), Math.floor(p.y / ts))) {
+      this.wasInside = true;
+      if (this.exitPad) this.tweens.add({ targets: this.exitPad, alpha: { from: 1, to: 0.6 }, yoyo: true, repeat: -1, duration: 700 });
+    }
+    const exit = this.room.exit;
+    if (this.wasInside && exit && p.x >= exit.x && p.x <= exit.x + exit.w && p.y >= exit.y && p.y <= exit.y + exit.h) {
+      // M4 makes the objective required; for now extraction ends the run and reports it.
       this.outcome = 'extracted';
       this.physics.pause();
       const down = this.enemies.filter((e) => !e.guard.char.alive).length;
       this.banner
         .setText(
-          `EXTRACTED\n${this.elapsed.toFixed(1)}s  |  loot $${this.cash}  |  guards down ${down}/${this.enemies.length}\n\nR replay  |  N new building`,
+          `EXTRACTED\n${this.elapsed.toFixed(1)}s  |  ${this.objectiveStatus()}  |  guards down ${down}/${this.enemies.length}\n\nR replay  |  N new building`,
         )
         .setColor('#8fe388')
         .setVisible(true);
     }
+  }
+
+  /** One line for the HUD saying what to do next. */
+  private objectiveHint(): string {
+    const m = missionType(this.seed.mission);
+    if (!m.item) return `${m.name}: objective arrives in M4`;
+    if (!this.hasIntel) return `Find the ${m.item.name.toLowerCase()}`;
+    return `${m.item.name} secured: extract`;
+  }
+
+  private objectiveStatus(): string {
+    const m = missionType(this.seed.mission);
+    if (!m.item) return `${m.name} (objective arrives in M4)`;
+    return this.hasIntel ? `${m.item.name} secured` : `${m.item.name} not found`;
   }
 
   private nameOf(id: string): string {
@@ -782,7 +811,7 @@ export class GameScene extends Phaser.Scene {
       .join('  ');
     const hint = this.player.armed ? '' : '  [walk over a gun]';
     this.hud.setText(
-      `${slots}${hint}\narm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${this.enemies.length}  |  loot $${this.cash}`,
+      `${slots}${hint}\narm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${this.enemies.length}  |  ${this.objectiveHint()}`,
     );
   }
 
@@ -863,6 +892,14 @@ export class GameScene extends Phaser.Scene {
       g.lineStyle(2, color, 0.8 * a);
       g.strokeCircle(n.pos.x, n.pos.y, n.radius);
     }
+    // Objective spot, on every mission type.
+    const obj = this.room.objective;
+    if (obj) {
+      g.lineStyle(2, 0xffd34d, 0.9);
+      g.strokeCircle(obj.x, obj.y, 10);
+      g.lineBetween(obj.x - 14, obj.y, obj.x + 14, obj.y);
+      g.lineBetween(obj.x, obj.y - 14, obj.x, obj.y + 14);
+    }
     if (this.weapon && this.player.alive) {
       g.lineStyle(1, 0x4fc3f7, 0.25);
       g.strokeCircle(this.player.pos.x, this.player.pos.y, this.weapon.noiseRadius);
@@ -890,25 +927,29 @@ export class GameScene extends Phaser.Scene {
   private drawFloor(): void {
     const ts = CONFIG.tileSize;
     const g = this.add.graphics();
-    g.fillStyle(CONFIG.colors.floor, 1);
+    g.fillStyle(CONFIG.colors.outdoor, 1);
     g.fillRect(0, 0, this.room.widthPx, this.room.heightPx);
+    g.fillStyle(CONFIG.colors.floor, 1);
+    for (let r = 0; r < this.room.rows; r++) {
+      for (let c = 0; c < this.room.cols; c++) if (!this.room.isOutdoors(c, r)) g.fillRect(c * ts, r * ts, ts, ts);
+    }
     g.lineStyle(1, 0xffffff, 0.04);
     for (let c = 0; c <= this.room.cols; c++) g.lineBetween(c * ts, 0, c * ts, this.room.heightPx);
     for (let r = 0; r <= this.room.rows; r++) g.lineBetween(0, r * ts, this.room.widthPx, r * ts);
 
-    // Start: a faint blue square. Extraction: a pulsing green pad with a label.
+    // Start: a faint blue square. Extraction: a green pad, dim until you have been inside.
     const s = this.room.spawn;
     g.fillStyle(CONFIG.colors.player.chest, 0.15);
     g.fillRect(s.x - ts / 2, s.y - ts / 2, ts, ts);
     const exit = this.room.exit;
     if (exit) {
-      const pad = this.add
-        .rectangle(exit.x + exit.w / 2, exit.y + exit.h / 2, exit.w, exit.h, CONFIG.exit.color, 0.35)
+      this.exitPad = this.add
+        .rectangle(exit.x + exit.w / 2, exit.y + exit.h / 2, exit.w, exit.h, CONFIG.exit.color, 0.4)
         .setStrokeStyle(2, CONFIG.exit.color)
-        .setDepth(1);
-      this.tweens.add({ targets: pad, alpha: 0.5, yoyo: true, repeat: -1, duration: 700 });
+        .setDepth(1)
+        .setAlpha(0.3);
       this.add
-        .text(exit.x + exit.w / 2, exit.y - 4, 'EXIT', {
+        .text(exit.x + exit.w / 2, exit.y - 4, 'EXTRACT', {
           fontFamily: 'monospace',
           fontSize: '11px',
           color: '#2ecc71',

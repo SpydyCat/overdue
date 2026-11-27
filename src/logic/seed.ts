@@ -1,5 +1,5 @@
 // Seed strings: a base code plus tags, e.g. "K7Q2XM-MDM-SSNT-NLL".
-// The base code alone decides the layout and loot; the difficulty tag decides the guards, so
+// The base code alone decides the layout and objective spot; the difficulty tag decides the guards, so
 // players can change a tag and keep the same building. No Phaser here.
 import {
   DIFFICULTIES,
@@ -49,7 +49,10 @@ export function baseCode(n: number): string {
 /** A fresh random seed for a new run (the only non-seeded source). */
 export function randomSeedInfo(difficulty: DifficultyCode = DEFAULT_DIFFICULTY): SeedInfo {
   const rng = new Rng(randomSeed());
-  const mission = rng.pick(Object.keys(MISSION_TYPES) as MissionCode[]);
+  // Pick the kind of mission first so intel (which has several codes) is not over-represented.
+  const codes = Object.keys(MISSION_TYPES) as MissionCode[];
+  const kind = rng.pick([...new Set(codes.map((c) => MISSION_TYPES[c].kind))]);
+  const mission = rng.pick(codes.filter((c) => MISSION_TYPES[c].kind === kind));
   return { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params: [] };
 }
 

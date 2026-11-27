@@ -1,3 +1,5 @@
+import { DIFFICULTIES, MISSION_TYPES, NO_PARAMS } from '../data/missionTags';
+
 // A small DOM overlay for typing a seed. Lives outside the canvas so normal text editing,
 // copy and paste all work.
 
@@ -25,7 +27,9 @@ export function openSeedPrompt(opts: SeedPromptOptions): void {
   const hint = document.createElement('div');
   hint.style.cssText = 'margin-top:8px;font-size:12px;color:#888;white-space:pre';
   hint.textContent =
-    'Difficulty: ESY MDM HRD PSB   Mission: RSCU NTLL SSNT DSTYR   Params: NLL\nEnter to load, Esc to cancel. Missing tags default to MDM-SSNT-NLL.';
+    `Difficulty: ${Object.keys(DIFFICULTIES).join(' ')}   Params: ${NO_PARAMS}\n` +
+    `Mission: ${Object.keys(MISSION_TYPES).join(' ')}\n` +
+    'Enter to load, Esc to cancel. Missing tags default to MDM-SSNT-NLL.';
   const error = document.createElement('div');
   error.style.cssText = 'margin-top:8px;color:#ff6b6b;min-height:1em';
   box.append(label, input, error, hint);

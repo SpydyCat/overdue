@@ -5,13 +5,15 @@ import { building } from './helpers';
 const data = building('K7Q2XM-MDM-SSNT-NLL').data;
 
 describe('room parsing', () => {
-  it('parses spawn, exit, doors, guards and loot', () => {
+  it('parses spawn, exit, doors, guards, objective and outdoor cover', () => {
     const room = parseRoom(data, 32);
     expect(room.isWall(Math.floor(room.spawn.x / 32), Math.floor(room.spawn.y / 32))).toBe(false);
     expect(room.exit).not.toBeNull();
     expect(room.doors.length).toBeGreaterThan(0);
     expect(room.guards.length).toBe(data.guards.length);
-    expect(room.loot.length).toBe(data.loot!.length);
+    expect(room.objective).not.toBeNull();
+    expect(room.cover.length).toBe(data.rows.join('').split('%').length - 1);
+    for (const c of room.cover) expect(room.isWall(c.x / 32, c.y / 32)).toBe(true);
   });
 
   it('door orientation follows the wall it sits in', () => {

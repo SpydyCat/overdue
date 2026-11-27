@@ -23,6 +23,8 @@ export const CONFIG = {
   colors: {
     wall: 0x5a5f6b,
     floor: 0x2a2d34,
+    outdoor: 0x1f2a22, // ground outside the building
+    cover: 0x4b5a4e, // cars, bins and other outdoor cover
     player: { chest: 0x4fc3f7, arm: 0x81d4fa, leg: 0x1e5f7a, head: 0xe0c09a },
     enemy: { chest: 0xd9534f, arm: 0xe57f7b, leg: 0x6e2624, head: 0xd6b48c },
     wounded: 0xff2a2a,
@@ -104,11 +106,19 @@ export const CONFIG = {
     rows: [2, 4], // min, max cells down
     shapeWeights: { '1x1': 6, '2x1': 2, '1x2': 2, '2x2': 1 }, // how often each room size is tried
     extraDoorChance: 0.3, // chance each extra adjacency gets a door, making loops
-    lootChance: 0.5, // chance a room (not the start room) gets one loot item
     doorMargin: 2, // tiles kept clear of wall corners when placing a door
+    outdoorMargin: 6, // tiles of outdoor ground around the building on every side
+    entrances: [2, 3], // min, max doors into the building from outside
+    /**
+     * Entrances go only in outside rooms at least this fraction of the way (in rooms walked)
+     * from the objective room to the room furthest from it, so the way in is across the map.
+     */
+    entranceMinDepth: 0.6,
+    outdoorCover: [8, 16], // min, max pieces of cover (cars, bins) outside
+    coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
   },
 
-  /** Per seed difficulty tag. Guards are placed per eligible room (every room but the start). */
+  /** Per seed difficulty tag. Guards are placed per room; the objective room always gets one. */
   difficulty: {
     ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2 },
     MDM: { guardsPerRoom: 1.0, patrolChance: 0.35, minGuards: 3 },

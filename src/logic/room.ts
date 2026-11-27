@@ -29,11 +29,19 @@ export interface Room {
   spawn: Vec2; // pixel centre of spawn tile
   exit: Rect | null; // extraction tile
   guards: { pos: Vec2; facing: number; route: Vec2[] }[]; // pixels and radians
-  loot: { pos: Vec2; item: string }[];
+  objective: Vec2 | null;
+  /** Outdoor cover tiles, which block like walls but are drawn differently. */
+  cover: Rect[];
   isWall(col: number, row: number): boolean;
+  isOutdoors(col: number, row: number): boolean;
 }
 
-/** Legend: # wall, D door (floor tile with a door), P player spawn, X extraction, anything else floor. */
+const OUTDOOR_CHARS = new Set([',', '%', 'P', 'X']);
+
+/**
+ * Legend: # wall, % outdoor cover (blocks like a wall), ',' outdoor ground, D door,
+ * P player spawn and X extraction (both outdoors), anything else indoor floor.
+ */
 export function parseRoom(data: RoomData, tileSize: number): Room {
   const rows = data.rows.length;
   const cols = data.rows[0]?.length ?? 0;
@@ -42,8 +50,10 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     if (r.length !== cols) throw new Error(`room ${data.id} row ${i} has width ${r.length}, expected ${cols}`);
   });
 
-  const grid = data.rows.map((r) => [...r].map((c) => c === '#'));
+  const grid = data.rows.map((r) => [...r].map((c) => c === '#' || c === '%'));
   const isWall = (c: number, r: number) => r < 0 || r >= rows || c < 0 || c >= cols || grid[r][c];
+  const isOutdoors = (c: number, r: number) => OUTDOOR_CHARS.has(data.rows[r]?.[c] ?? '');
+  const cover: Rect[] = [];
   const tileCentre = (c: number, r: number): Vec2 => ({ x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize });
 
   let spawn: Vec2 | null = null;
@@ -53,6 +63,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     [...line].forEach((ch, col) => {
       if (ch === 'P') spawn = tileCentre(col, row);
       if (ch === 'X') exit = { x: col * tileSize, y: row * tileSize, w: tileSize, h: tileSize };
+      if (ch === '%') cover.push({ x: col * tileSize, y: row * tileSize, w: tileSize, h: tileSize });
       if (ch === 'D') {
         doors.push({
           col,
@@ -75,7 +86,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     facing: (g.facing * Math.PI) / 180,
     route: (g.route ?? []).map((t) => floor(t, 'route')),
   }));
-  const loot = (data.loot ?? []).map((l) => ({ pos: floor(l.tile, 'loot'), item: l.item }));
+  const objective = data.objective ? floor(data.objective, 'objective') : null;
 
   return {
     id: data.id,
@@ -93,8 +104,10 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     spawn,
     exit,
     guards,
-    loot,
+    objective,
+    cover,
     isWall,
+    isOutdoors,
   };
 }
 

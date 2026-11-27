@@ -1,5 +1,4 @@
 import { CONFIG } from '../src/config';
-import { LOOT } from '../src/data/loot';
 import { PREFABS } from '../src/data/prefabs';
 import { visibleAreas, type ZoneDef } from '../src/logic/body';
 import { generateBuilding, type Building } from '../src/logic/building';
@@ -26,7 +25,7 @@ export function combatCfg(): CombatConfig {
 export function building(seedText: string): Building {
   const parsed = parseSeedString(seedText);
   if (!parsed.ok) throw new Error(parsed.error);
-  return generateBuilding(parsed.seed, CONFIG.building, CONFIG.difficulty[parsed.seed.difficulty], PREFABS, LOOT);
+  return generateBuilding(parsed.seed, CONFIG.building, CONFIG.difficulty[parsed.seed.difficulty], PREFABS);
 }
 
 /** Fire `n` bullets from random directions with random lateral offsets across the hit circle. */

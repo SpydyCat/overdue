@@ -45,6 +45,7 @@ describe('prefabs', () => {
       const h = pf.size[1] * cellH - 1;
       expect(pf.rows).toHaveLength(h);
       for (const r of pf.rows) expect(r).toHaveLength(w);
+      expect(pf.rows.join('').includes('o'), `${pf.id} needs an objective spot`).toBe(true);
       // Clear outer ring, so doors can go anywhere along a wall.
       pf.rows.forEach((r, y) =>
         [...r].forEach((c, x) => {
@@ -74,13 +75,52 @@ describe('building generation over 200 seeds', () => {
     for (const s of SEEDS) {
       const room = parseRoom(building(s).data, TS);
       const reach = flood(room, tileOf(room.spawn));
-      const floor = room.rows * room.cols - building(s).data.rows.join('').split('').filter((c) => c === '#').length;
+      const floor = room.rows * room.cols - building(s).data.rows.join('').split('').filter((c) => c === '#' || c === '%').length;
       expect(reach.size, s).toBe(floor);
       expect(reach.has(tileOf({ x: room.exit!.x, y: room.exit!.y }).join(',')), s).toBe(true);
     }
   });
 
-  it('guards stand on floor, away from the start room, and none can see the start', () => {
+  it('the player starts and extracts outdoors, and the objective is inside', () => {
+    for (const s of SEEDS) {
+      const b = building(s);
+      const room = parseRoom(b.data, TS);
+      expect(room.isOutdoors(...tileOf(room.spawn)), s).toBe(true);
+      expect(room.isOutdoors(...tileOf({ x: room.exit!.x, y: room.exit!.y })), s).toBe(true);
+      expect(room.isOutdoors(...tileOf(room.objective!)), s).toBe(false);
+      expect(b.rooms[b.objectiveRoom].floor.some(([x, y]) => x === b.objective[0] && y === b.objective[1]), s).toBe(true);
+    }
+  });
+
+  it('entrances are on the far side of the building from the objective', () => {
+    let totalDepth = 0;
+    let deepBuildings = 0;
+    for (const s of SEEDS) {
+      const b = building(s);
+      const room = parseRoom(b.data, TS);
+      expect(b.entrances.length, s).toBeGreaterThanOrEqual(1);
+      expect(b.entrances.length, s).toBeLessThanOrEqual(CONFIG.building.entrances[1]);
+      const maxDepth = Math.max(...b.depth.values());
+      for (const e of b.entrances) {
+        // A real door from the yard into a room.
+        const [x, y] = e.tile;
+        const sides = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const;
+        expect(sides.some(([sx, sy]) => room.isOutdoors(sx, sy)), s).toBe(true);
+        expect(sides.some(([sx, sy]) => !room.isOutdoors(sx, sy) && !room.isWall(sx, sy)), s).toBe(true);
+        expect(b.depth.get(e.room)!, s).toBeGreaterThanOrEqual(Math.ceil(CONFIG.building.entranceMinDepth * maxDepth));
+        totalDepth += b.depth.get(e.room)!;
+      }
+      if (maxDepth >= 3) deepBuildings++;
+      // No way in other than the entrances: every door touching the yard is one of them.
+      const yardDoors = room.doors.filter((d) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => room.isOutdoors(d.col + dx, d.row + dy)));
+      expect(yardDoors.length, s).toBe(b.entrances.length);
+    }
+    // On average you walk through at least two rooms to reach the objective.
+    expect(totalDepth / SEEDS.reduce((n, s) => n + building(s).entrances.length, 0)).toBeGreaterThanOrEqual(2);
+    expect(deepBuildings).toBeGreaterThan(SEEDS.length / 2);
+  });
+
+  it('guards stand indoors, one always holds the objective room, and none can see the start', () => {
     const type = ENEMY_TYPES.guard;
     for (const s of SEEDS) {
       const b = building(s);
@@ -93,11 +133,14 @@ describe('building generation over 200 seeds', () => {
         randomFloorNear: () => null,
         rng: new Rng(1),
       };
-      const startTiles = new Set(b.rooms[b.startRoom].floor.map((t) => t.join(',')));
+      const objectiveTiles = new Set(b.rooms[b.objectiveRoom].floor.map((t) => t.join(',')));
+      const holder = b.data.guards.find((g) => objectiveTiles.has(g.tile.join(',')));
+      expect(holder, `${s} nobody guards the objective`).toBeDefined();
+      expect(holder!.route, `${s} objective guard wanders off`).toBeUndefined();
       const seen = new Set<string>();
       for (const g of room.guards) {
         const t = tileOf(g.pos).join(',');
-        expect(startTiles.has(t), `${s} guard in start room`).toBe(false);
+        expect(room.isOutdoors(...tileOf(g.pos)), `${s} guard outdoors`).toBe(false);
         expect(seen.has(t), `${s} two guards on ${t}`).toBe(false);
         seen.add(t);
         const guard = makeGuard(makeCharacter('g', 'enemy', g.pos, g.facing, 14, 0), 'g', type, WEAPONS.pistol, g.route);
@@ -120,14 +163,15 @@ describe('building generation over 200 seeds', () => {
     }
   });
 
-  it('changing the difficulty or mission tag keeps the layout and loot, and only the guards change', () => {
+  it('changing the difficulty or mission tag keeps the layout and objective, and only the guards change', () => {
     let fewer = 0;
     for (let i = 0; i < 50; i++) {
       const base = baseCode(i * 7919 + 3);
       const easy = building(`${base}-ESY-SSNT-NLL`);
-      const hard = building(`${base}-PSB-RSCU-NLL`);
+      const hard = building(`${base}-PSB-NTLB-NLL`);
       expect(hard.data.rows).toEqual(easy.data.rows);
-      expect(hard.data.loot).toEqual(easy.data.loot);
+      expect(hard.data.objective).toEqual(easy.data.objective);
+      expect(hard.entrances).toEqual(easy.entrances);
       expect(building(`${base}-ESY-DSTYR-NLL`).data.guards).toEqual(easy.data.guards);
       if (easy.data.guards.length < hard.data.guards.length) fewer++;
     }
