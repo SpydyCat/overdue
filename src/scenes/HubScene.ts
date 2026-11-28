@@ -10,6 +10,8 @@ import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
 import { kitStats, roundsFor, wornArmor } from '../logic/kit';
 import { scaleLabel } from '../logic/morale';
+import { FACTIONS, FACTION_BY_ID } from '../data/factions';
+import { relation } from '../logic/factions';
 import { RECON, MEDICAL, type MedicalZone } from '../data/services';
 import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
 import type { SeedInfo } from '../logic/seed';
@@ -100,6 +102,10 @@ export class HubScene extends Phaser.Scene {
       // Client, building type, and any contract modifiers.
       const site = buildingFor(c.seed).typeName;
       text(x + 14, y + 56, `${c.client} · ${site}`, 12, '#8b93a1');
+      if (c.faction && c.target) {
+        const target = FACTION_BY_ID[c.target];
+        text(x + 14, y + 71, `${c.rival ? 'RIVAL JOB · ' : ''}against the ${target.short}`, 10, c.rival ? '#ff9f43' : '#7c8491');
+      }
       if (c.seed.params.length) {
         text(x + cw - 14, y + 12, c.seed.params.map((p) => MISSION_PARAMS[p]).join(' · '), 11, '#ff9f43').setOrigin(1, 0);
       }
@@ -147,7 +153,18 @@ export class HubScene extends Phaser.Scene {
     g.fillStyle(0xffffff, 1).fillRect(bx + bw / 2 + (rep / 100) * (bw / 2) - 2, 401, 4, 20);
     text(bx, 424, 'Fear', 12, '#ff6b6b');
     text(bx + bw, 424, 'Professionalism', 12, '#7fd3ff').setOrigin(1, 0);
-    text(bx, 444, rep <= -20 ? 'Guards tend to run, and raise the alarm.' : rep >= 20 ? 'Guards tend to surrender; people stay calm.' : 'Nobody quite knows what to expect from you.', 12, '#7c8491');
+    text(bx, 440, rep <= -20 ? 'Guards tend to run, and raise the alarm.' : rep >= 20 ? 'Guards tend to surrender; people stay calm.' : 'Nobody quite knows what to expect from you.', 11, '#7c8491');
+
+    // ---- factions: who likes you, who wants you dead
+    FACTIONS.forEach((f, k) => {
+      const v = Math.round(run.standing?.[f.id] ?? 0);
+      const y = 462 + k * 16;
+      const col = `#${f.color.toString(16).padStart(6, '0')}`;
+      text(bx, y, f.short, 11, col);
+      g.fillStyle(0x2a2d34, 1).fillRect(bx + 76, y + 4, 120, 6);
+      g.fillStyle(f.color, 1).fillRect(bx + 136 + Math.min(0, v) * 0.6, y + 4, Math.abs(v) * 0.6, 6);
+      text(bx + 204, y, `${v > 0 ? '+' : ''}${v} ${relation(v)}`, 11, v <= CONFIG.factions.hitBelow ? '#ff6b6b' : '#8b93a1');
+    });
 
     // ---- clinic: wounds you carry until you pay to treat them
     text(360, 380, 'CLINIC', 14, '#8b93a1');
@@ -178,7 +195,7 @@ export class HubScene extends Phaser.Scene {
     // ---- recent events
     text(32, 380, 'RECENTLY', 14, '#8b93a1');
     run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line.length > 40 ? line.slice(0, 39) + '…' : line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
-    text(W - 32, H - 24, '1-3 or click to take a contract  |  W workbench  |  P pawn & loans  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
+    text(32, H - 22, '1-3 or click to take a contract  |  W workbench  |  P pawn & loans  |  Esc menu', 11, '#5f6672');
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;

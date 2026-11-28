@@ -195,6 +195,28 @@ export const CONFIG = {
     waypointReach: 6,
   },
 
+  /** Faction reputation (data/factions.ts, logic/factions.ts). Reputation runs -100 .. +100. */
+  factions: {
+    min: -100,
+    max: 100,
+    jobDone: 8, // the client likes a job done
+    jobFailed: -4,
+    targetHit: -7, // the target does not
+    targetFailed: -2,
+    moralityWeight: 0.4, // per point of Fear / Professionalism shift, for factions that care
+    payPerRep: 1 / 250, // +-40% pay at the extremes
+    refuseBelow: -30, // no work from them below this
+    weightPerRep: 0.02, // liked factions offer work more often
+    minWeight: 0.15,
+    rivalAbove: 35, // a faction this fond of you makes its rivals post jobs against it
+    rivalChance: 0.6,
+    rivalPayBonus: 0.3,
+    hitBelow: -45, // a faction this hostile may send someone to your door
+    hitChance: 0.25, // per night
+    hitCash: [60, 220] as [number, number],
+    hitWounds: [1, 2] as [number, number],
+  },
+
   /** The loan shark: fast cash with brutal terms, and his own jobs on the board while you owe. */
   loan: {
     amounts: [300, 700, 1500],

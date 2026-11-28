@@ -13,7 +13,7 @@ const BEST_KEY = 'overdue.best';
 export const payMul = (d: DifficultyCode): number => CONFIG.difficulty[d].payMul;
 
 /** The run rules the game plays with: CONFIG.run plus heat and contract modifiers. */
-export const RUN_CFG = { ...CONFIG.run, heat: CONFIG.heat, modifiers: CONFIG.modifiers, loan: CONFIG.loan };
+export const RUN_CFG = { ...CONFIG.run, heat: CONFIG.heat, modifiers: CONFIG.modifiers, loan: CONFIG.loan, factions: CONFIG.factions };
 
 export interface BestScore {
   days: number;
@@ -99,6 +99,7 @@ export function loadRun(): RunState | null {
     current.revive ??= false;
     current.history ??= [];
     current.daily ??= null;
+    current.standing ??= { lantern: 0, halberd: 0, exchange: 0 };
   }
   return current;
 }

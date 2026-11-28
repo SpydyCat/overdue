@@ -4,6 +4,8 @@
 // rent day the rent is taken from your cash, or the run ends in eviction. Dying ends the run.
 // The board for any day comes from the run seed, so a run is reproducible from its seed.
 import { CLIENTS } from '../data/clients';
+import { FACTIONS, FACTION_BY_ID } from '../data/factions';
+import { applyJob, factionPayMul, hitTonight, newStanding, offering, pickClient, rivalsOf, type FactionConfig, type Standing } from './factions';
 import { DIFFICULTIES, MISSION_PARAMS, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
 import { newKit, type Kit, type ShopConfig } from './kit';
 import { contractFee } from './mission';
@@ -25,6 +27,7 @@ export interface RunConfig {
   heat?: HeatConfig;
   modifiers?: ModifierConfig;
   loan?: LoanConfig;
+  factions?: FactionConfig;
 }
 
 /** The loan shark: fast cash, brutal terms. */
@@ -57,6 +60,9 @@ export interface Contract {
   client: string;
   fee: number; // paid on success
   shark?: boolean; // a job for the loan shark: the pay goes off your debt
+  faction?: string; // the client's faction
+  target?: string; // whose people you are hitting
+  rival?: boolean; // a rival of a faction that likes you, paying extra to hurt it
 }
 
 /** One day of the run, for the recap and the balance log. */
@@ -99,6 +105,7 @@ export interface RunState {
   revive: boolean; // a single-use revive in your pocket
   history: DayRecord[];
   daily: string | null; // the date, for a daily-seed run
+  standing: Standing; // faction reputation
 }
 
 /** Wound points that last between missions. */
@@ -160,11 +167,18 @@ export function generateBoard(
   cfg: RunConfig,
   payMul: (d: DifficultyCode) => number,
   heat = 0,
+  standing: Standing = newStanding(),
 ): Contract[] {
   const rng = new Rng(deriveSeed(runSeed, `board-${day}`));
   const tier = tierForDay(day, cfg) + heatTiers(heat, cfg.heat);
   // With too much heat, the security firms will not touch you.
   const clients = cfg.heat && heat >= cfg.heat.securityRefuseAt ? CLIENTS.filter((c) => c.kind !== 'security') : CLIENTS;
+  const fc = cfg.factions;
+  const willHire = fc ? offering(standing, fc).filter((id) => clients.some((c) => c.faction === id)) : [];
+  // A faction that trusts you makes its rivals want to hurt it through you.
+  const friend = fc ? FACTIONS.find((f) => (standing[f.id] ?? 0) >= fc.rivalAbove) : undefined;
+  const rivalHirers = friend ? rivalsOf(friend.id).filter((id) => willHire.includes(id)) : [];
+  const rivalSlot = fc && rivalHirers.length && rng.next() < fc.rivalChance ? rng.int(0, cfg.boardSize - 1) : -1;
   const paramCodes = Object.keys(MISSION_PARAMS);
   const codes = Object.keys(MISSION_TYPES) as MissionCode[];
   const kinds = [...new Set(codes.map((c) => MISSION_TYPES[c].kind))];
@@ -183,8 +197,18 @@ export function generateBoard(
     }
     const params = rng.shuffle(paramCodes).slice(0, count).sort();
     const seed: SeedInfo = { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params };
-    const fee = contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay));
-    board.push({ seed, client: rng.pick(clients).name, fee });
+    if (!fc || willHire.length === 0) {
+      const fee = contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay));
+      board.push({ seed, client: rng.pick(clients).name, fee });
+      continue;
+    }
+    const rival = i === rivalSlot;
+    const faction = rival ? rng.pick(rivalHirers) : pickClient(standing, willHire, rng, fc);
+    const target = rival ? friend!.id : rng.pick(FACTIONS.filter((f) => f.id !== faction)).id;
+    const client = rng.pick(clients.filter((c) => c.faction === faction)).name;
+    const mul = factionPayMul(standing[faction] ?? 0, fc) * (rival ? 1 + fc.rivalPayBonus : 1);
+    const fee = Math.round(contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay)) * mul);
+    board.push({ seed, client, fee, faction, target, ...(rival ? { rival: true } : {}) });
   }
   return rng.shuffle(board);
 }
@@ -216,6 +240,7 @@ export function newRun(
     revive: false,
     history: [],
     daily: null,
+    standing: newStanding(),
   };
 }
 
@@ -265,8 +290,15 @@ export function finishMission(
     addLog(run, `Day ${run.day}: killed on the job.`, cfg);
     return;
   }
+  let shift = 0;
+  if (outcome.conduct && morality) shift = scaleShift(outcome.conduct, outcome.success, morality);
+  if (cfg.factions && c.faction && c.target) {
+    const before = run.standing ?? newStanding();
+    run.standing = applyJob(before, c.faction, c.target, outcome.success, shift, cfg.factions);
+    const moved = FACTIONS.map((f) => ({ f, d: Math.round(run.standing[f.id] - (before[f.id] ?? 0)) })).filter((x) => x.d !== 0);
+    if (moved.length) addLog(run, `Day ${run.day}: ${moved.map((x) => `${x.f.short} ${x.d > 0 ? '+' : ''}${x.d}`).join(', ')}.`, cfg);
+  }
   if (outcome.conduct && morality) {
-    const shift = scaleShift(outcome.conduct, outcome.success, morality);
     run.morality = applyShift(run.morality ?? 0, shift, morality);
     if (shift !== 0) {
       const side = shift > 0 ? `Professionalism +${shift}` : `Fear +${-shift}`;
@@ -336,9 +368,22 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
     run.debt.owed = Math.round(run.debt.owed * (1 + cfg.loan.lateInterest));
     addLog(run, `Day ${run.day}: the shark is waiting. You owe ${money(run.debt.owed)}.`, cfg);
   }
+  // Factions that hate you send people to your door.
+  if (cfg.factions) {
+    const fc = cfg.factions;
+    const rng = new Rng(deriveSeed(run.runSeed, `hit-${run.day}`));
+    const who = hitTonight(run.standing ?? newStanding(), rng, fc);
+    if (who) {
+      const lost = Math.min(Math.max(0, run.cash), rng.int(fc.hitCash[0], fc.hitCash[1]));
+      run.cash -= lost;
+      const w = run.wounds ?? noCarriedWounds();
+      run.wounds = { ...w, arm: w.arm + rng.int(0, fc.hitWounds[1]), leg: w.leg + rng.int(fc.hitWounds[0], fc.hitWounds[1]) };
+      addLog(run, `Day ${run.day}: the ${FACTION_BY_ID[who].name} sent men to your door. Lost ${money(lost)}, hurt.`, cfg);
+    }
+  }
   if (cfg.heat) run.heat = Math.max(0, (run.heat ?? 0) - cfg.heat.decayPerDay);
   run.day++;
-  run.board = generateBoard(run.runSeed, run.day, cfg, payMul, run.heat ?? 0);
+  run.board = generateBoard(run.runSeed, run.day, cfg, payMul, run.heat ?? 0, run.standing ?? newStanding());
   if (run.debt) run.board = withSharkJob(run.board, run.runSeed, run.day, cfg, payMul);
   run.recon = {};
 }
