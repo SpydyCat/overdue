@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import type { DifficultyCode } from '../src/data/missionTags';
-import { completeStep, extract, payout, startMission } from '../src/logic/mission';
+import { completeStep, contractFee, extract, payout, startMission } from '../src/logic/mission';
 import {
   abandonMission,
   acceptContract,
@@ -14,6 +14,7 @@ import {
   dailyUpkeep,
   treatWounds,
   buyRecon,
+  buyUpgrade,
   tierForDay,
   type MissionOutcome,
   type RunState,
@@ -186,5 +187,56 @@ describe('costs between missions', () => {
     acceptContract(run, 1);
     finishMission(run, win(), R, payMul);
     expect(run.recon).toEqual({});
+  });
+});
+
+describe('heat, modifiers and upgrades', () => {
+  const RC = { ...R, heat: CONFIG.heat, modifiers: CONFIG.modifiers };
+  const order = ['ESY', 'MDM', 'HRD', 'PSB'];
+  const avgTier = (heat: number) => {
+    let sum = 0;
+    for (let d = 1; d <= 20; d++) for (const c of generateBoard('RUNSEED', d, RC, payMul, heat)) sum += order.indexOf(c.seed.difficulty);
+    return sum / 60;
+  };
+
+  it('heat makes the board harder and drives security firms away', () => {
+    expect(avgTier(CONFIG.heat.tierAt[1])).toBeGreaterThan(avgTier(0));
+    const hot = Array.from({ length: 20 }, (_, d) => generateBoard('RUNSEED', d + 1, RC, payMul, 90)).flat();
+    const securityNames = ['Halberd Security', 'Cordon Group', 'Northline Risk'];
+    expect(hot.some((c) => securityNames.includes(c.client))).toBe(false);
+  });
+
+  it('heat rises with a messy job and falls by the day', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    acceptContract(run, 0);
+    finishMission(run, { ...win(), heat: 20 }, RC, payMul);
+    expect(run.heat).toBe(20 - CONFIG.heat.decayPerDay);
+    acceptContract(run, 0);
+    finishMission(run, { ...win(), heat: 500 }, RC, payMul);
+    expect(run.heat).toBeLessThanOrEqual(20 - CONFIG.heat.decayPerDay + CONFIG.heat.maxPerMission);
+  });
+
+  it('modifiers appear more as days go on, are valid seed tags, and pay extra', () => {
+    const early = Array.from({ length: 10 }, (_, d) => generateBoard('RUNSEED', d + 1, RC, payMul)).flat();
+    const late = Array.from({ length: 10 }, (_, d) => generateBoard('RUNSEED', d + 30, RC, payMul)).flat();
+    const count = (b: typeof early) => b.reduce((s, c) => s + c.seed.params.length, 0);
+    expect(count(late)).toBeGreaterThan(count(early));
+    for (const c of late) {
+      const parsed = parseSeedString(formatSeed(c.seed));
+      expect(parsed.ok && parsed.seed).toEqual(c.seed);
+      if (c.seed.params.length) {
+        const plain = contractFee(c.seed.mission, payMul(c.seed.difficulty));
+        expect(c.fee).toBeGreaterThan(plain);
+      }
+    }
+  });
+
+  it('upgrades are bought once', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    run.cash = 1000;
+    expect(buyUpgrade(run, 'silent', 450).ok).toBe(true);
+    expect(buyUpgrade(run, 'silent', 450).ok).toBe(false);
+    expect(run.cash).toBe(550);
+    expect(run.upgrades).toEqual(['silent']);
   });
 });

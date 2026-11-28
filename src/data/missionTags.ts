@@ -8,7 +8,7 @@ export const DIFFICULTIES = {
   PSB: 'Impossible',
 } as const;
 
-export type MissionKind = 'rescue' | 'intel' | 'assassinate' | 'destroy';
+export type MissionKind = 'rescue' | 'intel' | 'assassinate' | 'destroy' | 'wipeout' | 'plant';
 
 export interface MissionTypeData {
   name: string;
@@ -28,10 +28,20 @@ export const MISSION_TYPES = {
   NTLC: { name: 'Intel: laptop', kind: 'intel', item: { name: 'Laptop', color: 0x4a5568 } },
   SSNT: { name: 'Assassinate', kind: 'assassinate' },
   DSTYR: { name: 'Destroy', kind: 'destroy' },
+  WPOT: { name: 'Wipe out', kind: 'wipeout' },
+  PLNT: { name: 'Plant a bug', kind: 'plant' },
 } as const satisfies Record<string, MissionTypeData>;
 
-/** Special mission parameters (time limit, armed civilians, ...) get added here later. */
-export const MISSION_PARAMS: Record<string, string> = {};
+/**
+ * Special mission parameters (contract modifiers). Several can be joined with +, e.g.
+ * K7Q2XM-MDM-SSNT-BLKT+RAIN. Their effects and pay bonuses are tuned in config.ts (modifiers).
+ */
+export const MISSION_PARAMS: Record<string, string> = {
+  BLKT: 'Blackout',
+  RAIN: 'Rain',
+  XGRD: 'Extra guards',
+  TIME: 'Time limit',
+};
 
 /** Written in place of the parameter list when there are none. */
 export const NO_PARAMS = 'NLL';

@@ -55,4 +55,22 @@ export const OBJECTIVES: Record<MissionKind, ObjectiveData> = {
       { id: 'extract', hint: 'Bring the hostage to the extraction' },
     ],
   },
+  wipeout: {
+    kind: 'wipeout',
+    brief: 'Take out every hostile in the building (dead, tied up or run off), then get to the extraction.',
+    basePay: 540,
+    steps: [
+      { id: 'clear', hint: 'Take out every hostile' },
+      { id: 'extract', hint: 'Building clear: get to the extraction' },
+    ],
+  },
+  plant: {
+    kind: 'plant',
+    brief: 'Plant a listening device in the marked spot (hold E), then get out.',
+    basePay: 430,
+    steps: [
+      { id: 'bug', hint: 'Find the spot and plant the bug (hold E)' },
+      { id: 'extract', hint: 'Bug planted: get to the extraction' },
+    ],
+  },
 };

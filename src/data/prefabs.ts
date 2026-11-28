@@ -10,6 +10,7 @@
 export interface PrefabData {
   id: string;
   size: [number, number]; // cells wide, cells tall
+  types: string[]; // building types that use it (data/buildingTypes.ts)
   rows: string[];
 }
 
@@ -17,6 +18,7 @@ export const PREFABS: PrefabData[] = [
   // ---- 1 x 1 (11 x 9)
   {
     id: 'office',
+    types: ['office'],
     size: [1, 1],
     rows: [
       '...........',
@@ -32,6 +34,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'storage',
+    types: ['office', 'warehouse'],
     size: [1, 1],
     rows: [
       '...........',
@@ -47,6 +50,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'lobby',
+    types: ['office', 'mansion'],
     size: [1, 1],
     rows: [
       '...........',
@@ -62,6 +66,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'meeting',
+    types: ['office', 'mansion'],
     size: [1, 1],
     rows: [
       '...........',
@@ -77,6 +82,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'kitchen',
+    types: ['office', 'mansion'],
     size: [1, 1],
     rows: [
       '...........',
@@ -94,6 +100,7 @@ export const PREFABS: PrefabData[] = [
   // ---- 2 x 1 (23 x 9)
   {
     id: 'open-office',
+    types: ['office'],
     size: [2, 1],
     rows: [
       '.......................',
@@ -109,6 +116,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'warehouse',
+    types: ['warehouse'],
     size: [2, 1],
     rows: [
       '.......................',
@@ -124,6 +132,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'gallery',
+    types: ['mansion', 'warehouse'],
     size: [2, 1],
     rows: [
       '.......................',
@@ -141,6 +150,7 @@ export const PREFABS: PrefabData[] = [
   // ---- 1 x 2 (11 x 19)
   {
     id: 'archive',
+    types: ['office'],
     size: [1, 2],
     rows: [
       '...........',
@@ -166,6 +176,7 @@ export const PREFABS: PrefabData[] = [
   },
   {
     id: 'hallway',
+    types: ['office', 'mansion'],
     size: [1, 2],
     rows: [
       '...........',
@@ -193,6 +204,7 @@ export const PREFABS: PrefabData[] = [
   // ---- 2 x 2 (23 x 19)
   {
     id: 'main-hall',
+    types: ['office', 'mansion', 'warehouse'],
     size: [2, 2],
     rows: [
       '.......................',
@@ -213,6 +225,91 @@ export const PREFABS: PrefabData[] = [
       '.g...................g.',
       '.......................',
       '.......................',
+      '.......................',
+    ],
+  },
+  // ---- added with building types
+  {
+    id: 'bedroom',
+    size: [1, 1],
+    types: ['mansion'],
+    rows: [
+      '...........',
+      '.###....g..',
+      '.###.......',
+      '.###.......',
+      '...........',
+      '.......##..',
+      '.o.....##..',
+      '...........',
+      '...........',
+    ],
+  },
+  {
+    id: 'loading-office',
+    size: [1, 1],
+    types: ['warehouse'],
+    rows: [
+      '...........',
+      '.g.........',
+      '...........',
+      '..###.###..',
+      '...........',
+      '...........',
+      '..###.###..',
+      '.......o...',
+      '...........',
+    ],
+  },
+  {
+    id: 'library',
+    size: [1, 2],
+    types: ['mansion'],
+    rows: [
+      '...........',
+      '.#########.',
+      '...........',
+      '.#########.',
+      '...........',
+      '.....g.....',
+      '...........',
+      '..##...##..',
+      '..##.o.##..',
+      '...........',
+      '...........',
+      '.#########.',
+      '...........',
+      '.#########.',
+      '...........',
+      '.g.........',
+      '.#########.',
+      '...........',
+      '...........',
+    ],
+  },
+  {
+    id: 'loading-bay',
+    size: [2, 2],
+    types: ['warehouse'],
+    rows: [
+      '.......................',
+      '.g.....................',
+      '..####....####....####.',
+      '..####....####....####.',
+      '.......................',
+      '.......................',
+      '..####....####....####.',
+      '..####....####....####.',
+      '.......................',
+      '..........o............',
+      '.......................',
+      '..####....####....####.',
+      '..####....####....####.',
+      '.......................',
+      '.......................',
+      '..####....####....####.',
+      '..####....####....####.',
+      '.....................g.',
       '.......................',
     ],
   },

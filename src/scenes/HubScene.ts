@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
+import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
-import { DIFFICULTIES, missionType } from '../data/missionTags';
+import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
 import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, money, rentAmount, treatWounds, type RunState } from '../logic/run';
 import { formatSeed } from '../logic/seed';
 import { loadBest, loadRun, saveRun } from '../ui/runStore';
@@ -11,8 +12,6 @@ import { kitStats, roundsFor, wornArmor } from '../logic/kit';
 import { scaleLabel } from '../logic/morale';
 import { RECON, MEDICAL, type MedicalZone } from '../data/services';
 import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
-import { PREFABS } from '../data/prefabs';
-import { generateBuilding } from '../logic/building';
 import type { SeedInfo } from '../logic/seed';
 
 const DIFF_COLOR: Record<string, string> = { ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', PSB: '#ff5555' };
@@ -55,6 +54,10 @@ export class HubScene extends Phaser.Scene {
     text(W - 32, 54, short ? `You are ${money(rent - run.cash)} short` : 'You can cover it', 13, short ? '#ffa23d' : '#7c8491').setOrigin(1, 0);
     const best = loadBest();
     text(W - 32, 76, best ? `Best: ${best.days} days` : 'Best: none yet', 12, '#7c8491').setOrigin(1, 0);
+    // Heat: attention you have drawn. It cools by the day.
+    const heat = Math.round(run.heat ?? 0);
+    const hot = heat >= CONFIG.heat.tierAt[0];
+    text(W - 32, 94, `Heat ${heat}${hot ? ' · harder jobs' : ''}${heat >= CONFIG.heat.securityRefuseAt ? ' · security firms avoid you' : ''}`, 12, hot ? '#ff9f43' : '#7c8491').setOrigin(1, 0);
 
     // ---- your kit, and the workbench
     const gun = (w: 'rifle' | 'pistol') => {
@@ -83,7 +86,12 @@ export class HubScene extends Phaser.Scene {
       const type = missionType(c.seed.mission);
       text(x + 14, y + 12, `${i + 1}`, 12, '#5f6672');
       text(x + 14, y + 30, type.name, 18, '#ffffff');
-      text(x + 14, y + 56, c.client, 13, '#8b93a1');
+      // Client, building type, and any contract modifiers.
+      const site = buildingFor(c.seed).typeName;
+      text(x + 14, y + 56, `${c.client} · ${site}`, 12, '#8b93a1');
+      if (c.seed.params.length) {
+        text(x + cw - 14, y + 12, c.seed.params.map((p) => MISSION_PARAMS[p]).join(' · '), 11, '#ff9f43').setOrigin(1, 0);
+      }
       text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
       text(x + 14, y + 114, money(c.fee), 22, '#8fe388');
       text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
@@ -192,7 +200,7 @@ export class HubScene extends Phaser.Scene {
 
   /** Guard count recon: how many, what they carry, what they wear. */
   private guardIntel(seed: SeedInfo): string[] {
-    const b = generateBuilding(seed, CONFIG.building, CONFIG.difficulty[seed.difficulty], PREFABS, CONFIG.civilians);
+    const b = buildingFor(seed);
     const kit = ENEMY_KITS[seed.difficulty];
     const guns = kit.weapons.map(([id]) => ENEMY_WEAPONS[id].weapon === 'rifle' ? 'rifles' : ENEMY_WEAPONS[id].parts.action ? 'SMGs' : 'pistols');
     const armor = kit.armor.length ? kit.armor.map((id) => `${ARMOR_BY_ID[id].zone} T${ARMOR_BY_ID[id].tier}`).join(', ') : 'no armor';

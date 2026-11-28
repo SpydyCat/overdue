@@ -77,7 +77,7 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 **Safety nets (all cost money).** Tiered armor (see above). A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
 
-**Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, carrying two guns, a slow-motion burst.
+**Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, a slow-motion burst, quick hands, a field dressing and steady hands. (You always carry a rifle and a pistol, so a second weapon slot is not an upgrade.)
 
 **Seeds.** Every mission seed ends in three tags, so players can tell at a glance what they are sharing, for example `K7Q2XM-MDM-SSNT-NLL`:
 

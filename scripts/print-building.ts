@@ -1,5 +1,6 @@
 // Print a generated building as ASCII: npx tsx scripts/print-building.ts K7Q2XM-MDM-SSNT-NLL
 // Extra marks: g/p guard posted/patrolling, O objective, E entrance.
+import { buildingFor } from '../src/buildingFor';
 import { CONFIG } from '../src/config';
 import { PREFABS } from '../src/data/prefabs';
 import { generateBuilding } from '../src/logic/building';
@@ -7,7 +8,7 @@ import { parseSeedString } from '../src/logic/seed';
 
 const parsed = parseSeedString(process.argv[2] ?? 'K7Q2XM');
 if (!parsed.ok) throw new Error(parsed.error);
-const b = generateBuilding(parsed.seed, CONFIG.building, CONFIG.difficulty[parsed.seed.difficulty], PREFABS, CONFIG.civilians);
+const b = buildingFor(parsed.seed);
 const rows = b.data.rows.map((r) => [...r]);
 for (const g of b.data.guards) rows[g.tile[1]][g.tile[0]] = g.route ? 'p' : 'g';
 for (const e of b.entrances) rows[e.tile[1]][e.tile[0]] = 'E';

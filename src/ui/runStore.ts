@@ -12,6 +12,9 @@ const BEST_KEY = 'overdue.best';
 
 export const payMul = (d: DifficultyCode): number => CONFIG.difficulty[d].payMul;
 
+/** The run rules the game plays with: CONFIG.run plus heat and contract modifiers. */
+export const RUN_CFG = { ...CONFIG.run, heat: CONFIG.heat, modifiers: CONFIG.modifiers };
+
 export interface BestScore {
   days: number;
   cause: string;
@@ -39,7 +42,7 @@ function write(key: string, value: unknown): void {
 let current: RunState | null = null;
 
 export function startNewRun(): RunState {
-  current = newRun(baseCode(randomSeed()), CONFIG.run, payMul, CONFIG.shop);
+  current = newRun(baseCode(randomSeed()), RUN_CFG, payMul, CONFIG.shop);
   saveRun(current);
   return current;
 }
@@ -54,6 +57,8 @@ export function loadRun(): RunState | null {
     current.morality ??= 0;
     current.wounds ??= { arm: 0, leg: 0, torso: 0 };
     current.recon ??= {};
+    current.heat ??= 0;
+    current.upgrades ??= [];
   }
   return current;
 }

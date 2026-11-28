@@ -1,7 +1,7 @@
+import { buildingFor } from '../src/buildingFor';
 import { CONFIG } from '../src/config';
-import { PREFABS } from '../src/data/prefabs';
 import { visibleAreas, type ZoneDef } from '../src/logic/body';
-import { generateBuilding, type Building } from '../src/logic/building';
+import type { Building } from '../src/logic/building';
 import { makeCharacter } from '../src/logic/character';
 import { spawnBullet, stepBullet, type CombatConfig } from '../src/logic/combat';
 import { Rng } from '../src/logic/rng';
@@ -24,7 +24,7 @@ export function combatCfg(): CombatConfig {
 export function building(seedText: string): Building {
   const parsed = parseSeedString(seedText);
   if (!parsed.ok) throw new Error(parsed.error);
-  return generateBuilding(parsed.seed, CONFIG.building, CONFIG.difficulty[parsed.seed.difficulty], PREFABS, CONFIG.civilians);
+  return buildingFor(parsed.seed);
 }
 
 /** Fire `n` bullets from random directions with random lateral offsets across the hit circle. */

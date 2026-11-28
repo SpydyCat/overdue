@@ -3,7 +3,7 @@ import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
-import { continueRun, loadBest, loadRun, payMul, startNewRun } from '../ui/runStore';
+import { continueRun, loadBest, loadRun, payMul, RUN_CFG, startNewRun } from '../ui/runStore';
 
 interface MenuItem {
   label: string;
@@ -116,7 +116,7 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     // Quit in the middle of a job last time: that job counts as walked away from.
-    if (run.active) abandonMission(run, CONFIG.run, payMul);
+    if (run.active) abandonMission(run, RUN_CFG, payMul);
     continueRun(this, run);
   }
 

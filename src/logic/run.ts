@@ -4,7 +4,7 @@
 // rent day the rent is taken from your cash, or the run ends in eviction. Dying ends the run.
 // The board for any day comes from the run seed, so a run is reproducible from its seed.
 import { CLIENTS } from '../data/clients';
-import { DIFFICULTIES, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
+import { DIFFICULTIES, MISSION_PARAMS, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
 import { newKit, type Kit, type ShopConfig } from './kit';
 import { contractFee } from './mission';
 import { applyShift, scaleShift, type Conduct, type MoralityConfig } from './morale';
@@ -22,12 +22,30 @@ export interface RunConfig {
   logLength: number;
   upkeep: number; // living costs per day
   upkeepPerWound: number; // painkillers per untreated wound point per day
+  heat?: HeatConfig;
+  modifiers?: ModifierConfig;
+}
+
+/** Heat: attention you have drawn. Raises the board's difficulty and scares some clients off. */
+export interface HeatConfig {
+  decayPerDay: number;
+  tierAt: readonly number[];
+  securityRefuseAt: number;
+  max: number;
+  maxPerMission: number;
+}
+
+/** Contract modifiers (seed parameters) on the board. */
+export interface ModifierConfig {
+  pay: Record<string, number>;
+  chance: readonly number[];
+  chancePerDay: number;
 }
 
 export interface Contract {
   seed: SeedInfo;
   client: string;
-  fee: number; // paid on success, before the no-alarm bonus
+  fee: number; // paid on success
 }
 
 export interface GameOver {
@@ -52,6 +70,8 @@ export interface RunState {
   morality: number; // -100 Fear .. +100 Professionalism
   wounds: CarriedWounds; // wounds you carry between days until treated
   recon: Record<number, string[]>; // recon bought for today's contracts (board index -> recon ids)
+  heat: number; // 0..100
+  upgrades: string[]; // upgrade ids bought this run
 }
 
 /** Wound points that last between missions. */
@@ -70,6 +90,7 @@ export interface MissionOutcome {
   reason: string | null; // why it failed (death cause, hostage killed, ...)
   conduct?: Conduct; // what you did, for the Fear / Professionalism scale
   wounds?: CarriedWounds; // the wounds you came home with
+  heat?: number; // heat this mission drew
 }
 
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
@@ -93,15 +114,29 @@ export function tierForDay(day: number, cfg: RunConfig): number {
   return Math.min(DIFF_ORDER.length - 1, cfg.startTier + Math.floor((day - 1) / cfg.tierDays));
 }
 
-/** The contracts on offer for a day. Same run seed and day, same board. */
+/** Extra pay for a contract's modifiers, as a fraction (0.2 = +20%). */
+export function modifierBonus(params: readonly string[], pay: Record<string, number> = {}): number {
+  return params.reduce((s, p) => s + (pay[p] ?? 0), 0);
+}
+
+/** Difficulty tiers added by heat. */
+export function heatTiers(heat: number, cfg?: HeatConfig): number {
+  return cfg ? cfg.tierAt.filter((t) => heat >= t).length : 0;
+}
+
+/** The contracts on offer for a day. Same run seed, day and heat, same board. */
 export function generateBoard(
   runSeed: string,
   day: number,
   cfg: RunConfig,
   payMul: (d: DifficultyCode) => number,
+  heat = 0,
 ): Contract[] {
   const rng = new Rng(deriveSeed(runSeed, `board-${day}`));
-  const tier = tierForDay(day, cfg);
+  const tier = tierForDay(day, cfg) + heatTiers(heat, cfg.heat);
+  // With too much heat, the security firms will not touch you.
+  const clients = cfg.heat && heat >= cfg.heat.securityRefuseAt ? CLIENTS.filter((c) => c.kind !== 'security') : CLIENTS;
+  const paramCodes = Object.keys(MISSION_PARAMS);
   const codes = Object.keys(MISSION_TYPES) as MissionCode[];
   const kinds = [...new Set(codes.map((c) => MISSION_TYPES[c].kind))];
   const board: Contract[] = [];
@@ -111,8 +146,16 @@ export function generateBoard(
     const difficulty = DIFF_ORDER[Math.max(0, Math.min(DIFF_ORDER.length - 1, tier + offset))];
     const kind = rng.pick(kinds);
     const mission = rng.pick(codes.filter((c) => MISSION_TYPES[c].kind === kind));
-    const seed: SeedInfo = { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params: [] };
-    board.push({ seed, client: rng.pick(CLIENTS).name, fee: contractFee(mission, payMul(difficulty)) });
+    // Modifiers: more likely as the days go on.
+    let count = 0;
+    if (cfg.modifiers) {
+      const roll = rng.next();
+      count = cfg.modifiers.chance.filter((c) => roll < c + cfg.modifiers!.chancePerDay * (day - 1)).length;
+    }
+    const params = rng.shuffle(paramCodes).slice(0, count).sort();
+    const seed: SeedInfo = { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params };
+    const fee = contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay));
+    board.push({ seed, client: rng.pick(clients).name, fee });
   }
   return rng.shuffle(board);
 }
@@ -138,6 +181,8 @@ export function newRun(
     morality: 0,
     wounds: noCarriedWounds(),
     recon: {},
+    heat: 0,
+    upgrades: [],
   };
 }
 
@@ -181,6 +226,11 @@ export function finishMission(
     }
   }
   if (outcome.wounds) run.wounds = { ...outcome.wounds };
+  if (outcome.heat && cfg.heat) {
+    const added = Math.min(cfg.heat.maxPerMission, outcome.heat);
+    run.heat = Math.min(cfg.heat.max, (run.heat ?? 0) + added);
+    if (added >= 5) addLog(run, `Day ${run.day}: the job made noise (heat +${Math.round(added)}).`, cfg);
+  }
   if (outcome.success) {
     run.cash += outcome.payout;
     addLog(run, `Day ${run.day}: job done for ${c.client}, +${money(outcome.payout)}.`, cfg);
@@ -217,8 +267,9 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
     run.rentDay += cfg.rentEvery;
     addLog(run, `Day ${run.day}: paid ${money(rent)} rent. Next rent ${money(rentAmount(run.rentCycle, cfg))} on day ${run.rentDay}.`, cfg);
   }
+  if (cfg.heat) run.heat = Math.max(0, (run.heat ?? 0) - cfg.heat.decayPerDay);
   run.day++;
-  run.board = generateBoard(run.runSeed, run.day, cfg, payMul);
+  run.board = generateBoard(run.runSeed, run.day, cfg, payMul, run.heat ?? 0);
   run.recon = {};
 }
 
@@ -242,6 +293,15 @@ export function treatWounds(
   if (run.cash < cost) return { ok: false, reason: `Not enough cash (${money(cost)})` };
   run.cash -= cost;
   run.wounds = { ...run.wounds, [zone]: have - n };
+  return { ok: true };
+}
+
+/** Buy an upgrade; it lasts the rest of the run. */
+export function buyUpgrade(run: RunState, id: string, price: number): { ok: true } | { ok: false; reason: string } {
+  if (run.upgrades.includes(id)) return { ok: false, reason: 'Already owned' };
+  if (run.cash < price) return { ok: false, reason: `Not enough cash (${money(price)})` };
+  run.cash -= price;
+  run.upgrades = [...run.upgrades, id];
   return { ok: true };
 }
 

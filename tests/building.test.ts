@@ -183,3 +183,33 @@ describe('building generation over 200 seeds', () => {
     expect(layouts.size).toBeGreaterThan(190);
   });
 });
+
+describe('building types and modifiers', () => {
+  it('offices, warehouses and mansions all come up, and differ', () => {
+    const byType: Record<string, number[]> = {};
+    for (const s of SEEDS) {
+      const b = building(s);
+      (byType[b.type] ??= []).push(b.rooms.length);
+    }
+    expect(Object.keys(byType).sort()).toEqual(['mansion', 'office', 'warehouse']);
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    expect(avg(byType.mansion)).toBeGreaterThan(avg(byType.warehouse)); // many small rooms vs big floors
+  });
+
+  it('only uses prefabs made for the building type', () => {
+    for (const s of SEEDS.slice(0, 60)) {
+      const b = building(s);
+      for (const r of b.rooms) expect(PREFABS.find((p) => p.id === r.prefab)!.types, s).toContain(b.type);
+    }
+  });
+
+  it('extra guards (XGRD) adds guards without changing the building', () => {
+    for (let i = 0; i < 30; i++) {
+      const base = baseCode(i * 31 + 5);
+      const plain = building(`${base}-MDM-SSNT-NLL`);
+      const extra = building(`${base}-MDM-SSNT-XGRD`);
+      expect(extra.data.rows).toEqual(plain.data.rows);
+      expect(extra.data.guards.length).toBeGreaterThan(plain.data.guards.length);
+    }
+  });
+});

@@ -9,6 +9,7 @@
 //   guards  <- base code + difficulty:  guard count, posts, patrols
 //   civilians <- base code only:        whether there are any, and where
 // so changing the difficulty or mission tag keeps the same building.
+import type { BuildingTypeData } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
 import type { GuardSpawn, RoomData } from '../data/rooms';
 import { Rng } from './rng';
@@ -58,6 +59,8 @@ export interface Building {
   doors: Tile[]; // inside doors
   entrances: { tile: Tile; room: number }[]; // doors from the yard into the building
   objectiveRoom: number;
+  type: string;
+  typeName: string;
   objective: Tile;
   /** Rooms walked from the objective room to each room, through inside doors. */
   depth: Map<number, number>;
@@ -73,14 +76,31 @@ export function transformPrefab(rows: readonly string[], flipX: boolean, flipY: 
 
 const key = ([x, y]: Tile) => `${x},${y}`;
 
+export interface GenerateOptions {
+  civ?: { chance: number; count: readonly [number, number] };
+  types?: readonly BuildingTypeData[]; // building types to pick from (by the seed code)
+  extraGuards?: { mul: number; add: number }; // the XGRD contract modifier
+}
+
 export function generateBuilding(
   seed: SeedInfo,
-  p: BuildingParams,
+  base: BuildingParams,
   diff: DifficultyParams,
-  prefabs: readonly PrefabData[],
-  civ: { chance: number; count: readonly [number, number] } = { chance: 0, count: [0, 0] },
+  allPrefabs: readonly PrefabData[],
+  opts: GenerateOptions = {},
 ): Building {
   const layout = new Rng(deriveSeed(seed.base, 'layout'));
+  // The building type comes first from the layout stream, so it is part of the code's building.
+  const type = opts.types?.length ? layout.weighted(opts.types, (t) => t.weight) : null;
+  const p: BuildingParams = {
+    ...base,
+    ...(type?.cols ? { cols: type.cols } : {}),
+    ...(type?.rows ? { rows: type.rows } : {}),
+    ...(type?.shapeWeights ? { shapeWeights: type.shapeWeights } : {}),
+    ...(type?.extraDoorChance !== undefined ? { extraDoorChance: type.extraDoorChance } : {}),
+  };
+  const prefabs = type ? allPrefabs.filter((pf) => pf.types.includes(type.id)) : allPrefabs;
+  const civ = { chance: type?.civilianChance ?? opts.civ?.chance ?? 0, count: opts.civ?.count ?? ([0, 0] as const) };
   const cols = layout.int(p.cols[0], p.cols[1]);
   const rows = layout.int(p.rows[0], p.rows[1]);
   const M = p.outdoorMargin;
@@ -305,13 +325,14 @@ export function generateBuilding(
 
 
   // ---- guards: one always watches the objective, the rest spread over the building
-  const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}`));
-  const count = Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom));
+  const xg = seed.params.includes('XGRD') && opts.extraGuards ? opts.extraGuards : null;
+  const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}${xg ? '-XGRD' : ''}`));
+  const count = Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom)) * (xg?.mul ?? 1) + (xg?.add ?? 0);
   const postsIn = (rs: PlacedRoom[]) => [
     ...gRng.shuffle(rs.flatMap((r) => r.guardSpots.map((t) => ({ t, room: r.id })))),
     ...gRng.shuffle(rs.flatMap((r) => r.floor.filter((t) => !nearDoor(t)).map((t) => ({ t, room: r.id })))),
   ];
-  const posts = [...postsIn([objRoom]).slice(0, 1), ...postsIn(rooms)];
+  const posts = [...postsIn([objRoom]).filter((p) => !taken.has(key(p.t))).slice(0, 1), ...postsIn(rooms)];
   const plainFloor = (r: PlacedRoom) =>
     r.floor.filter((t) => !nearDoor(t) && !r.guardSpots.some((g) => g[0] === t[0] && g[1] === t[1]));
   const guards: GuardSpawn[] = [];
@@ -339,6 +360,8 @@ export function generateBuilding(
     doors,
     entrances: entrances.map(({ tile, room }) => ({ tile, room })),
     objectiveRoom,
+    type: type?.id ?? 'office',
+    typeName: type?.name ?? 'Office',
     objective,
     depth,
     spawn,

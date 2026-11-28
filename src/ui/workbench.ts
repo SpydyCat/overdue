@@ -27,10 +27,11 @@ import {
   setMagPos,
   type Result,
 } from '../logic/kit';
-import { money, type RunState } from '../logic/run';
+import { buyUpgrade, money, type RunState } from '../logic/run';
+import { UPGRADES } from '../data/upgrades';
 import { computeStats, longestBarrel, placementBalance, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
 
-type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo';
+type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'upgrades';
 
 const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -318,6 +319,20 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     return html;
   }
 
+  // ---------------------------------------------------------------- upgrades tab
+
+  function upgradesTab(): string {
+    const rows = UPGRADES.map((u) => {
+      const owned = (run.upgrades ?? []).includes(u.id);
+      const button = owned
+        ? '<span class="up">Owned</span>'
+        : `<button data-upgrade="${u.id}" ${run.cash < u.price ? 'disabled' : ''}>Buy ${money(u.price)}</button>`;
+      const key = u.key ? ` <span class="muted">[${u.key}]</span>` : '';
+      return `<div class="opt ${owned ? 'fitted' : ''}"><div class="name">${esc(u.name)}${key}<small>${esc(u.effect)}</small></div><div>${button}</div></div>`;
+    }).join('');
+    return `<div class="col opts"><p class="muted">Sidegrades that change how you play. Bought once, kept for the rest of the run.</p>${rows}</div>`;
+  }
+
   // ---------------------------------------------------------------- ammo tab
 
   function ammoTab(): string {
@@ -350,13 +365,14 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       ['pistol', 'Pistol'],
       ['ammo', 'Ammo'],
       ['armor', 'Armor'],
+      ['upgrades', 'Upgrades'],
     ];
     let body: string;
     if (tab === 'rifle' || tab === 'pistol') {
       const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
       body = `<div class="col slots">${slotList(tab)}</div><div class="col opts">${opts}</div><div class="col stats">${statsTable(tab)}</div>`;
     } else {
-      body = tab === 'armor' ? armorTab() : ammoTab();
+      body = tab === 'armor' ? armorTab() : tab === 'upgrades' ? upgradesTab() : ammoTab();
     }
     root.innerHTML = `<header><h1>WORKBENCH</h1><span class="cash">${money(run.cash)}</span>
       <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -412,6 +428,10 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       report(equipArmor(kit, zone as ZoneKind, id || null));
     } else if (d.repair) report(repairArmor(kit, run, d.repair));
     else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop));
+    else if (d.upgrade) {
+      const u = UPGRADES.find((x) => x.id === d.upgrade)!;
+      report(buyUpgrade(run, u.id, u.price));
+    }
     else if (d.cos) {
       const color = root.querySelector<HTMLInputElement>(`[data-color="${d.cos}"]`)?.value;
       const text = root.querySelector<HTMLInputElement>(`[data-text="${d.cos}"]`)?.value;

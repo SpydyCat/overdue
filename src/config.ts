@@ -195,6 +195,49 @@ export const CONFIG = {
     waypointReach: 6,
   },
 
+  /** Contract modifiers (seed parameters, data/missionTags.ts): pay bonus and effects. */
+  modifiers: {
+    pay: { BLKT: 0.2, RAIN: 0.1, XGRD: 0.25, TIME: 0.2 } as Record<string, number>,
+    /** Chance a contract has at least 1, 2, 3 modifiers; rises with the day. */
+    chance: [0.3, 0.12, 0.04],
+    chancePerDay: 0.015, // added to each of the above per day
+    extraGuards: { mul: 1.5, add: 1 },
+    blackout: {
+      darkness: 0.9, // how dark the screen is outside your light
+      lightRadius: 3.5, // tiles you can see around you without a flashlight
+      sightMul: 0.45, // guards see this much less far
+      flashlightSpot: 8, // tiles: guards spot you this far if your flashlight is on
+      noNightSightSpread: 0.25, // spread penalty in the dark without night sights or a light
+    },
+    rain: { footstepMul: 1.5 },
+    time: { base: 100, perRoom: 12 }, // seconds
+  },
+
+  /** Heat: how much attention you have drawn. Rises with mess, falls by the day. */
+  heat: {
+    perKill: 3,
+    perCivilianKill: 12,
+    alarm: 8, // a guard went alert
+    perLoudShot: 0.3, // per shot heard over loudShotTiles
+    loudShotTiles: 8,
+    maxPerMission: 35,
+    decayPerDay: 8,
+    tierAt: [40, 75], // heat above each adds a difficulty tier to the board
+    securityRefuseAt: 45, // security firms stop offering work above this
+    max: 100,
+  },
+
+  /** Upgrade tuning (data/upgrades.ts). */
+  upgrades: {
+    silentMul: 0.4, // footstep noise
+    kick: { range: 1.6, knockdown: 2.5, noise: 7 }, // tiles, s, tiles
+    decoy: { charges: 2, delay: 1, noise: 8, maxRange: 10 }, // -, s, tiles, tiles
+    pulse: { duration: 3, cooldown: 25, radius: 14 }, // s, s, tiles
+    quickMul: 0.7, // reload and ready time
+    slowmo: { duration: 3, cooldown: 35, scale: 0.35 },
+    steadyMul: 0.5, // arm wound sway
+  },
+
   /** A run: one contract per day, rent every few days. */
   run: {
     startingCash: 500,
@@ -219,6 +262,7 @@ export const CONFIG = {
     interactRadius: 36, // px to plant a charge or untie a hostage
     plantSeconds: 2, // hold E this long to plant a charge
     untieSeconds: 1.5, // hold E this long to untie the hostage
+    bugSeconds: 3, // hold E this long to plant a bug
     fuseSeconds: 6, // from planting to the blast
     blastRadius: 96, // px, anyone in the open within this dies, you included
     blastNoiseRadius: 1100, // px, every guard in this radius hears it

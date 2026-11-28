@@ -76,16 +76,16 @@ export interface Payout {
 }
 
 /** The fee a contract pays on success. Shown on the contract board. */
-export function contractFee(code: MissionCode, payMul: number): number {
-  return Math.round(OBJECTIVES[MISSION_TYPES[code].kind].basePay * payMul);
+export function contractFee(code: MissionCode, payMul: number, bonus = 0): number {
+  return Math.round(OBJECTIVES[MISSION_TYPES[code].kind].basePay * payMul * (1 + bonus));
 }
 
 /**
  * The contract fee, scaled by difficulty. Nothing on failure. There is deliberately no bonus for
  * staying quiet: loud play is a valid way to do the job.
  */
-export function payout(m: Mission, payMul: number): Payout {
+export function payout(m: Mission, payMul: number, bonus = 0): Payout {
   if (m.status !== 'success') return { fee: 0, total: 0 };
-  const fee = contractFee(m.code, payMul);
+  const fee = contractFee(m.code, payMul, bonus);
   return { fee, total: fee };
 }
