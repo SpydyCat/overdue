@@ -113,9 +113,10 @@ export interface CarriedWounds {
   arm: number;
   leg: number;
   torso: number; // bleeding
+  stomach: number; // gut shots: you start the next job this many closer to the lethal one
 }
 
-export const noCarriedWounds = (): CarriedWounds => ({ arm: 0, leg: 0, torso: 0 });
+export const noCarriedWounds = (): CarriedWounds => ({ arm: 0, leg: 0, torso: 0, stomach: 0 });
 
 export interface MissionOutcome {
   success: boolean;
@@ -391,7 +392,7 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
 /** Food, transport, phone; untreated wounds add painkillers. */
 export function dailyUpkeep(run: RunState, cfg: RunConfig): number {
   const w = run.wounds ?? noCarriedWounds();
-  return cfg.upkeep + cfg.upkeepPerWound * (w.arm + w.leg + w.torso);
+  return cfg.upkeep + cfg.upkeepPerWound * (w.arm + w.leg + w.torso + (w.stomach ?? 0));
 }
 
 /** Pay the clinic to treat wound points. */
@@ -401,7 +402,7 @@ export function treatWounds(
   points: number,
   pricePerPoint: number,
 ): { ok: true } | { ok: false; reason: string } {
-  const have = run.wounds[zone];
+  const have = run.wounds[zone] ?? 0;
   const n = Math.min(points, have);
   if (n <= 0) return { ok: false, reason: 'Nothing to treat' };
   const cost = n * pricePerPoint;

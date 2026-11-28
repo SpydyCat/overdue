@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { buildingFor } from '../buildingFor';
-import { CONFIG } from '../config';
+import { armorZone, CONFIG } from '../config';
+import { GADGET } from '../data/gadgets';
 import { ENEMY_TYPES, type EnemyTypeData } from '../data/enemies';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
 import { AMMO_VARIANTS, type WeaponKind } from '../data/calibers';
@@ -8,7 +9,7 @@ import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
 import { COSMETIC } from '../data/weaponParts';
 import { armorHit, armorPenalties, armorSet } from '../logic/armor';
 import { firingMode, newGun, raise, startReload, totalRounds, updateGun, type GunState } from '../logic/firearm';
-import { applyUsage, cosmeticIn, kitStats, newKit, roundsFor, wornArmor, type Kit, type KitUsage } from '../logic/kit';
+import { applyUsage, cosmeticIn, gadgetUses, kitStats, newKit, roundsFor, wornArmor, type Kit, type KitUsage } from '../logic/kit';
 import { computeStats, starterBuild, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
@@ -46,23 +47,32 @@ import {
   type Mission,
 } from '../logic/mission';
 import { spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConfig, type RoundInfo } from '../logic/combat';
-import { hasLineOfSight, segmentWallsT, toWorld } from '../logic/geometry';
+import { hasLineOfSight, segmentCircle, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { Rng } from '../logic/rng';
-import { aimSway, applyHit, stumble, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
+import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
+import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
 import { atDistance, sfx, toggleMute } from '../ui/sfx';
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
 import { noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
 type WasdKeys = Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
-type Palette = { chest: number; arm: number; leg: number; head: number };
+type Palette = { chest: number; stomach: number; arm: number; leg: number; head: number };
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
 const AREAS = visibleAreas(ZONES, CONFIG.body.areaSampleStep); // computed once per page load
-const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', arm: 'ARM', leg: 'LEG' };
+const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', stomach: 'GUT', arm: 'ARM', leg: 'LEG' };
+
+/** A thrown grenade, in the air or on the floor, until it goes off. */
+interface Grenade {
+  kind: 'frag' | 'flash';
+  pos: Vec2; // where it lands
+  fuse: number; // s left
+  view: Phaser.GameObjects.Arc;
+}
 const STATE_COLOR: Record<GuardState, number> = {
   idle: 0x6fdc6f,
   patrol: 0x6fdc6f,
@@ -145,7 +155,7 @@ interface DoorView {
 
 /** A bayonet stab from the front: armor can stop it (penetration 2), otherwise a normal hit. */
 function applyMeleeHit(c: Character, kind: ZoneDef['kind'], zoneId: string, rng: Rng): boolean {
-  if (armorHit(c.armor[kind], 2).absorbed) return false;
+  if (armorHit(c.armor[armorZone(kind)], 2).absorbed) return false;
   const out = applyHit(c.wounds, kind, zoneId, { severity: 2, bleed: 1, lessLethal: false }, CONFIG.wounds, rng);
   if (out.lethal) {
     c.alive = false;
@@ -210,6 +220,16 @@ export class GameScene extends Phaser.Scene {
   private pulseCooldown = 0;
   private decoys = 0;
   private dressingUsed = false;
+  /** The gadget slot (G): what is in it, uses left this mission, and consumables used. */
+  private gadget: string | null = null;
+  private gadgetLeft = 0;
+  private gadgetUsed = 0;
+  private taserCooldown = 0;
+  private medHold = 0; // s G has been held with a medkit
+  private keyG!: Phaser.Input.Keyboard.Key;
+  private grenades: Grenade[] = [];
+  private blindFor = 0; // s left dazzled by your own flashbang
+  private blindRect!: Phaser.GameObjects.Rectangle;
   private timeLeft: number | null = null; // TIME modifier
   private loudShots = 0; // for heat
   private hasRevive = false; // run mode: a single-use revive in your pocket
@@ -217,6 +237,11 @@ export class GameScene extends Phaser.Scene {
   private aborted = false; // left at the exit before finishing
   private alarmSounded = false;
   private darkRT: Phaser.GameObjects.RenderTexture | null = null;
+  /** Your vision: a dark layer over the map with the cone you can see cut out of it. */
+  private fogRect!: Phaser.GameObjects.Rectangle;
+  private fogMaskGfx!: Phaser.GameObjects.Graphics;
+  private seen = new Set<Character>(); // people you can see this frame
+  private revealAll = false; // the result screen shows everyone
   private lightBrush!: Phaser.GameObjects.Graphics;
   private rainGfx: Phaser.GameObjects.Graphics | null = null;
   private fxGfx!: Phaser.GameObjects.Graphics; // pulse outlines, thermal, decoys
@@ -261,12 +286,21 @@ export class GameScene extends Phaser.Scene {
     this.pulseFor = 0;
     this.pulseCooldown = 0;
     this.dressingUsed = false;
+    this.gadget = null;
+    this.gadgetLeft = 0;
+    this.gadgetUsed = 0;
+    this.taserCooldown = 0;
+    this.medHold = 0;
+    this.grenades = [];
+    this.blindFor = 0;
     this.timeLeft = null;
     this.loudShots = 0;
     this.usedRevive = false;
     this.aborted = false;
     this.alarmSounded = false;
     this.darkRT = null;
+    this.seen = new Set();
+    this.revealAll = false;
     this.rainGfx = null;
     this.mapOpen = false;
     this.seed = data.seed ?? this.seedFromUrl() ?? randomSeedInfo();
@@ -366,6 +400,12 @@ export class GameScene extends Phaser.Scene {
     this.indicatorGfx = this.add.graphics().setDepth(8);
     this.holdGfx = this.add.graphics().setDepth(9);
     this.crosshair = this.add.graphics().setDepth(950);
+    // Fog over everything you cannot see: walls and floor stay readable, people are hidden.
+    this.fogRect = this.add.rectangle(0, 0, this.room.widthPx, this.room.heightPx, 0x000000, CONFIG.vision.fog).setOrigin(0).setDepth(7.5);
+    this.fogMaskGfx = this.make.graphics({}, false);
+    const fogMask = this.fogMaskGfx.createGeometryMask();
+    fogMask.setInvertAlpha(true);
+    this.fogRect.setMask(fogMask);
     this.input.setDefaultCursor('none');
 
     const cam = this.cameras.main;
@@ -640,9 +680,20 @@ export class GameScene extends Phaser.Scene {
       w.arm = carried.arm;
       w.leg = carried.leg;
       w.torso = carried.torso;
-      w.bleed = carried.torso * 0.5;
+      w.stomach = carried.stomach ?? 0;
+      w.bleed = carried.torso * 0.5 + w.stomach * 0.5;
       if (carried.arm) w.zones.push('armR');
       if (carried.leg) w.zones.push('legL');
+      if (w.stomach) w.zones.push('stomach');
+    }
+    // The gadget slot. A single map gives you the configured one.
+    const gc = CONFIG.gadgets;
+    if (this.kit) {
+      this.gadget = kit.gadget && (kit.gadgets?.[kit.gadget] ?? 0) > 0 ? kit.gadget : null;
+      this.gadgetLeft = gadgetUses(kit, gc.taser.charges);
+    } else {
+      this.gadget = gc.singleMap;
+      this.gadgetLeft = GADGET[gc.singleMap].consumable ? GADGET[gc.singleMap].carry : gc.taser.charges;
     }
     for (const kind of ['rifle', 'pistol'] as WeaponKind[]) {
       const build = this.kit ? kit.builds[kind] : starterBuild(kind);
@@ -770,7 +821,9 @@ export class GameScene extends Phaser.Scene {
     kb.addKey(K.V).on('down', () => this.bayonetStab());
     kb.addKey(K.K).on('down', () => this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb'));
     kb.addKey(K.F).on('down', () => this.useUpgrade('kick'));
-    kb.addKey(K.G).on('down', () => this.useUpgrade('decoy'));
+    this.keyG = kb.addKey(K.G);
+    this.keyG.on('down', () => this.useGadget());
+    kb.addKey(K.T).on('down', () => this.useUpgrade('decoy'));
     kb.addKey(K.X).on('down', () => this.useUpgrade('pulse'));
     kb.addKey(K.Z).on('down', () => this.useUpgrade('slowmo'));
     kb.addKey(K.H).on('down', () => this.useUpgrade('dressing'));
@@ -868,6 +921,7 @@ export class GameScene extends Phaser.Scene {
       if (g.stats.suppressor && g.supShots > 0) u.suppressorShots[g.stats.suppressor.id] = g.supShots;
     }
     for (const piece of Object.values(this.player.armor)) if (piece) u.armor[piece.id] = piece.durability;
+    if (this.gadget && GADGET[this.gadget].consumable && this.gadgetUsed > 0) u.gadgetsUsed = { [this.gadget]: this.gadgetUsed };
     return u;
   }
 
@@ -902,7 +956,7 @@ export class GameScene extends Phaser.Scene {
       run,
       { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason, conduct: this.finalConduct(),
         aborted: this.aborted, usedRevive: this.usedRevive,
-        wounds: { arm: this.player.wounds.arm, leg: this.player.wounds.leg, torso: this.player.wounds.torso },
+        wounds: { arm: this.player.wounds.arm, leg: this.player.wounds.leg, torso: this.player.wounds.torso, stomach: this.player.wounds.stomach },
         heat: this.missionHeat() },
       RUN_CFG,
       payMul,
@@ -916,12 +970,13 @@ export class GameScene extends Phaser.Scene {
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
     this.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000);
     this.mapGfx = this.add.graphics().setScrollFactor(0).setDepth(990);
+    this.blindRect = this.add.rectangle(0, 0, CONFIG.view.width, CONFIG.view.height, 0xffffff, 1).setOrigin(0).setScrollFactor(0).setDepth(989).setAlpha(0);
     const keysHelp = this.mode === 'run' ? 'Esc x2 walk away' : 'Bksp restart | Esc menu';
     this.add
       .text(
         CONFIG.view.width - 8,
         8,
-        `WASD move  Shift sprint  C sneak | LMB shoot  RMB aim  R reload  B mode  V bayonet | 1/2/Q weapon | E door / hold E use\n${keysHelp} | F1 debug`,
+        `WASD move  Shift sprint  C sneak | LMB shoot  RMB aim  R reload  B mode  V bayonet  G gadget | 1/2/Q weapon | E door / hold E use\n${keysHelp} | F1 debug`,
         { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' },
       )
       .setOrigin(1, 0)
@@ -978,6 +1033,16 @@ export class GameScene extends Phaser.Scene {
         c.downFor = Math.max(0, c.downFor - dt);
         if (c.downFor === 0 && c.alive) this.afterHit(c); // back on their feet
       }
+      // A tranquilizer dart takes a moment, then they sleep.
+      if (c.sedate > 0 && c.alive) {
+        c.sedate = Math.max(0, c.sedate - dt);
+        if (c.sedate === 0) {
+          c.downFor = Math.max(c.downFor, CONFIG.firearms.tranq.sleep);
+          if (c.team === 'enemy') this.knockedDown.add(c);
+          this.floatText({ x: c.pos.x, y: c.pos.y - 14 }, 'ASLEEP', '#7fd3ff');
+          this.afterHit(c);
+        }
+      }
     }
     this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
 
@@ -1015,6 +1080,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.updateObjective(wdt);
+    this.updateGadget(dt, wdt);
     this.checkWipeout();
     this.updateBullets(wdt);
     this.updatePickups();
@@ -1030,6 +1096,7 @@ export class GameScene extends Phaser.Scene {
       this.player.pos.y + (aim.y - this.player.pos.y) * look,
     );
 
+    this.updateVision();
     this.drawBleeding(dt);
     this.drawLaserAndLight();
     this.drawBullets();
@@ -1041,6 +1108,68 @@ export class GameScene extends Phaser.Scene {
     this.updateHud();
     this.checkEnd();
     if (this.debugVisible) this.drawDebug();
+  }
+
+  // ---------------------------------------------------------------- your vision
+
+  /** How far and how wide you see right now. In a blackout only your light (or thermal) reaches. */
+  private visionCfg(): VisionConfig {
+    const v = CONFIG.vision;
+    const ts = CONFIG.tileSize;
+    const cfg: VisionConfig = { fov: (v.fov * Math.PI) / 180, range: v.range * ts, nearRadius: v.nearRadius * ts, rayStep: (v.rayStepDeg * Math.PI) / 180 };
+    if (this.darkRT) {
+      // You see what your light shows: the glow around you, and the flashlight beam if you have one.
+      const s = this.held?.stats;
+      const b = CONFIG.modifiers.blackout;
+      cfg.nearRadius = b.lightRadius * ts;
+      if (s?.thermal) return cfg;
+      if (s?.flashlight) {
+        cfg.fov = 0.7;
+        cfg.range = b.flashlightReach * ts;
+      } else {
+        cfg.range = cfg.nearRadius;
+      }
+    }
+    return cfg;
+  }
+
+  /** Hide everyone you cannot see and cut your view out of the fog. F1 and the result screen show all. */
+  private updateVision(): void {
+    const all = this.debugVisible || this.revealAll || !this.player.alive;
+    const cfg = this.visionCfg();
+    const o = this.player.pos;
+    const f = this.player.facing;
+    const near = nearbyBlockers(o, cfg.range + CONFIG.tileSize, this.blockers);
+    const see = (c: Character) => all || canSee(o, f, c.pos, c.hitRadius, cfg, near);
+    this.seen.clear();
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      if (c.deathCause === 'escaped') continue;
+      const v = see(c);
+      if (v) this.seen.add(c);
+      e.view.setVisible(v);
+      e.marker.setVisible(v && c.alive);
+    }
+    for (const cv of this.civilians) {
+      const c = cv.civ.char;
+      if (cv.civ.state === 'escaped') continue;
+      const v = see(c);
+      if (v) this.seen.add(c);
+      cv.view.setVisible(v);
+      cv.marker.setVisible(v && c.alive);
+    }
+    if (this.hostage) {
+      const v = see(this.hostage.char);
+      if (v) this.seen.add(this.hostage.char);
+      this.hostage.view.setVisible(v);
+    }
+    for (const d of this.drops) d.view.setVisible(all || canSee(o, f, d.pos, 4, cfg, near));
+    this.fogRect.setVisible(!all);
+    const g = this.fogMaskGfx;
+    g.clear();
+    if (all) return;
+    g.fillStyle(0xffffff, 1);
+    g.fillPoints(visionPolygon(o, f, cfg, near), true);
   }
 
   /** Your aim wobble right now, in radians: the weapon's sway, wounds, armor and bipod. */
@@ -1077,8 +1206,8 @@ export class GameScene extends Phaser.Scene {
     const g = this.held;
     const pointer = this.input.activePointer;
     const wasSprinting = this.sprinting;
-    // A torso wound (bleeding) stops you sprinting until it is treated.
-    this.sprinting = moving && this.keySprint.isDown && !pointer.rightButtonDown() && this.player.wounds.torso === 0;
+    // A torso wound (bleeding) or a gut shot stops you sprinting until it is treated.
+    this.sprinting = moving && this.keySprint.isDown && !pointer.rightButtonDown() && canSprint(this.player.wounds);
     if (this.sprinting) this.sneaking = false;
     if (wasSprinting && !this.sprinting && g) raise(g.gun, g.stats); // lowered while sprinting
     const aiming = !!g && pointer.rightButtonDown() && !this.sprinting;
@@ -1149,7 +1278,7 @@ export class GameScene extends Phaser.Scene {
       e.body.setVelocity(0, 0);
       return;
     }
-    const speedMul = CONFIG.wounds.leg.speedMulPerPoint ** g.char.wounds.leg;
+    const speedMul = CONFIG.wounds.leg.speedMulPerPoint ** g.char.wounds.leg * CONFIG.wounds.stomach.speedMulPerHit ** g.char.wounds.stomach;
     if (this.darkRT) {
       // In a blackout, a lit flashlight gives you away from further off.
       const lit = this.held?.stats.flashlight ?? false;
@@ -1270,7 +1399,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const h = this.hostage;
-    if (h && h.char.alive && h.freed) {
+    if (h && h.char.alive && h.freed && h.char.downFor <= 0) {
       const speedMul = CONFIG.wounds.leg.speedMulPerPoint ** h.char.wounds.leg;
       const v = updateEscort(h.escort, h.char.pos, this.player.pos, this.world.findPath, {
         ...CONFIG.mission.hostage,
@@ -1330,6 +1459,177 @@ export class GameScene extends Phaser.Scene {
     const fighting = this.enemies.some((e) => e.guard.char.alive && !isBroken(e.guard) && e.guard.char.downFor <= 0);
     const standing = this.enemies.some((e) => e.guard.char.alive && e.guard.state !== 'tied' && e.guard.state !== 'surrender');
     if (!fighting && !standing) completeStep(this.mission, 'clear');
+  }
+
+  // ---------------------------------------------------------------- gadgets (G)
+
+  /** G pressed: throw, fire the taser. A medkit is held instead (see updateGadget). */
+  private useGadget(): void {
+    if (!this.player.alive || this.player.downFor > 0 || this.resultShown || !this.gadget) return;
+    const say = (t: string) => this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, t, '#bbbbbb');
+    const name = GADGET[this.gadget].name;
+    if (this.gadgetLeft <= 0) return say(this.gadget === 'taser' ? 'Taser out of cartridges' : `No ${name.toLowerCase()} left`);
+    if (this.gadget === 'frag' || this.gadget === 'flash') this.throwGrenade(this.gadget);
+    else if (this.gadget === 'taser') this.fireTaser();
+  }
+
+  /** Grenade fuses, your flashbang glare, and holding G with a medkit. */
+  private updateGadget(dt: number, wdt: number): void {
+    this.taserCooldown = Math.max(0, this.taserCooldown - dt);
+    for (const g of this.grenades) {
+      g.fuse -= wdt;
+      if (g.fuse <= 0) this.burst(g);
+    }
+    this.grenades = this.grenades.filter((g) => g.fuse > 0);
+    if (this.blindFor > 0) this.blindFor = Math.max(0, this.blindFor - dt);
+    this.blindRect.setAlpha(Math.min(1, this.blindFor / CONFIG.gadgets.flash.blindSeconds) * 0.97);
+
+    const m = CONFIG.gadgets.medkit;
+    const canHeal = this.gadget === 'medkit' && this.gadgetLeft > 0 && this.player.alive && this.player.downFor <= 0 && !this.sprinting;
+    if (canHeal && this.keyG.isDown) {
+      this.medHold += dt;
+      const t = Math.min(1, this.medHold / m.seconds);
+      const p = this.player.pos;
+      this.holdGfx.lineStyle(4, 0x8fe388, 0.9);
+      this.holdGfx.beginPath();
+      this.holdGfx.arc(p.x, p.y, 22, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2);
+      this.holdGfx.strokePath();
+      if (t >= 1) {
+        this.medHold = 0;
+        this.gadgetLeft--;
+        this.gadgetUsed++;
+        useMedkit(this.player.wounds, m.heals);
+        this.afterHit(this.player);
+        this.floatText({ x: p.x, y: p.y - 24 }, 'PATCHED UP', '#8fe388');
+      }
+    } else {
+      this.medHold = 0;
+    }
+  }
+
+  /** Throw a grenade at the cursor: it stops short of walls and goes off when the fuse runs out. */
+  private throwGrenade(kind: 'frag' | 'flash'): void {
+    const c = CONFIG.gadgets;
+    const ts = CONFIG.tileSize;
+    const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+    const o = this.player.pos;
+    const want = Math.hypot(aim.x - o.x, aim.y - o.y);
+    const a = Math.atan2(aim.y - o.y, aim.x - o.x);
+    const d = Math.min(c[kind].range * ts, want);
+    const end = { x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d };
+    const t = segmentWallsT(o, end, this.blockers);
+    const reach = t === null ? d : Math.max(0, t * d - 8); // bounce back off the wall a little
+    const at = { x: o.x + Math.cos(a) * reach, y: o.y + Math.sin(a) * reach };
+    const view = this.add
+      .circle(o.x, o.y, 4, kind === 'frag' ? 0x556b2f : 0xe0e0e0)
+      .setStrokeStyle(1, 0x000000)
+      .setDepth(6);
+    this.tweens.add({ targets: view, x: at.x, y: at.y, duration: (reach / (c.throwSpeed * ts)) * 1000, ease: 'Quad.easeOut' });
+    this.grenades.push({ kind, pos: at, fuse: c[kind].fuse, view });
+    this.gadgetLeft--;
+    this.gadgetUsed++;
+  }
+
+  /** A grenade goes off. Walls (and closed doors) shield whoever is behind them. */
+  private burst(g: Grenade): void {
+    g.view.destroy();
+    const ts = CONFIG.tileSize;
+    const p = g.pos;
+    const inSight = (c: Character, r: number) => Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= r && hasLineOfSight(p, c.pos, this.blockers);
+    if (g.kind === 'frag') {
+      const f = CONFIG.gadgets.frag;
+      const flash = this.add.circle(p.x, p.y, f.lethalRadius * ts, 0xffc04d, 0.8).setDepth(7);
+      this.tweens.add({ targets: flash, alpha: 0, scale: 1.6, duration: 400, onComplete: () => flash.destroy() });
+      this.cameras.main.shake(260, 0.014);
+      sfx.explosion(this.heard(p));
+      this.stainGfx.fillStyle(0x111111, 0.6);
+      this.stainGfx.fillCircle(p.x, p.y, f.lethalRadius * ts * 0.5);
+      for (const c of this.allCharacters()) {
+        if (!c.alive || !inSight(c, f.woundRadius * ts)) continue;
+        const e = this.enemies.find((x) => x.guard.char === c);
+        if (Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= f.lethalRadius * ts) {
+          c.alive = false;
+          c.deathCause = c === this.player ? 'Caught in your own grenade' : 'Grenade';
+          if (c !== this.player) this.recordKill(c);
+          this.splatter(c.pos, 3);
+        } else {
+          // Shrapnel: wounds, not death.
+          const w = CONFIG.wounds;
+          c.wounds.leg = Math.min(w.leg.maxPoints, c.wounds.leg + 2);
+          c.wounds.arm = Math.min(w.arm.maxPoints, c.wounds.arm + 1);
+          c.wounds.bleed += 2;
+          for (const id of ['legL', 'armR']) if (!c.wounds.zones.includes(id)) c.wounds.zones.push(id);
+          this.floatText(c.pos, 'SHRAPNEL', '#ffbb55');
+          if (e) {
+            onAttacked(e.guard, this.player.pos);
+            this.shake(e, CONFIG.morale.wounded);
+          }
+        }
+        this.afterHit(c);
+      }
+      this.emitNoise({ pos: p, radius: f.noise * ts, source: 'impact' });
+      return;
+    }
+    // Flashbang: everyone who can see it is stunned. Nobody is hurt.
+    const f = CONFIG.gadgets.flash;
+    const flash = this.add.circle(p.x, p.y, f.radius * ts, 0xffffff, 0.7).setDepth(7);
+    this.tweens.add({ targets: flash, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
+    sfx.explosion(this.heard(p) * 0.6);
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      if (!c.alive || e.guard.state === 'tied' || !inSight(c, f.radius * ts)) continue;
+      c.downFor = Math.max(c.downFor, f.stun);
+      this.knockedDown.add(c);
+      this.floatText(c.pos, 'STUNNED', '#ffffff');
+      this.shake(e, CONFIG.morale.knockedDown);
+      this.afterHit(c);
+    }
+    for (const c of this.civilians) if (c.civ.char.alive && inSight(c.civ.char, f.radius * ts)) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
+    if (this.player.alive && inSight(this.player, f.blindRadius * ts)) {
+      this.blindFor = f.blindSeconds;
+      this.aimT = 0;
+    }
+    this.emitNoise({ pos: p, radius: f.noise * ts, source: 'impact' });
+  }
+
+  /** The taser: the first person along your aim, within reach and not behind a wall, drops. */
+  private fireTaser(): void {
+    const t = CONFIG.gadgets.taser;
+    if (this.taserCooldown > 0) return;
+    this.taserCooldown = t.cooldown;
+    this.gadgetLeft--;
+    const ts = CONFIG.tileSize;
+    const o = this.player.pos;
+    const a = this.player.facing + this.swayNow();
+    const far = { x: o.x + Math.cos(a) * t.range * ts, y: o.y + Math.sin(a) * t.range * ts };
+    const wallT = segmentWallsT(o, far, this.blockers) ?? 1;
+    const stop = { x: o.x + (far.x - o.x) * wallT, y: o.y + (far.y - o.y) * wallT };
+    let hit: Character | null = null;
+    let hitT = Infinity;
+    let hitAt = stop;
+    for (const c of this.allCharacters()) {
+      if (c === this.player || !c.alive) continue;
+      const x = segmentCircle(o, stop, c.pos, c.hitRadius);
+      if (x && x.tEnter < hitT) (hit = c), (hitT = x.tEnter), (hitAt = x.closest);
+    }
+    const wire = this.add.graphics().setDepth(7);
+    wire.lineStyle(1, 0x7fd3ff, 0.9);
+    wire.lineBetween(o.x, o.y, hitAt.x, hitAt.y);
+    this.tweens.add({ targets: wire, alpha: 0, duration: 300, onComplete: () => wire.destroy() });
+    sfx.blocked(0.5);
+    this.emitNoise({ pos: { ...o }, radius: t.noise * ts, source: 'player' });
+    if (!hit) return;
+    hit.downFor = Math.max(hit.downFor, t.down);
+    this.floatText(hit.pos, 'TASED', '#7fd3ff');
+    const e = this.enemies.find((x) => x.guard.char === hit);
+    if (e) {
+      this.knockedDown.add(hit);
+      onAttacked(e.guard, this.player.pos);
+      this.shake(e, CONFIG.morale.knockedDown);
+    }
+    const civ = this.civilians.find((x) => x.civ.char === hit);
+    if (civ) frighten(civ.civ, this.reputation, CONFIG.civilians, this.civWorld);
+    this.afterHit(hit);
   }
 
   // ---------------------------------------------------------------- upgrades
@@ -1432,7 +1732,7 @@ export class GameScene extends Phaser.Scene {
       // Thermal sight shows everyone through the dark.
       if (held?.stats.thermal) {
         for (const c of this.allCharacters()) {
-          if (!c.alive || c === this.player) continue;
+          if (!c.alive || c === this.player || !this.seen.has(c)) continue;
           fx.lineStyle(2, 0xff7043, 0.9);
           fx.strokeCircle(sx(c.pos.x), sy(c.pos.y), 12);
         }
@@ -1503,7 +1803,7 @@ export class GameScene extends Phaser.Scene {
 
   /** A fleeing enemy got off the map. */
   private escaped(e: EnemyView): void {
-    if (!e.view.visible) return;
+    if (e.guard.char.deathCause === 'escaped') return;
     e.view.setVisible(false);
     e.marker.setVisible(false);
     e.body.setVelocity(0, 0);
@@ -1562,6 +1862,12 @@ export class GameScene extends Phaser.Scene {
         c.marker.setVisible(false);
         c.body.enable = false;
       }
+      return;
+    }
+    if (ch.downFor > 0) {
+      // Tased or asleep.
+      c.body.setVelocity(0, 0);
+      c.marker.setPosition(ch.pos.x, ch.pos.y - 22).setText(ch.downFor > CONFIG.gadgets.taser.down ? 'asleep' : 'down');
       return;
     }
     const out = updateCivilian(c.civ, CONFIG.civilians, this.civWorld, dt);
@@ -1636,7 +1942,7 @@ export class GameScene extends Phaser.Scene {
     const half = ((spreadDeg / 2) * Math.PI) / 180;
     const angle = shooter.facing + sway + this.rng.range(-half, half);
     const ts = CONFIG.tileSize;
-    const round: RoundInfo = { pv: s.pv, wound: s.wound, bleed: s.bleed, lessLethal: s.lessLethal, range: s.range * ts };
+    const round: RoundInfo = { pv: s.pv, wound: s.wound, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, range: s.range * ts };
     const bullet = spawnBullet(shooter, angle, s.speed * ts, round);
     sfx.shot(s.noise, shooter === this.player ? 1 : this.heard(shooter.pos));
     this.bullets.push(bullet);
@@ -1711,6 +2017,14 @@ export class GameScene extends Phaser.Scene {
     sfx.hit(this.heard(ev.point));
     this.lastHit = { target: this.nameOf(t.id), res: ev.resolution };
     if (ev.lethal && b.ownerId === this.player.id) this.recordKill(t);
+    if (ev.sedate) {
+      // A dart: no wound, they sleep shortly. A second dart speeds it up.
+      const tq = CONFIG.firearms.tranq;
+      t.sedate = t.sedate > 0 ? Math.min(t.sedate, tq.delay / 2) : t.downFor > tq.delay ? 0 : tq.delay;
+      this.floatText(ev.point, 'DART', '#7fd3ff');
+      this.afterHit(t);
+      return;
+    }
     if (hitEnemy && t.alive) {
       this.shake(hitEnemy, ev.knockdown ? CONFIG.morale.knockedDown : ev.dropWeapon ? CONFIG.morale.disarmed : CONFIG.morale.wounded);
     }
@@ -1863,6 +2177,8 @@ export class GameScene extends Phaser.Scene {
   /** Freeze the world and show success or failure with the payout breakdown. */
   private showResult(): void {
     this.resultShown = true;
+    this.revealAll = true;
+    this.updateVision();
     this.physics.pause();
     this.holdGfx.clear();
     const m = this.mission;
@@ -2035,9 +2351,9 @@ export class GameScene extends Phaser.Scene {
       const gd = e.guard;
       const p = gd.char.pos;
       e.marker.setPosition(p.x, p.y - 26);
-      if (!gd.char.alive) continue;
+      if (!gd.char.alive || !e.view.visible) continue;
       if (isBroken(gd) || gd.char.downFor > 0) {
-        const text = gd.char.downFor > 0 && gd.state !== 'tied' ? 'DOWN' : gd.state === 'flee' ? 'RUNNING' : gd.state === 'surrender' ? 'HANDS UP' : 'TIED';
+        const text = gd.char.downFor > 0 && gd.state !== 'tied' ? (gd.char.downFor > CONFIG.gadgets.taser.down ? 'ASLEEP' : 'DOWN') : gd.state === 'flee' ? 'RUNNING' : gd.state === 'surrender' ? 'HANDS UP' : 'TIED';
         e.marker.setText(text).setColor(gd.state === 'flee' ? '#ff9f43' : '#ffffff').setFontSize(11);
         continue;
       }
@@ -2144,7 +2460,10 @@ export class GameScene extends Phaser.Scene {
     const dead = !this.player.alive;
     const headCol = dead ? 0xff4d4d : 0x4caf50;
     part(headCol, armor('head'), () => g.fillCircle(x, y - 20, 6), () => g.strokeCircle(x, y - 20, 7));
-    part(hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 18), () => g.strokeRect(x - 8, y - 13, 16, 20));
+    part(hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 9), () => g.strokeRect(x - 8, y - 13, 16, 20));
+    // The gut: yellow after one hit, red when the next one would kill.
+    const gutLeft = CONFIG.wounds.stomach.lethalHits - w.stomach;
+    part(w.stomach <= 0 ? 0x4caf50 : gutLeft > 1 ? 0xffd34d : 0xff4d4d, null, () => g.fillRect(x - 7, y - 2, 14, 8), () => undefined);
     part(hurt(w.arm), armor('arm'), () => (g.fillRect(x - 14, y - 11, 5, 16), g.fillRect(x + 9, y - 11, 5, 16)), () => (g.strokeRect(x - 15, y - 12, 7, 18), g.strokeRect(x + 8, y - 12, 7, 18)));
     part(hurt(w.leg), armor('leg'), () => (g.fillRect(x - 7, y + 8, 6, 18), g.fillRect(x + 1, y + 8, 6, 18)), () => (g.strokeRect(x - 8, y + 7, 15, 20)));
   }
@@ -2197,18 +2516,21 @@ export class GameScene extends Phaser.Scene {
     const up = this.upgrades
       .map((id) => {
         if (id === 'kick') return 'F kick';
-        if (id === 'decoy') return `G decoy x${this.decoys}`;
+        if (id === 'decoy') return `T decoy x${this.decoys}`;
         if (id === 'pulse') return this.pulseCooldown > 0 ? `X pulse ${Math.ceil(this.pulseCooldown)}s` : 'X pulse';
         if (id === 'slowmo') return this.slowFor > 0 ? 'Z SLOW-MO' : this.slowCooldown > 0 ? `Z slow ${Math.ceil(this.slowCooldown)}s` : 'Z slow-mo';
         if (id === 'dressing') return this.dressingUsed ? '' : 'H dressing';
         return '';
       })
-      .filter(Boolean)
-      .join('  ');
+      .filter(Boolean);
+    if (this.gadget) {
+      const gname = GADGET[this.gadget].name;
+      up.unshift(this.gadget === 'medkit' ? `G ${gname} x${this.gadgetLeft} (hold)` : this.gadget === 'taser' ? `G taser ${this.gadgetLeft} shots` : `G ${gname} x${this.gadgetLeft}`);
+    }
     this.hud.setText(
-      `${gunLine}  |  ${move}  |  arm ${w.arm} leg ${w.leg}${w.torso ? ` torso ${w.torso}` : ''}${armor ? `  |  armor ${armor}` : ''}\n` +
+      `${gunLine}  |  ${move}  |  arm ${w.arm} leg ${w.leg}${w.torso ? ` torso ${w.torso}` : ''}${w.stomach ? ` GUT ${w.stomach}/${CONFIG.wounds.stomach.lethalHits}` : ''}${armor ? `  |  armor ${armor}` : ''}\n` +
         `guards ${alive}/${guards.length}  |  ${alarm}  |  > ${this.objectiveHint()}` +
-        (up ? `\n${up}` : ''),
+        (up.length ? `\n${up.join('  ')}` : ''),
     );
   }
 

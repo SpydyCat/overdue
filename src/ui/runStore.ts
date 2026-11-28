@@ -91,7 +91,10 @@ export function loadRun(): RunState | null {
   if (current) {
     // Saves from before these existed.
     current.morality ??= 0;
-    current.wounds ??= { arm: 0, leg: 0, torso: 0 };
+    current.wounds ??= { arm: 0, leg: 0, torso: 0, stomach: 0 };
+    current.wounds.stomach ??= 0;
+    current.kit.gadgets ??= {};
+    current.kit.gadget ??= null;
     current.recon ??= {};
     current.heat ??= 0;
     current.upgrades ??= [];

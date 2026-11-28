@@ -7,6 +7,7 @@ import type { Vec2 } from './movement';
 import type { Rect } from './room';
 import type { Rng } from './rng';
 import { applyHit, type WoundConfig } from './wounds';
+import { armorZone } from '../config';
 
 /** What a round does when it lands. */
 export interface RoundInfo {
@@ -14,6 +15,7 @@ export interface RoundInfo {
   wound: number; // limb wound severity 1..3
   bleed: number;
   lessLethal: boolean;
+  tranq?: boolean; // a dart: sedates instead of wounding
   range: number; // px before it stops being effective
 }
 
@@ -50,6 +52,7 @@ export type BulletEvent =
       lethal: boolean;
       dropWeapon: boolean;
       knockdown: boolean;
+      sedate: boolean;
     }
   | { type: 'expired'; point: Vec2 };
 
@@ -105,12 +108,12 @@ export function stepBullet(
     }
     b.alive = false;
     b.pos = impact;
-    const piece = c.armor[res.zone.kind];
+    const piece = c.armor[armorZone(res.zone.kind)];
     const hadArmor = !!piece && piece.durability > 0;
     const armor = armorHit(piece, b.round.pv);
     if (armor.absorbed) {
       // The plate stopped it, but the blow still bruises: a torso wound.
-      if (res.zone.kind === 'chest') {
+      if (res.zone.kind === 'chest' || res.zone.kind === 'stomach') {
         c.wounds.torso = Math.min(cfg.wounds.torso.maxPoints, c.wounds.torso + 1);
         c.wounds.bleed += 0.5;
       }
@@ -121,7 +124,7 @@ export function stepBullet(
       c.wounds,
       res.zone.kind,
       res.zone.id,
-      { severity: b.round.wound, bleed: b.round.bleed, lessLethal: b.round.lessLethal },
+      { severity: b.round.wound, bleed: b.round.bleed, lessLethal: b.round.lessLethal, tranq: b.round.tranq },
       cfg.wounds,
       rng,
     );
@@ -129,7 +132,8 @@ export function stepBullet(
       c.alive = false;
       // Say why, so a death reads as something you could have done differently.
       const why = hadArmor ? ` (penetration ${b.round.pv} went through armor that stops ${piece!.stops})` : piece ? ' (your armor there was already broken)' : '';
-      c.deathCause = `${res.zone.kind === 'head' ? 'Head shot' : 'Chest shot'} by ${shooterName(b.ownerId)}${why}`;
+      const what = res.zone.kind === 'head' ? 'Head shot' : res.zone.kind === 'stomach' ? `Gut shot (${c.wounds.stomach} of ${cfg.wounds.stomach.lethalHits})` : 'Chest shot';
+      c.deathCause = `${what} by ${shooterName(b.ownerId)}${why}`;
     }
     if (outcome.dropWeapon) c.armed = false;
     events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, ...outcome });

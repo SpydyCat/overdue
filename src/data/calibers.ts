@@ -46,6 +46,7 @@ export interface AmmoVariantData {
   subsonic?: boolean; // suppressors use their subsonic numbers
   pvExempt?: string[]; // calibers that do not lose penetration
   lessLethal?: boolean;
+  tranq?: boolean; // a dart: no wound, the target falls asleep a moment later
   wear?: number; // multiplier on suppressor wear per shot
   effect: string; // for the shop
 }
@@ -76,27 +77,38 @@ export const AMMO_VARIANTS: Record<string, AmmoVariantData> = {
   },
   ll: {
     id: 'll',
-    name: 'Less-lethal',
-    short: 'LL',
+    name: 'Rubber (less-lethal)',
+    short: 'RUB',
     priceMul: 1.8,
     lessLethal: true,
     bleed: 0,
     mods: { range: -0.5 },
-    effect: 'Penetration 0, never lethal, no bleeding. Head or chest hits knock down for 2.5 s. Range -50%.',
+    effect: 'Penetration 0, never lethal, no bleeding. Head, chest or stomach hits knock down for 4 s. Range -50%.',
+  },
+  tranq: {
+    id: 'tranq',
+    name: 'Tranquilizer dart',
+    short: 'TRQ',
+    priceMul: 2.5,
+    lessLethal: true,
+    tranq: true,
+    bleed: 0,
+    mods: { range: -0.45, speed: -0.55, noise: -0.6 },
+    effect: 'Quiet. Any hit armor does not stop puts the target to sleep after a few seconds, for a long time. Penetration 0: aim for bare limbs. Slow, short range.',
   },
 };
 
 /** Which variants are sold for which caliber. */
 export const AMMO_AVAILABLE: Record<string, string[]> = {
-  '556': ['fmj', 'hp', 'ap', 'subsonic', 'plusp'],
-  '762x39': ['fmj', 'hp', 'ap', 'subsonic', 'plusp'],
-  '300blk': ['fmj', 'hp', 'ap', 'subsonic'],
-  '762x51': ['fmj', 'hp', 'ap', 'plusp'],
-  '9mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll'],
-  '45acp': ['fmj', 'hp', 'plusp', 'll'], // natively subsonic: no separate subsonic variant
-  '57': ['fmj', 'hp', 'ap'],
-  '10mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp'],
-  '44mag': ['fmj', 'hp', 'ap'],
+  '556': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
+  '762x39': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
+  '300blk': ['fmj', 'hp', 'ap', 'subsonic', 'll', 'tranq'],
+  '762x51': ['fmj', 'hp', 'ap', 'plusp', 'll'],
+  '9mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
+  '45acp': ['fmj', 'hp', 'plusp', 'll', 'tranq'], // natively subsonic: no separate subsonic variant
+  '57': ['fmj', 'hp', 'ap', 'll'],
+  '10mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
+  '44mag': ['fmj', 'hp', 'ap', 'll'],
 };
 
 /** Rounds in a box. */

@@ -3,6 +3,7 @@
 import type { ZoneKind } from '../config';
 import { ARMOR, ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
+import { GADGET } from '../data/gadgets';
 import { COSMETIC, COSMETICS, PART, PARTS } from '../data/weaponParts';
 import { buildCaliber, computeStats, starterBuild, tryInstall, trySetMagPos, type Build, type CosmeticChoice } from './weapons';
 
@@ -16,6 +17,8 @@ export interface Kit {
   };
   cosmetics: string[]; // owned cosmetic ids
   suppressorShots: Record<string, number>; // part id -> shots fired through it
+  gadgets: Record<string, number>; // gadget id -> how many you own (the taser: 1 if owned)
+  gadget: string | null; // the one in your gadget slot
 }
 
 export interface ShopConfig {
@@ -42,6 +45,8 @@ export function newKit(cfg: ShopConfig): Kit {
     armor: { owned: {}, equipped: {} },
     cosmetics: COSMETICS.filter((c) => c.default).map((c) => c.id),
     suppressorShots: {},
+    gadgets: {},
+    gadget: null,
   };
 }
 
@@ -219,12 +224,51 @@ export function cosmeticIn(b: Build, slot: string): CosmeticChoice {
   return b.cosmetics[slot] ?? { id: COSMETICS.find((c) => c.weapon === b.weapon && c.slot === slot && c.default)!.id };
 }
 
+// ---------------------------------------------------------------- gadgets
+
+export function buyGadget(kit: Kit, w: Wallet, id: string): Result {
+  const g = GADGET[id];
+  if (!g) return no('Unknown gadget');
+  if (!g.consumable && (kit.gadgets[id] ?? 0) > 0) return no('Already owned');
+  if (w.cash < g.price) return no(`Not enough cash ($${g.price})`);
+  w.cash -= g.price;
+  kit.gadgets[id] = (kit.gadgets[id] ?? 0) + 1;
+  kit.gadget ??= id;
+  return ok(kit.gadget === id ? `Bought ${g.name} (in your gadget slot)` : `Bought ${g.name}`);
+}
+
+/** Put a gadget you own in the slot, or empty it (null). */
+export function equipGadget(kit: Kit, id: string | null): Result {
+  if (id !== null && !(kit.gadgets[id] > 0)) return no('Not owned');
+  kit.gadget = id;
+  return ok();
+}
+
+/** How many uses of the slotted gadget you take into a mission. */
+export function gadgetUses(kit: Kit, reusableCharges: number): number {
+  const g = kit.gadget ? GADGET[kit.gadget] : undefined;
+  const have = g ? (kit.gadgets[g.id] ?? 0) : 0;
+  if (!g || have <= 0) return 0;
+  return g.consumable ? Math.min(g.carry, have) : reusableCharges;
+}
+
+/** The pawn shop buys gadgets back. */
+export function sellGadget(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Result {
+  const g = GADGET[id];
+  if (!g || !(kit.gadgets[id] > 0)) return no('Not owned');
+  kit.gadgets[id]--;
+  if (kit.gadgets[id] === 0 && kit.gadget === id) kit.gadget = null;
+  w.cash += sellPrice(g.price, cfg);
+  return ok();
+}
+
 // ---------------------------------------------------------------- after a mission
 
 export interface KitUsage {
   roundsLeft: Partial<Record<WeaponKind, number>>; // rounds carried home for each weapon's loaded ammo
   armor: Record<string, number>; // armor id -> durability left
   suppressorShots: Record<string, number>; // part id -> shots fired this mission
+  gadgetsUsed?: Record<string, number>; // consumable gadget id -> how many used
 }
 
 export function applyUsage(kit: Kit, u: KitUsage): void {
@@ -234,6 +278,11 @@ export function applyUsage(kit: Kit, u: KitUsage): void {
   }
   for (const [id, d] of Object.entries(u.armor)) if (id in kit.armor.owned) kit.armor.owned[id] = d;
   for (const [id, n] of Object.entries(u.suppressorShots)) kit.suppressorShots[id] = (kit.suppressorShots[id] ?? 0) + n;
+  kit.gadgets ??= {};
+  for (const [id, n] of Object.entries(u.gadgetsUsed ?? {})) {
+    if (!GADGET[id]?.consumable) continue;
+    kit.gadgets[id] = Math.max(0, (kit.gadgets[id] ?? 0) - n);
+  }
 }
 
 /** Stats of a build with the kit's suppressor wear. */

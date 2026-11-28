@@ -30,7 +30,7 @@ export function building(seedText: string): Building {
 /** Fire `n` bullets from random directions with random lateral offsets across the hit circle. */
 export function hitDistribution(n: number, seed: number): Record<string, number> {
   const rng = new Rng(seed);
-  const counts: Record<string, number> = { head: 0, chest: 0, arm: 0, leg: 0, graze: 0 };
+  const counts: Record<string, number> = { head: 0, chest: 0, stomach: 0, arm: 0, leg: 0, graze: 0 };
   const cfg = combatCfg();
   for (let i = 0; i < n; i++) {
     const target = makeCharacter('t', 'enemy', { x: 0, y: 0 }, rng.range(-Math.PI, Math.PI), 14, 0);

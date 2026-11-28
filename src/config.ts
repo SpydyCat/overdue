@@ -20,6 +20,17 @@ export const CONFIG = {
     /** Footstep noise radius in tiles, multiplied by armor. */
     footsteps: { sneak: 1, walk: 3, sprint: 8, interval: 0.4 },
   },
+  /**
+   * What you can see (logic/vision.ts): a cone where you face plus a small ring around you, cut off by
+   * walls and closed doors. People outside it are hidden; the map stays visible under the fog.
+   */
+  vision: {
+    fov: 110, // degrees
+    range: 16, // tiles
+    nearRadius: 1.6, // tiles: you sense anyone this close, even behind you
+    rayStepDeg: 1,
+    fog: 0.55, // how dark what you cannot see is
+  },
   enemy: {
     hitRadius: 14,
     collisionRadius: 11,
@@ -30,17 +41,17 @@ export const CONFIG = {
     floor: 0x2a2d34,
     outdoor: 0x1f2a22, // ground outside the building
     cover: 0x4b5a4e, // cars, bins and other outdoor cover
-    player: { chest: 0x4fc3f7, arm: 0x81d4fa, leg: 0x1e5f7a, head: 0xe0c09a },
-    enemy: { chest: 0xd9534f, arm: 0xe57f7b, leg: 0x6e2624, head: 0xd6b48c },
+    player: { chest: 0x4fc3f7, stomach: 0x3a9cc8, arm: 0x81d4fa, leg: 0x1e5f7a, head: 0xe0c09a },
+    enemy: { chest: 0xd9534f, stomach: 0xb0403c, arm: 0xe57f7b, leg: 0x6e2624, head: 0xd6b48c },
     wounded: 0xff2a2a,
     dead: 0x55433f,
     bullet: 0xfff3b0,
     enemyBullet: 0xffa060,
     blood: 0x9e1b1b,
     weapon: 0x222222,
-    target: { chest: 0x8e44ad, arm: 0xa569bd, leg: 0x4a235a, head: 0xd6b48c }, // assassination target
-    hostage: { chest: 0xd5d8dc, arm: 0xe5e7e9, leg: 0x7b7d7d, head: 0xe0c09a },
-    civilian: { chest: 0x8fa36b, arm: 0xa9bb87, leg: 0x4d5a39, head: 0xe0c09a },
+    target: { chest: 0x8e44ad, stomach: 0x6f3589, arm: 0xa569bd, leg: 0x4a235a, head: 0xd6b48c }, // assassination target
+    hostage: { chest: 0xd5d8dc, stomach: 0xb5b8bc, arm: 0xe5e7e9, leg: 0x7b7d7d, head: 0xe0c09a },
+    civilian: { chest: 0x8fa36b, stomach: 0x748655, arm: 0xa9bb87, leg: 0x4d5a39, head: 0xe0c09a },
     equipment: 0x2c7a7b, // the thing to destroy
   },
 
@@ -53,7 +64,9 @@ export const CONFIG = {
     zones: [
       { id: 'legL', kind: 'leg', layer: 0, shape: { type: 'rect', x: 4, y: -4, w: 13, h: 6 } },
       { id: 'legR', kind: 'leg', layer: 0, shape: { type: 'rect', x: -4, y: 4, w: 13, h: 6 } },
-      { id: 'chest', kind: 'chest', layer: 1, shape: { type: 'ellipse', x: 0, y: 0, rx: 7, ry: 11 } },
+      // The whole torso is stomach; the chest (heart and lungs) is the smaller oval drawn over it.
+      { id: 'stomach', kind: 'stomach', layer: 1, shape: { type: 'ellipse', x: 0, y: 0, rx: 7, ry: 11 } },
+      { id: 'chest', kind: 'chest', layer: 1.5, shape: { type: 'ellipse', x: -1.5, y: 0, rx: 5, ry: 8 } },
       { id: 'armL', kind: 'arm', layer: 2, shape: { type: 'rect', x: 6, y: -8.5, w: 12, h: 4 } },
       { id: 'armR', kind: 'arm', layer: 2, shape: { type: 'rect', x: 6, y: 8.5, w: 12, h: 4 } },
       { id: 'head', kind: 'head', layer: 3, shape: { type: 'circle', x: 0.5, y: 0, r: 4.5 } },
@@ -81,7 +94,9 @@ export const CONFIG = {
       stumbleImpulse: 140, // px/s sideways kick per stumble
       maxPoints: 6,
     },
-    torso: { maxPoints: 3 }, // armor-stopped chest hits: bleeding, and you cannot sprint
+    torso: { maxPoints: 3 }, // armor-stopped chest or stomach hits: bleeding, and you cannot sprint
+    /** Gut shots: survivable for a while. Each one bleeds and slows you; this many kill. */
+    stomach: { lethalHits: 3, speedMulPerHit: 0.9, bleedPerHit: 1 },
     swayFrequency: 1.6, // Hz-ish base frequency of the aim wobble
   },
 
@@ -250,6 +265,7 @@ export const CONFIG = {
       lightRadius: 3.5, // tiles you can see around you without a flashlight
       sightMul: 0.45, // guards see this much less far
       flashlightSpot: 8, // tiles: guards spot you this far if your flashlight is on
+      flashlightReach: 9, // tiles you see along your flashlight
       noNightSightSpread: 0.25, // spread penalty in the dark without night sights or a light
     },
     rain: { footstepMul: 1.5 },
@@ -284,15 +300,15 @@ export const CONFIG = {
   /** A run: one contract per day, rent every few days. */
   run: {
     startingCash: 500,
-    rentEvery: 7, // days; rent is due at the end of day 7, 14, 21, ...
-    rentBase: 900, // first rent
-    rentGrowth: 1.1, // each rent is this much bigger than the last
+    rentEvery: 3, // days; rent is due at the end of day 3, 6, 9, ...
+    rentBase: 800, // first rent
+    rentGrowth: 1.35, // each rent is this much bigger than the last
     boardSize: 3, // contracts offered each day
     /**
      * Difficulty tier rises every `tierDays` days. The board offers the tier below, the tier and
      * the tier above (0 = ESY ... 3 = PSB), so there is always a safer and a riskier choice.
      */
-    tierDays: 7,
+    tierDays: 4,
     startTier: 1,
     logLength: 6, // recent events shown in the hub
     upkeep: 45, // living costs every evening
@@ -331,12 +347,23 @@ export const CONFIG = {
     aimedSpreadMul: 0.55, // spread multiplier once the aim has settled (right mouse)
     aimLook: 0.45, // camera look-ahead while aiming, before optic zoom
     laserSeen: 6, // tiles: guards this close to your laser dot notice it
-    knockdown: 2.5, // s a less-lethal head or chest hit keeps someone down
+    knockdown: 4, // s a less-lethal head, chest or stomach hit keeps someone down
+    tranq: { delay: 3, sleep: 90 }, // s from a dart to sleep; s asleep
     weightFreeKg: 3.0, // weapon weight above this slows you
     weightPerKg: 0.015,
     bayonet: { range: 40, cone: 1.2, cooldown: 0.8 }, // px, rad, s
     singleMapRounds: 300, // rounds per gun when playing a single map
     impactNoise: 4.5, // tiles: noise where a bullet hits a wall (lets you lure guards)
+  },
+
+  /** Gadgets (data/gadgets.ts), used with G. Distances in tiles, times in seconds. */
+  gadgets: {
+    throwSpeed: 12, // tiles/s a thrown grenade flies
+    frag: { range: 9, fuse: 1.8, lethalRadius: 2.2, woundRadius: 3.8, noise: 30 },
+    flash: { range: 9, fuse: 1.4, radius: 5, stun: 5, noise: 16, blindRadius: 4, blindSeconds: 1.5 },
+    taser: { range: 4.5, down: 10, charges: 3, cooldown: 1, noise: 2 },
+    medkit: { seconds: 3, heals: 3 },
+    singleMap: 'taser', // what you carry when playing a single map
   },
 
   /** The workbench (weapon maker) in the hub. */
@@ -368,4 +395,6 @@ export const CONFIG = {
   },
 } as const;
 
-export type ZoneKind = 'head' | 'chest' | 'arm' | 'leg';
+export type ZoneKind = 'head' | 'chest' | 'stomach' | 'arm' | 'leg';
+/** Armor worn on the chest also covers the stomach. */
+export const armorZone = (kind: ZoneKind): Exclude<ZoneKind, 'stomach'> => (kind === 'stomach' ? 'chest' : kind);

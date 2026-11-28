@@ -14,6 +14,7 @@ export interface Character {
   wounds: Wounds;
   armor: ArmorSet;
   downFor: number; // s left knocked down by a less-lethal hit
+  sedate: number; // s until a tranquilizer dart puts them to sleep (0: not darted)
   deathCause: string | null;
   swayPhase: number;
 }
@@ -38,6 +39,7 @@ export function makeCharacter(
     wounds: noWounds(),
     armor,
     downFor: 0,
+    sedate: 0,
     deathCause: null,
     swayPhase,
   };

@@ -38,14 +38,27 @@ describe('body zones', () => {
     expect(counts.chest).toBeGreaterThan(counts.head);
   });
 
+  it('centre-mass hits are split between the chest and the stomach', () => {
+    const rng = new Rng(3);
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 6000; i++) {
+      const r = resolveHit(zones, areas, { x: rng.range(-3, 3), y: rng.range(-3, 3) }, CONFIG.body.impactRadius, rng);
+      if (r.zone) counts[r.zone.kind] = (counts[r.zone.kind] ?? 0) + 1;
+    }
+    // Before the stomach existed, about 80% of these were chest hits.
+    expect(counts.chest / 6000).toBeLessThan(0.4);
+    expect(counts.stomach).toBeGreaterThan(counts.chest * 0.8);
+  });
+
   it('a point outside every zone is a graze', () => {
     const r = resolveHit(zones, areas, { x: -13, y: 13 }, CONFIG.body.impactRadius, new Rng(1));
     expect(r.zone).toBeNull();
   });
 
-  it('overall, chest hits are far more common than head hits, and every zone can be hit', () => {
+  it('overall, torso hits are far more common than head hits, and every zone can be hit', () => {
     const d = hitDistribution(6000, 42);
-    expect(d.chest).toBeGreaterThan(d.head * 3);
+    expect(d.chest + d.stomach).toBeGreaterThan(d.head * 3);
+    expect(d.stomach).toBeGreaterThan(0);
     expect(d.head).toBeGreaterThan(0);
     expect(d.arm).toBeGreaterThan(0);
     expect(d.leg).toBeGreaterThan(0);

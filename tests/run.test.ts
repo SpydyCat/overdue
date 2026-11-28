@@ -165,15 +165,15 @@ describe('costs between missions', () => {
   it('living costs every evening, more with untreated wounds', () => {
     const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     expect(dailyUpkeep(run, R)).toBe(R.upkeep);
-    run.wounds = { arm: 2, leg: 1, torso: 1 };
+    run.wounds = { arm: 2, leg: 1, torso: 1, stomach: 0 };
     expect(dailyUpkeep(run, R)).toBe(R.upkeep + 4 * R.upkeepPerWound);
   });
 
   it('wounds come home from the mission and stay until treated', () => {
     const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     acceptContract(run, 0);
-    finishMission(run, { ...win(), wounds: { arm: 3, leg: 0, torso: 1 } }, R, payMul);
-    expect(run.wounds).toEqual({ arm: 3, leg: 0, torso: 1 });
+    finishMission(run, { ...win(), wounds: { arm: 3, leg: 0, torso: 1, stomach: 0 } }, R, payMul);
+    expect(run.wounds).toEqual({ arm: 3, leg: 0, torso: 1, stomach: 0 });
     run.cash = 1000;
     expect(treatWounds(run, 'arm', 2, 70).ok).toBe(true);
     expect(run.wounds.arm).toBe(1);

@@ -13,6 +13,7 @@ import { scaleLabel } from '../logic/morale';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
 import { relation } from '../logic/factions';
 import { RECON, MEDICAL, type MedicalZone } from '../data/services';
+import { GADGET } from '../data/gadgets';
 import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
 import type { SeedInfo } from '../logic/seed';
 
@@ -68,7 +69,9 @@ export class HubScene extends Phaser.Scene {
     };
     const armor = wornArmor(run.kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
     text(200, 34, `${gun('rifle')}  ·  ${gun('pistol')}`, 12, '#8b93a1');
-    text(200, 52, armor, 12, '#8b93a1');
+    const gk = run.kit.gadget;
+    const gadget = gk ? `${GADGET[gk].name}${GADGET[gk].consumable ? ` x${run.kit.gadgets?.[gk] ?? 0}` : ''}` : 'no gadget';
+    text(200, 52, `${armor}  ·  ${gadget}`, 12, '#8b93a1');
     const bench = this.add
       .rectangle(262, 82, 124, 24, 0x262a32)
       .setStrokeStyle(1, 0x4fc3f7)
@@ -169,15 +172,14 @@ export class HubScene extends Phaser.Scene {
     // ---- clinic: wounds you carry until you pay to treat them
     text(360, 380, 'CLINIC', 14, '#8b93a1');
     const zones = Object.keys(MEDICAL) as MedicalZone[];
-    const anyWound = zones.some((z) => run.wounds[z] > 0);
-    if (!anyWound) text(360, 402, 'No wounds. Keep it that way.', 12, '#7c8491');
-    zones.forEach((z, k) => {
+    const hurt = zones.filter((z) => (run.wounds[z] ?? 0) > 0);
+    if (!hurt.length) text(360, 402, 'No wounds. Keep it that way.', 12, '#7c8491');
+    hurt.forEach((z, k) => {
       const pts = run.wounds[z];
-      if (pts <= 0) return;
       const m = MEDICAL[z];
-      const y = 402 + k * 34;
+      const y = 400 + k * 29;
       text(360, y, `${m.name}: ${pts} pt${pts === 1 ? '' : 's'}`, 12, '#ffd34d');
-      text(360, y + 15, m.effect, 11, '#7c8491');
+      text(360, y + 14, m.effect, 10, '#7c8491');
       const price = m.perPoint * pts;
       const b = this.add.rectangle(560, y + 10, 92, 22, 0x262a32).setStrokeStyle(1, run.cash >= price ? 0x4fc3f7 : 0x3a3f4a);
       text(560, y + 10, `Treat ${money(price)}`, 11, run.cash >= price ? '#ffffff' : '#5f6672').setOrigin(0.5);

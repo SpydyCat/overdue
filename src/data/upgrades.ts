@@ -11,7 +11,7 @@ export interface UpgradeData {
 export const UPGRADES: UpgradeData[] = [
   { id: 'silent', name: 'Silent steps', price: 450, effect: 'Footsteps make far less noise.' },
   { id: 'kick', name: 'Door kick', price: 350, key: 'F', effect: 'Kick a closed door open: anyone right behind it is knocked down. Loud.' },
-  { id: 'decoy', name: 'Noise decoy', price: 300, key: 'G', effect: 'Throw a noisemaker where you aim; it goes off a second later. Two per mission.' },
+  { id: 'decoy', name: 'Noise decoy', price: 300, key: 'T', effect: 'Throw a noisemaker where you aim; it goes off a second later. Two per mission.' },
   { id: 'pulse', name: 'Wall-sight pulse', price: 550, key: 'X', effect: 'Briefly shows every guard nearby, their vision cones and state, through walls and darkness.' },
   { id: 'quick', name: 'Quick hands', price: 400, effect: 'Reload and raise your weapon 30% faster.' },
   { id: 'slowmo', name: 'Slow-motion burst', price: 700, key: 'Z', effect: 'For a few seconds the world slows down; you do not. Long cooldown.' },

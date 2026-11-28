@@ -36,7 +36,7 @@ The player owns two base weapons, a rifle and a pistol, and builds everything el
 | Reload | 2.2 s | 1.6 s |
 | Weight | 3.6 kg | 1.0 kg |
 
-**Economy assumptions** (so part prices make sense): an early contract pays about $300 to $700, the first rent is about $900 and rises about 10% each cycle, and a typical week brings in about $3,000. Cheap parts cost $20 to $150, mid-range $150 to $500, premium $500 to $1,500, and endgame parts more. Ammo is priced per round and should be a real, visible cost of every mission.
+**Economy assumptions** (so part prices make sense): an early contract pays about $300 to $700, the first rent is $800 on day 3 and rises 35% every 3 days, and a typical week brings in about $3,000. Cheap parts cost $20 to $150, mid-range $150 to $500, premium $500 to $1,500, and endgame parts more. Ammo is priced per round and should be a real, visible cost of every mission.
 
 ## Calibers
 
@@ -69,21 +69,22 @@ Every caliber can be bought in several variants. Price per round is the caliber'
 | Armor piercing (AP) | x2.2 | Penetration +1 (maximum 5). Wound -1 (minimum 1). |
 | Subsonic | x1.4 | Noise -35%. A suppressor works twice as well with it (see muzzle devices). Range -25%. Penetration -1, except .300 Blackout which loses nothing. |
 | Overpressure (+P) | x1.5 | Speed +12%, Range +10%, Noise +10%, Recoil +15%. Parts wear 50% faster. |
-| Less-lethal | x1.8 | Penetration 0, no lethal damage and no bleeding. A chest or head hit knocks the target down for 2.5 seconds. Range -50%. Counts toward Professionalism. |
+| Rubber (less-lethal) | x1.8 | Penetration 0, no lethal damage and no bleeding. A head, chest or stomach hit knocks the target down for 4 seconds. Range -50%. Counts toward Professionalism. |
+| Tranquilizer dart | x2.5 | Penetration 0 (any armor stops it), no wound. A hit puts the target to sleep 3 seconds later, for 90 seconds. Noise -60%, Speed -55%, Range -45%. Counts toward Professionalism. |
 
 **Availability** (No means the variant is not sold for that caliber):
 
-| Caliber | FMJ | HP | AP | Subsonic | +P | Less-lethal |
-| --- | --- | --- | --- | --- | --- | --- |
-| 5.56x45mm | Yes | Yes | Yes | Yes | Yes | No |
-| 7.62x39mm | Yes | Yes | Yes | Yes | Yes | No |
-| .300 Blackout | Yes | Yes | Yes | Yes | No | No |
-| 7.62x51mm | Yes | Yes | Yes | No | Yes | No |
-| 9mm Luger | Yes | Yes | Yes | Yes | Yes | Yes |
-| .45 ACP | Yes | Yes | No | Native | Yes | Yes |
-| 5.7x28mm | Yes | Yes | Yes | No | No | No |
-| 10mm Auto | Yes | Yes | Yes | Yes | Yes | No |
-| .44 Magnum | Yes | Yes | Yes | No | No | No |
+| Caliber | FMJ | HP | AP | Subsonic | +P | Rubber | Tranq |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 5.56x45mm | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| 7.62x39mm | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| .300 Blackout | Yes | Yes | Yes | Yes | No | Yes | Yes |
+| 7.62x51mm | Yes | Yes | Yes | No | Yes | Yes | No |
+| 9mm Luger | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| .45 ACP | Yes | Yes | No | Native | Yes | Yes | Yes |
+| 5.7x28mm | Yes | Yes | Yes | No | No | Yes | No |
+| 10mm Auto | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| .44 Magnum | Yes | Yes | Yes | No | No | Yes | No |
 
 **Example:** 30 rounds of 5.56mm FMJ cost $36. The same box of armor piercing costs $79. A 45-round fight with an AP rifle costs about $119.
 
@@ -389,7 +390,7 @@ Cosmetics change appearance only and never affect stats. Some are locked until t
 
 ## Armor rules
 
-There is one armor piece per body zone: head, chest, arms and legs. Each piece comes in four tiers. Head and chest armor stops lethal hits; arm and leg armor stops wounds. **Higher tiers always make the player louder and slower**, in every zone.
+There is one armor piece per body zone: head, chest, arms and legs. Each piece comes in four tiers. Head and chest armor stops lethal hits (chest armor also covers the stomach); arm and leg armor stops wounds. **Higher tiers always make the player louder and slower**, in every zone.
 
 **How a hit works**
 

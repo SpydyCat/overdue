@@ -23,7 +23,7 @@ Rules for Weapons and Armor is in `Weapons_&_Armor`
 
 ## Core rules to keep in mind
 
-- Characters are built from layered body zones (head, chest, arms, legs). A hit picks a random overlapping zone, weighted by visible area. Head and chest hits are lethal; arm and leg hits never kill but impair aim and movement.
+- Characters are built from layered body zones (head, chest, stomach, arms, legs). A hit picks a random overlapping zone, weighted by visible area. Head and chest hits are lethal; stomach hits kill only on the third; arm and leg hits never kill but impair aim and movement.
 - Time limits are only an optional modifier on some contracts.
 - The morality scale (Fear vs Professionalism) is a persistent system added in M6.
 - There is no hiring and no persistent open world map.

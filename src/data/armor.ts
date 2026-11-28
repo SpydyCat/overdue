@@ -51,7 +51,7 @@ export const ARMOR: ArmorData[] = [
 
 export const ARMOR_BY_ID: Record<string, ArmorData> = Object.fromEntries(ARMOR.map((a) => [a.id, a]));
 export const ARMOR_ZONES: ZoneKind[] = ['head', 'chest', 'arm', 'leg'];
-export const ZONE_NAMES: Record<ZoneKind, string> = { head: 'Head', chest: 'Chest', arm: 'Arms', leg: 'Legs' };
+export const ZONE_NAMES: Record<ZoneKind, string> = { head: 'Head', chest: 'Chest', stomach: 'Stomach', arm: 'Arms', leg: 'Legs' };
 
 export const ARMOR_RULES = {
   maxSpeedPenalty: 0.45, // all pieces together slow you by at most this much

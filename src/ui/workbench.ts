@@ -11,6 +11,9 @@ import {
   buyAmmo,
   buyArmor,
   buyCosmetic,
+  buyGadget,
+  equipGadget,
+  sellGadget,
   buyPart,
   cosmeticIn,
   equipArmor,
@@ -30,9 +33,10 @@ import {
 } from '../logic/kit';
 import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
+import { GADGET, GADGETS } from '../data/gadgets';
 import { computeStats, longestBarrel, placementBalance, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
 
-export type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'upgrades' | 'pawn' | 'loans';
+export type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
 
 const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -345,8 +349,11 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
           <div><button data-sellammo="${key}">Sell a box ${money(ammoBoxPrice(w, cal, v) * CONFIG.shop.sellShare)}</button></div></div>`;
       })
       .join('');
+    const gadgets = GADGETS.filter((g) => (kit.gadgets[g.id] ?? 0) > 0)
+      .map((g) => `<div class="opt"><div class="name">${esc(g.name)} <span class="muted">x${kit.gadgets[g.id]}</span></div><div><button data-sellgadget="${g.id}">Sell one ${money(sellPrice(g.price, CONFIG.shop))}</button></div></div>`)
+      .join('');
     return `<div class="col opts"><p class="muted">Emergency cash: the pawn shop pays ${CONFIG.shop.sellShare * 100}% of the price. Fitted parts and worn armor must come off first.</p>
-      <h2>Parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}</div>`;
+      <h2>Parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}<h2>Gadgets</h2>${gadgets || '<p class="muted">None.</p>'}</div>`;
   }
 
   function loansTab(): string {
@@ -383,6 +390,23 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     return `<div class="col opts"><p class="muted">Sidegrades that change how you play. Bought once, kept for the rest of the run.</p>${rows}</div>`;
   }
 
+  // ---------------------------------------------------------------- gadgets tab
+
+  function gadgetsTab(): string {
+    const slotted = kit.gadget;
+    const rows = GADGETS.map((g) => {
+      const have = kit.gadgets[g.id] ?? 0;
+      const inSlot = slotted === g.id;
+      const buy = !g.consumable && have > 0 ? '<span class="up">Owned</span>' : `<button data-buygadget="${g.id}" ${run.cash < g.price ? 'disabled' : ''}>Buy ${money(g.price)}</button>`;
+      const slot = have > 0 && !inSlot ? `<button data-gadget="${g.id}">Put in slot</button>` : inSlot ? '<span class="up">In slot</span>' : '';
+      const count = g.consumable ? ` <span class="muted">own ${have}, carry up to ${g.carry}</span>` : '';
+      const tag = g.lethal ? '<span class="down">lethal</span>' : '<span class="up">non-lethal</span>';
+      return `<div class="opt ${inSlot ? 'fitted' : ''}"><div class="name">${esc(g.name)} ${tag}${count}<small>${esc(g.effect)}</small></div><div>${slot} ${buy}</div></div>`;
+    }).join('');
+    const now = slotted ? GADGET[slotted].name : 'empty';
+    return `<div class="col opts"><p class="muted">One gadget slot, used with G in a mission. Slot: <b>${esc(now)}</b> ${slotted ? '<button data-gadget="">Empty slot</button>' : ''}</p>${rows}</div>`;
+  }
+
   // ---------------------------------------------------------------- ammo tab
 
   function ammoTab(): string {
@@ -415,6 +439,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       ['pistol', 'Pistol'],
       ['ammo', 'Ammo'],
       ['armor', 'Armor'],
+      ['gadgets', 'Gadgets'],
       ['upgrades', 'Upgrades'],
       ['pawn', 'Pawn shop'],
       ['loans', 'Loan shark'],
@@ -425,7 +450,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       body = `<div class="col slots">${slotList(tab)}</div><div class="col opts">${opts}</div><div class="col stats">${statsTable(tab)}</div>`;
     } else {
       body =
-        tab === 'armor' ? armorTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
+        tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
     }
     root.innerHTML = `<header><h1>WORKBENCH</h1><span class="cash">${money(run.cash)}</span>
       <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -481,6 +506,9 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       report(equipArmor(kit, zone as ZoneKind, id || null));
     } else if (d.repair) report(repairArmor(kit, run, d.repair));
     else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop));
+    else if (d.buygadget) report(buyGadget(kit, run, d.buygadget));
+    else if (d.gadget !== undefined) report(equipGadget(kit, d.gadget || null));
+    else if (d.sellgadget) report(sellGadget(kit, run, d.sellgadget, CONFIG.shop));
     else if (d.sellammo) {
       const [cal, v] = d.sellammo.split(':');
       report(sellAmmo(kit, run, CALIBERS[cal].weapon, cal, v, CONFIG.shop));

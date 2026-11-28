@@ -171,7 +171,7 @@ describe('compatibility', () => {
   });
 
   it('a caliber change drops ammo that is not made for it back to FMJ', () => {
-    const r = tryInstall(build('pistol', {}, { ammo: 'll' }), 'p_ch_57', ALL);
+    const r = tryInstall(build('pistol', {}, { ammo: 'tranq' }), 'p_ch_57', ALL);
     expect(r.ok).toBe(true);
     expect(r.build.ammo).toBe('fmj');
   });

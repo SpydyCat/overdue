@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG } from '../src/config';
+import { armorZone, CONFIG } from '../src/config';
 import { makeCharacter } from '../src/logic/character';
 import { DEFAULT_ROUND, spawnBullet, stepBullet } from '../src/logic/combat';
 import { armorHit, armorPenalties, armorSet } from '../src/logic/armor';
 import { ARMOR } from '../src/data/armor';
 import { segmentRectT } from '../src/logic/geometry';
 import { Rng } from '../src/logic/rng';
-import { applyHit, FMJ_HIT, noWounds, stumble, woundedMoveParams } from '../src/logic/wounds';
+import { applyHit, canSprint, FMJ_HIT, noWounds, stumble, useMedkit, woundedMoveParams } from '../src/logic/wounds';
+import { computeStats, starterBuild } from '../src/logic/weapons';
 import { combatCfg } from './helpers';
 
 const W = CONFIG.wounds;
@@ -79,9 +80,78 @@ describe('bullets', () => {
     const rng = new Rng(1);
     const w = noWounds();
     const ll = { severity: 1, bleed: 0, lessLethal: true };
-    expect(applyHit(w, 'chest', 'chest', ll, W, rng)).toEqual({ lethal: false, dropWeapon: false, knockdown: true });
+    expect(applyHit(w, 'chest', 'chest', ll, W, rng)).toEqual({ lethal: false, dropWeapon: false, knockdown: true, sedate: false });
+    expect(applyHit(w, 'stomach', 'stomach', ll, W, rng).knockdown).toBe(true);
+    expect(w.stomach).toBe(0);
     applyHit(w, 'leg', 'legL', ll, W, rng);
     expect(w.bleed).toBe(0);
+  });
+});
+
+describe('stomach and darts', () => {
+  it('gut shots are survivable until the last one, and each slows you and stops sprinting', () => {
+    const rng = new Rng(1);
+    const w = noWounds();
+    const base = { maxSpeed: 100, acceleration: 100, deceleration: 100 };
+    for (let i = 1; i < W.stomach.lethalHits; i++) {
+      expect(applyHit(w, 'stomach', 'stomach', FMJ_HIT, W, rng).lethal).toBe(false);
+      expect(w.stomach).toBe(i);
+    }
+    expect(w.bleed).toBeGreaterThan(0);
+    expect(canSprint(w)).toBe(false);
+    expect(woundedMoveParams(base, w, W).maxSpeed).toBeLessThan(100);
+    expect(applyHit(w, 'stomach', 'stomach', FMJ_HIT, W, rng).lethal).toBe(true);
+  });
+
+  it('a gut-shot death says which hit it was', () => {
+    const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
+    for (let seed = 0; seed < 200; seed++) {
+      const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0);
+      t.wounds.stomach = W.stomach.lethalHits - 1;
+      const ev = stepBullet(spawnBullet(shooter, 0, 1600), 0.5, [], [t], combatCfg(), new Rng(seed), () => 'you');
+      const hit = ev.find((e) => e.type === 'hit');
+      if (hit?.type === 'hit' && hit.zone.kind === 'stomach') {
+        expect(t.alive).toBe(false);
+        expect(t.deathCause?.startsWith("Gut shot (3 of 3) by you")).toBe(true);
+        return;
+      }
+    }
+    throw new Error('no stomach hit in 200 tries');
+  });
+
+  it('chest armor covers the stomach', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
+      const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0, armorSet([{ id: 'chest_4' }]));
+      const ev = stepBullet(spawnBullet(shooter, 0, 1600, { ...DEFAULT_ROUND, pv: 1 }), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
+      const e = ev.find((x) => x.type === 'blocked' || x.type === 'hit');
+      if (e && 'zone' in e && e.zone.kind === 'stomach') {
+        expect(e.type).toBe('blocked');
+        return;
+      }
+    }
+    throw new Error('no stomach hit in 200 tries');
+  });
+
+  it('a tranquilizer dart sedates without wounding; armor stops it', () => {
+    const w = noWounds();
+    const dart = { severity: 1, bleed: 0, lessLethal: true, tranq: true };
+    expect(applyHit(w, 'leg', 'legL', dart, W, new Rng(1))).toEqual({ lethal: false, dropWeapon: false, knockdown: false, sedate: true });
+    expect(w.leg).toBe(0);
+    expect(w.zones).toEqual([]);
+    const stats = computeStats({ ...starterBuild('pistol'), ammo: 'tranq' });
+    expect(stats.tranq).toBe(true);
+    expect(stats.pv).toBe(0);
+    expect(stats.noise).toBeLessThan(computeStats(starterBuild('pistol')).noise);
+    expect(armorHit({ id: 'x', stops: 1, durability: 2, max: 2 }, stats.pv).absorbed).toBe(true);
+  });
+
+  it('a medkit stops bleeding and heals gut shots first', () => {
+    const w = noWounds();
+    Object.assign(w, { stomach: 2, leg: 2, arm: 1, torso: 1, bleed: 4, zones: ['stomach', 'legL', 'armR'] });
+    useMedkit(w, 3);
+    expect(w).toMatchObject({ stomach: 0, leg: 1, arm: 1, torso: 0, bleed: 0 });
+    expect(w.zones).toEqual(['legL', 'armR']);
   });
 });
 
@@ -99,14 +169,14 @@ describe('armor', () => {
     const { ev, t } = shoot(2, full(2));
     expect(ev.type).toBe('blocked');
     expect(t.alive).toBe(true);
-    const z = ev.type === 'blocked' ? ev.zone.kind : 'head';
+    const z = armorZone(ev.type === 'blocked' ? ev.zone.kind : 'head');
     expect(t.armor[z]!.durability).toBe(t.armor[z]!.max - 1);
   });
 
   it('penetration above Stops pierces, and still costs durability', () => {
     const { ev, t } = shoot(3, full(2));
     expect(ev.type).toBe('hit');
-    const z = ev.type === 'hit' ? ev.zone.kind : 'head';
+    const z = armorZone(ev.type === 'hit' ? ev.zone.kind : 'head');
     expect(t.armor[z]!.durability).toBe(t.armor[z]!.max - 1);
   });
 
@@ -117,7 +187,7 @@ describe('armor', () => {
       const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0, armorSet(full(4)));
       const ev = stepBullet(spawnBullet(shooter, 0, 1600, { ...DEFAULT_ROUND, pv: 1 }), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
       const e = ev.find((x) => x.type === 'blocked');
-      if (e && e.type === 'blocked' && e.zone.kind === 'chest') torso = t.wounds.torso;
+      if (e && e.type === 'blocked' && (e.zone.kind === 'chest' || e.zone.kind === 'stomach')) torso = t.wounds.torso;
     }
     expect(torso).toBe(1);
   });

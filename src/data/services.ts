@@ -16,6 +16,7 @@ export const MEDICAL = {
   arm: { name: 'Arm wounds', perPoint: 70, effect: 'Aim sways and spreads' },
   leg: { name: 'Leg wounds', perPoint: 70, effect: 'Slow, stumbling' },
   torso: { name: 'Torso (bleeding)', perPoint: 110, effect: 'Bleeding: no sprinting' },
+  stomach: { name: 'Gut shots', perPoint: 180, effect: 'Slow, no sprinting, and closer to a lethal gut shot' },
 } as const;
 
 export type MedicalZone = keyof typeof MEDICAL;

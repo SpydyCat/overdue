@@ -17,7 +17,7 @@ You are a veteran just trying to pay rent in a city that keeps getting more expe
 
 ## Core loop and rules
 
-Each day you pick one contract, play it, and get paid. A mission takes one in-game day. Rent comes due every 7 days and rises each cycle.
+Each day you pick one contract, play it, and get paid. A mission takes one in-game day. Rent comes due every 3 days and rises 35% each cycle (first rent $800 on day 3). The board's difficulty, and its pay, rise every 4 days.
 
 1. **Morning:** review cash, wounds and the rent countdown, then choose a contract from the board.
 2. **Loadout:** buy or equip gear and optional recon, within your budget.
@@ -40,16 +40,19 @@ A failed job (hostage killed, walking away from the job, or quitting the game in
 
 **Combat.** Top-down movement with mouse aim. Player and enemies die quickly: hits are resolved against layered body zones (see below). Weapon classes: silenced pistol, pistol, shotgun, melee, throwables. Every gunshot generates a noise event.
 
-**Body zones.** The player and every enemy are built from zones layered on top of each other in a top-down view, for example the chest above the legs. When a bullet hits, take every zone that overlaps the impact point and pick one at random among them, weighted by each zone's visible area, so a hit is far more likely to land on the chest than on the head. Each zone has its own effect:
+**Body zones.** The player and every enemy are built from zones layered on top of each other in a top-down view, for example the chest above the legs. When a bullet hits, take every zone that overlaps the impact point and pick one at random among them, weighted by each zone's visible area, so a hit is far more likely to land on the torso than on the head. The torso is split into the chest (heart and lungs, a smaller oval) and the stomach around it, so a centre-mass hit is roughly as likely to be a survivable gut shot as a lethal chest shot. Each zone has its own effect:
 
 | Zone | Effect of a hit |
 | --- | --- |
 | Head | Lethal |
 | Chest | Lethal unless covered by an armor plate, which breaks instead |
+| Stomach | Lethal only on the third gut shot. Each one bleeds, slows you and stops you sprinting. Chest armor covers it. Gut shots carry over between days until treated, so you start the next job closer to the lethal one |
 | Arms | Never lethal. Aim sways and becomes harder to control; may drop the weapon; bleeding |
 | Legs | Never lethal. Movement becomes slower and harder to control (stumbling, drifting); bleeding |
 
 The same rules apply to enemies, so a guard hit in the legs can be slowed rather than killed. Zone sizes, weights and effects live in the config file.
+
+**Your vision.** You see a cone ahead of you (110 degrees, 16 tiles) plus a small ring of awareness all round, both cut off by walls and closed doors. Anyone outside it is hidden; the map itself stays visible under a dark fog. In a blackout you see only what your light shows. The wall-sight pulse upgrade shows guards through walls. The debug overlay (F1) and the result screen show everyone.
 
 **Enemy AI.** Vision cones with line-of-sight blocked by walls and doors. States: idle or patrol, suspicious (heard noise), alert (saw player), search. Alerted enemies alert nearby allies.
 
@@ -74,6 +77,10 @@ The same rules apply to enemies, so a guard hit in the legs can be slowed rather
 Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Professionalism). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
 
 **Weapons and armor.** The player owns a rifle and a pistol and builds everything else from parts at the workbench in the hub. Armor is one piece per body zone in four tiers, with a Stops value compared against each round's penetration and a durability that wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.
+
+**Non-lethal play.** A Professionalism run never has to kill. Rubber rounds are sold for every caliber (head, chest and stomach hits knock down for 4 s). Tranquilizer darts (most calibers) do no wound: any hit armor does not stop puts the target to sleep 3 s later for 90 s. Downed, stunned and sleeping enemies can be tied up.
+
+**Gadgets.** One gadget slot, used with G, bought and slotted at the workbench. Frag grenade (lethal, loud, walls shield), flashbang (stuns everyone who sees it for 5 s, non-lethal), taser (bought once, 3 shots a mission, drops whoever it hits for 10 s through armor) and medkit (hold G for 3 s: stops bleeding and heals 3 wound points, gut shots first). Grenades and medkits are used up; you take at most a few into a mission.
 
 **Safety nets (all cost money).** Tiered armor (see above). A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
 
@@ -160,7 +167,7 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 **Goal:** the run structure that makes the game a survival game.
 
-**Scope:** a hub screen with a contract board of 3 randomly generated contracts. A day counter. Cash. Rent due every 7 days and rising each cycle. Game over on mission death or missed rent, with a days-survived score. Save the best score.
+**Scope:** a hub screen with a contract board of 3 randomly generated contracts. A day counter. Cash. Rent due every few days and rising each cycle (now every 3 days, +35%). Game over on mission death or missed rent, with a days-survived score. Save the best score.
 
 **Done when:** you can play a full run from day 1 until you die or get evicted, and the game-over screen shows your days survived.
 

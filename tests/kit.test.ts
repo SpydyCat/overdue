@@ -88,10 +88,10 @@ describe('workbench', () => {
     expect(k.ammo['556:fmj']).toBe(S.startingAmmo['556:fmj'] + 30);
     expect(buyAmmo(k, w, 'pistol', '9mm', 'll').ok).toBe(true);
     expect(k.ammo['9mm:ll']).toBe(50);
-    expect(buyAmmo(k, w, 'rifle', '556', 'll').ok).toBe(false);
+    expect(buyAmmo(k, w, 'rifle', '762x51', 'tranq').ok).toBe(false);
     expect(setAmmo(k, 'pistol', 'll').ok).toBe(true);
     expect(roundsFor(k, 'pistol')).toBe(50);
-    expect(setAmmo(k, 'rifle', 'll').ok).toBe(false);
+    expect(setAmmo(k, 'rifle', 'll').ok).toBe(true); // rubber is made for every caliber
   });
 
   it('armor: buy, wear, repair at 35%, sell at 40%', () => {

@@ -63,6 +63,7 @@ export interface WeaponStats {
   wound: number;
   bleed: number;
   lessLethal: boolean;
+  tranq: boolean;
   zoom: number; // fraction added to the aim look-ahead
   settle: number; // seconds to settle the aim
   pricePerRound: number;
@@ -252,6 +253,7 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
     wound,
     bleed: variant.bleed ?? 1,
     lessLethal: !!variant.lessLethal,
+    tranq: !!variant.tranq,
     zoom: pct.zoom,
     settle: base.settle * (1 + pct.settle),
     pricePerRound: pricePerRound(cal.id, variant.id),
