@@ -9,11 +9,16 @@ export const CONFIG = {
   player: {
     hitRadius: 14, // px, bullets inside this circle get resolved against body zones
     collisionRadius: 11, // px, physics body against walls
-    maxSpeed: 200, // px/s
+    maxSpeed: 180, // px/s walking
     acceleration: 1800, // px/s^2 while a key is held
     deceleration: 2400, // px/s^2 when no key is held
-    weapons: ['silenced', 'pistol'], // starting slots, switch with 1 / 2 / Q
+    sneakMul: 0.5, // C toggles sneaking
+    sprintMul: 1.5, // hold Shift; you cannot fire while sprinting
+    aimMoveMul: 0.6, // move speed while aiming (right mouse)
+    turnRate: 14, // rad/s the aim follows the mouse at 100% handling
     pickupRadius: 18, // px, walk over a dropped weapon to pick it up
+    /** Footstep noise radius in tiles, multiplied by armor. */
+    footsteps: { sneak: 1, walk: 3, sprint: 8, interval: 0.4 },
   },
   enemy: {
     hitRadius: 14,
@@ -62,18 +67,18 @@ export const CONFIG = {
     chest: { lethal: true },
     arm: {
       lethal: false,
-      swayPerWound: 0.07, // rad of aim wobble amplitude per arm wound
-      spreadPerWound: 0.035, // rad of extra shot spread per arm wound
+      swayPerPoint: 0.5, // aim sway x(1 + this) per wound point (a point per wound severity)
+      spreadPerPoint: 0.12, // shot spread x(1 + this) per wound point
       dropChance: 0.3, // chance an arm hit knocks the weapon out of the hands
-      maxStacks: 3,
+      maxPoints: 6,
     },
     leg: {
       lethal: false,
-      speedMulPerWound: 0.7, // max speed multiplied by this per leg wound
-      accelMulPerWound: 0.6,
-      stumbleRatePerWound: 1.2, // stumbles per second per leg wound
+      speedMulPerPoint: 0.85, // max speed multiplied by this per wound point
+      accelMulPerPoint: 0.78,
+      stumbleRatePerPoint: 0.6, // stumbles per second per wound point
       stumbleImpulse: 140, // px/s sideways kick per stumble
-      maxStacks: 3,
+      maxPoints: 6,
     },
     swayFrequency: 1.6, // Hz-ish base frequency of the aim wobble
   },
@@ -123,10 +128,10 @@ export const CONFIG = {
 
   /** Per seed difficulty tag. Guards are placed per room; the objective room always gets one. */
   difficulty: {
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, payMul: 0.7 },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, payMul: 0.75 },
     MDM: { guardsPerRoom: 1.0, patrolChance: 0.35, minGuards: 3, payMul: 1.0 },
-    HRD: { guardsPerRoom: 1.5, patrolChance: 0.45, minGuards: 5, payMul: 1.5 },
-    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 8, payMul: 2.2 },
+    HRD: { guardsPerRoom: 1.5, patrolChance: 0.45, minGuards: 5, payMul: 1.35 },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 8, payMul: 1.8 },
   },
 
   doors: {
@@ -139,8 +144,8 @@ export const CONFIG = {
   run: {
     startingCash: 500,
     rentEvery: 7, // days; rent is due at the end of day 7, 14, 21, ...
-    rentBase: 2000, // first rent
-    rentGrowth: 1.35, // each rent is this much bigger than the last
+    rentBase: 900, // first rent
+    rentGrowth: 1.1, // each rent is this much bigger than the last
     boardSize: 3, // contracts offered each day
     /**
      * Difficulty tier rises every `tierDays` days. The board offers the tier below, the tier and
@@ -175,8 +180,30 @@ export const CONFIG = {
     debugDisplayMs: 800, // how long a noise ring stays on the debug overlay
   },
 
+  /** How guns handle in play. Weapon stats themselves come from data/weaponParts.ts. */
+  firearms: {
+    recovery: 8, // degrees of recoil bloom recovered per second at 100% handling
+    maxBloom: 14, // degrees
+    aimedSpreadMul: 0.55, // spread multiplier once the aim has settled (right mouse)
+    aimLook: 0.45, // camera look-ahead while aiming, before optic zoom
+    laserSeen: 6, // tiles: guards this close to your laser dot notice it
+    knockdown: 2.5, // s a less-lethal head or chest hit keeps someone down
+    weightFreeKg: 3.0, // weapon weight above this slows you
+    weightPerKg: 0.015,
+    bayonet: { range: 40, cone: 1.2, cooldown: 0.8 }, // px, rad, s
+    singleMapRounds: 300, // rounds per gun when playing a single map
+    impactNoise: 4.5, // tiles: noise where a bullet hits a wall (lets you lure guards)
+  },
+
+  /** The workbench (weapon maker) in the hub. */
+  shop: {
+    sellShare: 0.4, // parts and armor sell back for this share of the price
+    repackShare: 0.3, // repacking a worn suppressor
+    startingAmmo: { '556:fmj': 90, '9mm:fmj': 100 } as Record<string, number>,
+  },
+
   bullets: {
-    maxRange: 1400, // px before a bullet fizzles
+    maxRange: 1400, // px fallback range
     tracerLength: 18, // px
     muzzleOffset: 18, // px forward from the character's centre
   },

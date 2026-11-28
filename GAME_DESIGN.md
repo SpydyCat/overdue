@@ -73,7 +73,9 @@ The same rules apply to enemies, so a guard hit in the legs can be slowed rather
 
 Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Professionalism). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
 
-**Safety nets (all cost money).** Armor plates that cover one body zone and absorb a single hit before breaking. A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
+**Weapons and armor.** The player owns a rifle and a pistol and builds everything else from parts at the workbench in the hub. Armor is one piece per body zone in four tiers, with a Stops value compared against each round's penetration and a durability that wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.
+
+**Safety nets (all cost money).** Tiered armor (see above). A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
 
 **Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, carrying two guns, a slow-motion burst.
 
@@ -178,7 +180,7 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 **Goal:** make money matter between missions.
 
-**Scope:** a shop with weapons, ammo and armor plates that cover one body zone. Recon you can buy per contract (guard count, floor plan hints). Medical bills and a wound system that persists until treated. Arm and leg wounds never kill but make aiming and moving harder and less controllable. A small HUD body diagram shows which zones are injured. Recurring daily costs.
+**Scope:** a shop with weapons, ammo and armor (the part lists, stats, prices and armor tiers are in `WEAPONS_AND_ARMOR.md`; the workbench built for it already covers weapons, ammo and armor). Recon you can buy per contract (guard count, floor plan hints). Medical bills and a wound system that persists until treated. Arm and leg wounds never kill but make aiming and moving harder and less controllable. A small HUD body diagram shows which zones are injured. Recurring daily costs.
 
 **Done when:** you regularly face choices like skipping armor to afford rent, and wounds change how the next mission plays.
 

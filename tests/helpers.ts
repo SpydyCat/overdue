@@ -16,7 +16,6 @@ export function combatCfg(): CombatConfig {
     areas,
     impactRadius: CONFIG.body.impactRadius,
     impactScatter: CONFIG.body.impactScatter,
-    maxRange: CONFIG.bullets.maxRange,
     wounds: CONFIG.wounds,
   };
 }

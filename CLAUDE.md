@@ -2,7 +2,8 @@
 
 A top-down tactical shooter. You are an ex-military veteran trying to pay rent. Take procedurally generated contracts, get paid, and pay rent every cycle. Miss rent or die on a mission and the run is over; score is days survived.
 
-The full design is in `GAME_DESIGN.md`. Read it before starting any work, and follow its milestones (M0 to M10) in order.
+The full design is in `GAME_DESIGN.md`. Read it before starting any work, and follow its milestones (M0 to M10) in order. Weapons, parts, calibers, ammo and armor are specified in `WEAPONS_AND_ARMOR.md`.
+Rules for Weapons and Armor is in `Weapons_&_Armor`
 
 ## How to work
 

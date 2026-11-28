@@ -1,0 +1,434 @@
+// The workbench (weapon maker) in the hub: build the rifle and pistol from parts, choose and buy
+// ammo, buy and look after armor, and pick cosmetics. An HTML overlay, so tables, sliders and
+// text inputs behave like a normal page. All rules live in logic/kit.ts and logic/weapons.ts.
+import { CONFIG, type ZoneKind } from '../config';
+import { ARMOR, ARMOR_RULES, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
+import { COSMETICS, COSMETIC_SLOTS, MAG_PLACEMENT, PART, PARTS, SLOTS, SLOT_NAMES } from '../data/weaponParts';
+import { armorPenalties } from '../logic/armor';
+import {
+  ammoBoxPrice,
+  buyAmmo,
+  buyArmor,
+  buyCosmetic,
+  buyPart,
+  cosmeticIn,
+  equipArmor,
+  equipCosmetic,
+  installPart,
+  kitStats,
+  repackSuppressor,
+  repairArmor,
+  repairPrice,
+  sellArmor,
+  sellPart,
+  sellPrice,
+  setAmmo,
+  setMagPos,
+  type Result,
+} from '../logic/kit';
+import { money, type RunState } from '../logic/run';
+import { computeStats, longestBarrel, placementBalance, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
+
+type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo';
+
+const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** Stats shown in the panel: label, getter, unit, and whether lower is better. */
+const STAT_ROWS: [string, (s: WeaponStats) => number | null, string, boolean, number][] = [
+  ['Rate', (s) => (s.mode === 'auto' || s.mode === 'select' ? s.autoRate : s.rate), 'RPM', false, 0],
+  ['Spread', (s) => s.spread, 'deg', true, 2],
+  ['Recoil', (s) => s.recoil, 'deg/shot', true, 2],
+  ['Sway', (s) => s.sway, 'deg', true, 2],
+  ['Range', (s) => s.range, 'tiles', false, 1],
+  ['Speed', (s) => s.speed, 'tiles/s', false, 0],
+  ['Noise', (s) => s.noise, 'tiles', true, 1],
+  ['Flash', (s) => s.flash, 'tiles', true, 1],
+  ['Handling', (s) => s.handling * 100, '%', false, 0],
+  ['Ready', (s) => s.ready, 's', true, 2],
+  ['Settle', (s) => s.settle, 's', true, 2],
+  ['Aim zoom', (s) => s.zoom * 100, '%', false, 0],
+  ['Mag', (s) => s.capacity * s.sides, 'rounds', false, 0],
+  ['Reload', (s) => s.reload, 's', true, 2],
+  ['Weight', (s) => s.weight, 'kg', true, 2],
+  ['Penetration', (s) => s.pv, 'PV', false, 0],
+  ['Wound', (s) => s.wound, '1-3', false, 0],
+  ['Length', (s) => s.oal, 'in', true, 1],
+  ['Ammo cost', (s) => s.pricePerRound, '$/round', true, 2],
+];
+
+let styleAdded = false;
+function addStyle(): void {
+  if (styleAdded) return;
+  styleAdded = true;
+  const css = document.createElement('style');
+  css.textContent = `
+  .wb { position: fixed; inset: 0; z-index: 20; background: #121418f2; color: #d8dde6; font: 13px monospace; display: flex; flex-direction: column; }
+  .wb header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid #2c3038; }
+  .wb header h1 { font-size: 18px; margin: 0; color: #fff; }
+  .wb .cash { color: #8fe388; font-size: 16px; }
+  .wb .tabs { display: flex; gap: 6px; }
+  .wb button { font: inherit; background: #262a32; color: #d8dde6; border: 1px solid #3a3f4a; padding: 3px 8px; cursor: pointer; }
+  .wb button:hover:not(:disabled) { border-color: #4fc3f7; }
+  .wb button:disabled { opacity: 0.4; cursor: default; }
+  .wb button.on { border-color: #4fc3f7; color: #fff; background: #2f3540; }
+  .wb .close { margin-left: auto; }
+  .wb .body { flex: 1; display: flex; min-height: 0; }
+  .wb .col { overflow: auto; padding: 10px 14px; }
+  .wb .slots { width: 230px; border-right: 1px solid #2c3038; }
+  .wb .opts { flex: 1; }
+  .wb .stats { width: 300px; border-left: 1px solid #2c3038; }
+  .wb .slot { padding: 6px 8px; cursor: pointer; border: 1px solid transparent; }
+  .wb .slot:hover { border-color: #3a3f4a; }
+  .wb .slot.on { border-color: #4fc3f7; background: #1d2128; }
+  .wb .slot small, .wb .opt small { display: block; color: #7c8491; }
+  .wb .opt { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #22262d; }
+  .wb .opt:hover { background: #1a1d23; }
+  .wb .opt .name { flex: 1; }
+  .wb .opt.fitted .name::before { content: '> '; color: #4fc3f7; }
+  .wb .why { color: #ffa23d; font-size: 11px; }
+  .wb table { border-collapse: collapse; width: 100%; }
+  .wb td, .wb th { padding: 3px 6px; text-align: left; border-bottom: 1px solid #22262d; }
+  .wb th { color: #8b93a1; font-weight: normal; }
+  .wb .up { color: #8fe388; } .wb .down { color: #ff6b6b; }
+  .wb .muted { color: #7c8491; }
+  .wb .msg { padding: 6px 16px; min-height: 18px; color: #ffd34d; border-top: 1px solid #2c3038; }
+  .wb h2 { font-size: 14px; color: #fff; margin: 14px 0 6px; }
+  .wb input[type=range] { width: 100%; }
+  .wb .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid #000; vertical-align: middle; margin-right: 6px; }
+  `;
+  document.head.append(css);
+}
+
+/**
+ * Open the workbench over the hub. `save` is called after every change; `close` when done.
+ * Keys pressed in the overlay do not reach the game.
+ */
+export function openWorkbench(run: RunState, save: () => void, close: () => void): void {
+  addStyle();
+  const kit = run.kit;
+  const root = document.createElement('div');
+  root.className = 'wb';
+  document.body.append(root);
+  let tab: Tab = 'rifle';
+  let slot = 'action';
+  let preview: Build | null = null;
+  let message = '';
+
+  const report = (r: Result) => {
+    message = r.ok ? (r.note ?? 'Done.') : r.reason;
+    save();
+    render();
+  };
+  const done = () => {
+    root.remove();
+    window.removeEventListener('keydown', onKey, true);
+    close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement && e.key !== 'Escape') {
+      e.stopPropagation();
+      return;
+    }
+    e.stopPropagation();
+    if (e.key === 'Escape') done();
+  };
+  window.addEventListener('keydown', onKey, true);
+
+  // ---------------------------------------------------------------- weapon tab
+
+  function statsTable(weapon: WeaponKind): string {
+    const cur = kitStats(kit, weapon);
+    const next = preview ? computeStats(preview, kit.suppressorShots) : null;
+    const rows = STAT_ROWS.map(([label, get, unit, lowerBetter, dp]) => {
+      const a = get(cur);
+      if (a === null) return '';
+      const b = next ? get(next) : null;
+      let delta = '';
+      if (b !== null && Math.abs(b - a) > 1e-9) {
+        const better = lowerBetter ? b < a : b > a;
+        delta = `<span class="${better ? 'up' : 'down'}"> ${b > a ? '+' : ''}${(b - a).toFixed(dp)}</span>`;
+      }
+      return `<tr><td>${label}</td><td>${a.toFixed(dp)}${delta}</td><td class="muted">${unit}</td></tr>`;
+    }).join('');
+    const s = next ?? cur;
+    const move = weightSpeedMul(s.weight, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg);
+    const flags = [
+      s.mode === 'select' ? 'Select-fire (B in a mission)' : null,
+      s.burst ? `${s.burst.count}-round burst` : null,
+      s.suppressor ? `Suppressor: ${s.suppressor.shots}/${s.suppressor.limit} shots` : null,
+      s.bipod ? 'Bipod' : null,
+      s.laser ? 'Laser' : null,
+      s.flashlight ? 'Flashlight' : null,
+      s.thermal ? 'Thermal' : null,
+      s.nightSight ? 'Night sights' : null,
+      s.bayonet ? 'Bayonet (V)' : null,
+      s.lessLethal ? 'Less-lethal rounds' : null,
+    ].filter(Boolean);
+    return `<h2>${weapon === 'rifle' ? 'Rifle' : 'Pistol'}: ${esc(cur.caliber.name)} ${AMMO_VARIANTS[cur.ammo].short}</h2>
+      <table>${rows}</table>
+      <p class="muted">Move speed in hand: ${pct(move - 1)}${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
+      ${preview ? '<p class="muted">Green / red: what the highlighted part would change.</p>' : ''}`;
+  }
+
+  function slotList(weapon: WeaponKind): string {
+    const b = kit.builds[weapon];
+    const rows = SLOTS[weapon].map(
+      (sl) => `<div class="slot ${slot === sl ? 'on' : ''}" data-slot="${sl}">${SLOT_NAMES[sl]}<small>${esc(PART[b.parts[sl]].name)}</small></div>`,
+    );
+    rows.push(`<div class="slot ${slot === 'ammo' ? 'on' : ''}" data-slot="ammo">Loaded ammo<small>${AMMO_VARIANTS[b.ammo].name}</small></div>`);
+    rows.push(`<div class="slot ${slot === 'cosmetics' ? 'on' : ''}" data-slot="cosmetics">Cosmetics<small>Looks only</small></div>`);
+    return rows.join('');
+  }
+
+  function partOptions(weapon: WeaponKind): string {
+    const b = kit.builds[weapon];
+    const owned = new Set(kit.owned);
+    let html = '';
+    if (weapon === 'rifle' && (slot === 'magazine' || slot === 'barrel' || slot === 'muzzle')) {
+      const bal = placementBalance(b.magPos);
+      const muzzleIn = PART[b.parts.muzzle].muzzleIn ?? 0;
+      const s = kitStats(kit, 'rifle');
+      html += `<h2>Magazine position: ${bal.name} (p = ${b.magPos.toFixed(2)})</h2>
+        <input type="range" min="0" max="1" step="0.05" value="${b.magPos}" data-magpos>
+        <p class="muted">Length ${s.oal?.toFixed(1)} in (max ${MAG_PLACEMENT.maxOal}) · Handling ${Math.round(s.handling * 100)}% ·
+        Longest barrel that fits: ${longestBarrel(b.magPos, muzzleIn).toFixed(1)} in ·
+        Reload ${pct(bal.reload)}, sway ${pct(bal.sway)}, recoil ${pct(bal.recoil)}</p>`;
+    }
+    const parts = PARTS.filter((p) => p.weapon === weapon && p.slot === slot);
+    html += `<h2>${SLOT_NAMES[slot]}</h2>`;
+    html += parts
+      .map((p) => {
+        const isOwned = owned.has(p.id);
+        const fitted = b.parts[slot] === p.id;
+        const check = fitted ? null : tryInstall(b, p.id, new Set([...owned, p.id]));
+        const buttons: string[] = [];
+        if (!isOwned && p.cost !== null) {
+          buttons.push(`<button data-buy="${p.id}" ${run.cash < p.cost ? 'disabled' : ''}>Buy ${money(p.cost)}</button>`);
+        }
+        if (isOwned && !fitted) buttons.push(`<button data-fit="${p.id}" ${check?.ok ? '' : 'disabled'}>Fit</button>`);
+        if (isOwned && !fitted && p.cost !== null && !Object.values(kit.builds).some((x) => Object.values(x.parts).includes(p.id))) {
+          buttons.push(`<button data-sell="${p.id}">Sell ${money(sellPrice(p.cost, CONFIG.shop))}</button>`);
+        }
+        if (isOwned && p.suppressor && (kit.suppressorShots[p.id] ?? 0) > 0) {
+          const price = Math.round(p.cost! * CONFIG.shop.repackShare);
+          buttons.push(`<button data-repack="${p.id}">Repack ${money(price)} (${Math.round(kit.suppressorShots[p.id])} shots)</button>`);
+        }
+        const why = check && !check.ok ? `<div class="why">${esc(check.reason!)}</div>` : check?.swaps.length ? `<div class="why">Also swaps: ${esc(check.swaps.join(', '))}</div>` : '';
+        const weight = p.weight ? ` · ${p.weight > 0 ? '+' : ''}${p.weight} kg` : '';
+        const status = fitted ? 'Fitted' : isOwned ? 'Owned' : p.cost === null ? 'Starter' : '';
+        return `<div class="opt ${fitted ? 'fitted' : ''}" data-preview="${p.id}">
+          <div class="name">${esc(p.name)} <span class="muted">${status}</span><small>${esc(p.effect)}${weight}</small>${why}</div>
+          <div>${buttons.join(' ')}</div></div>`;
+      })
+      .join('');
+    return html;
+  }
+
+  function ammoOptions(weapon: WeaponKind): string {
+    const b = kit.builds[weapon];
+    const cal = CALIBERS[PART[b.parts.chambering].caliber!];
+    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">Every shot costs a round. Boxes hold ${BOX_SIZE[weapon]}.</p>`;
+    html += AMMO_AVAILABLE[cal.id]
+      .map((v) => {
+        const variant = AMMO_VARIANTS[v];
+        const have = kit.ammo[ammoKey(cal.id, v)] ?? 0;
+        const loaded = b.ammo === v;
+        const box = ammoBoxPrice(weapon, cal.id, v);
+        return `<div class="opt ${loaded ? 'fitted' : ''}" data-preview-ammo="${v}">
+          <div class="name">${variant.name} <span class="muted">${have} rounds · ${money(pricePerRound(cal.id, v))}/round</span><small>${esc(variant.effect)}</small></div>
+          <div>${loaded ? '' : `<button data-load="${v}">Load</button>`}
+          <button data-ammo="${cal.id}:${v}:1" ${run.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
+          <button data-ammo="${cal.id}:${v}:5" ${run.cash < box * 5 ? 'disabled' : ''}>5 boxes</button></div></div>`;
+      })
+      .join('');
+    return html;
+  }
+
+  function cosmeticOptions(weapon: WeaponKind): string {
+    const b = kit.builds[weapon];
+    let html = `<p class="muted">Appearance only: never changes stats.</p>`;
+    for (const sl of COSMETIC_SLOTS[weapon]) {
+      const cur = cosmeticIn(b, sl);
+      html += `<h2>${sl[0].toUpperCase()}${sl.slice(1)}</h2>`;
+      html += COSMETICS.filter((c) => c.weapon === weapon && c.slot === sl)
+        .map((c) => {
+          const owned = kit.cosmetics.includes(c.id);
+          const on = cur.id === c.id;
+          const locked = c.unlockDay && run.day < c.unlockDay;
+          const swatch = c.color !== undefined ? `<span class="swatch" style="background:${hex(c.color)}"></span>` : '';
+          const extra = c.pickColor
+            ? `<input type="color" data-color="${c.id}" value="${hex(on && cur.color !== undefined ? cur.color : 0xcc3333)}">`
+            : c.text
+              ? `<input type="text" maxlength="24" data-text="${c.id}" value="${esc(on ? (cur.text ?? '') : '')}" placeholder="Text">`
+              : '';
+          const button = locked
+            ? `<span class="why">Unlocks at day ${c.unlockDay}</span>`
+            : owned
+              ? on && !c.pickColor && !c.text
+                ? '<span class="muted">Equipped</span>'
+                : `<button data-cos="${c.id}">${on ? 'Update' : 'Use'}</button>`
+              : `<button data-cos="${c.id}" ${run.cash < c.cost ? 'disabled' : ''}>Buy ${c.cost ? money(c.cost) : 'free'}</button>`;
+          return `<div class="opt ${on ? 'fitted' : ''}"><div class="name">${swatch}${esc(c.name)}</div><div>${extra} ${button}</div></div>`;
+        })
+        .join('');
+    }
+    return html;
+  }
+
+  // ---------------------------------------------------------------- armor tab
+
+  function armorTab(): string {
+    const worn = Object.values(kit.armor.equipped).filter((x): x is string => !!x);
+    const pen = armorPenalties(worn);
+    let html = `<div class="col opts"><p class="muted">One piece per zone. A round with penetration at or below the piece's Stops is absorbed;
+      above it pierces. Every hit costs a point of durability; at 0 the piece is broken until repaired (35% of the price).
+      Heavier tiers are louder and slower.</p>`;
+    for (const zone of ARMOR_ZONES) {
+      html += `<h2>${ZONE_NAMES[zone]}</h2><table><tr><th>Piece</th><th>Stops</th><th>Durability</th><th>Speed</th><th>Noise</th>${zone === 'arm' ? '<th>Sway</th>' : ''}<th>Cost</th><th></th></tr>`;
+      html += ARMOR.filter((a) => a.zone === zone)
+        .map((a) => {
+          const owned = a.id in kit.armor.owned;
+          const wearing = kit.armor.equipped[zone] === a.id;
+          const dur = owned ? kit.armor.owned[a.id] : a.durability;
+          const buttons: string[] = [];
+          if (!owned) buttons.push(`<button data-buyarmor="${a.id}" ${run.cash < a.cost ? 'disabled' : ''}>Buy</button>`);
+          if (owned && !wearing) buttons.push(`<button data-wear="${zone}:${a.id}">Wear</button>`);
+          if (wearing) buttons.push(`<button data-wear="${zone}:">Take off</button>`);
+          if (owned && dur < a.durability) {
+            buttons.push(`<button data-repair="${a.id}" ${run.cash < repairPrice(a.id) ? 'disabled' : ''}>Repair ${money(repairPrice(a.id))}</button>`);
+          }
+          if (owned) buttons.push(`<button data-sellarmor="${a.id}">Sell ${money(sellPrice(a.cost, CONFIG.shop))}</button>`);
+          return `<tr class="${wearing ? 'up' : ''}"><td>${wearing ? '> ' : ''}${esc(a.name)} (T${a.tier})</td><td>${a.stops}</td>
+            <td>${owned ? `${dur}/${a.durability}${dur === 0 ? ' broken' : ''}` : a.durability}</td><td>${pct(a.speed)}</td><td>${pct(a.noise)}</td>
+            ${zone === 'arm' ? `<td>${pct(a.sway)}</td>` : ''}<td>${money(a.cost)}</td><td>${buttons.join(' ')}</td></tr>`;
+        })
+        .join('');
+      html += '</table>';
+    }
+    html += `</div><div class="col stats"><h2>Wearing</h2><table>
+      ${ARMOR_ZONES.map((z) => `<tr><td>${ZONE_NAMES[z]}</td><td>${kit.armor.equipped[z] ? esc(ARMOR.find((a) => a.id === kit.armor.equipped[z])!.name) : '<span class="muted">none</span>'}</td></tr>`).join('')}
+      </table><h2>Penalties</h2><table>
+      <tr><td>Move speed</td><td>${pct(pen.speedMul - 1)}</td><td class="muted">max -${ARMOR_RULES.maxSpeedPenalty * 100}%</td></tr>
+      <tr><td>Footstep noise</td><td>${pct(pen.noiseMul - 1)}</td><td class="muted">max +${ARMOR_RULES.maxNoisePenalty * 100}%</td></tr>
+      <tr><td>Aim sway</td><td>${pct(pen.swayMul - 1)}</td><td></td></tr></table>
+      <p class="muted">Footsteps: ${CONFIG.player.footsteps.sneak} tile sneaking (C), ${CONFIG.player.footsteps.walk} walking, ${CONFIG.player.footsteps.sprint} sprinting (Shift), times the noise above.</p></div>`;
+    return html;
+  }
+
+  // ---------------------------------------------------------------- ammo tab
+
+  function ammoTab(): string {
+    const ownedCalibers = new Set(kit.owned.map((id) => PART[id]?.caliber).filter(Boolean) as string[]);
+    let html = `<div class="col opts"><p class="muted">Ammo for every chambering kit you own. Price per round is the caliber's price times the variant's.
+      Rifle boxes hold ${BOX_SIZE.rifle}, pistol boxes ${BOX_SIZE.pistol}.</p>`;
+    for (const cal of Object.values(CALIBERS)) {
+      if (!ownedCalibers.has(cal.id)) continue;
+      const weapon = cal.weapon;
+      html += `<h2>${esc(cal.name)} <span class="muted">${cal.weapon} · ${cal.class} · PV ${cal.pv} · wound ${cal.wound} · ${cal.range} tiles · noise ${cal.noise}</span></h2><table>`;
+      html += AMMO_AVAILABLE[cal.id]
+        .map((v) => {
+          const box = ammoBoxPrice(weapon, cal.id, v);
+          const have = kit.ammo[ammoKey(cal.id, v)] ?? 0;
+          return `<tr><td>${AMMO_VARIANTS[v].name}</td><td>${have} rds</td><td>${money(pricePerRound(cal.id, v))}/rd</td>
+            <td><button data-ammo="${cal.id}:${v}:1" ${run.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
+            <button data-ammo="${cal.id}:${v}:5" ${run.cash < box * 5 ? 'disabled' : ''}>5 boxes</button></td></tr>`;
+        })
+        .join('');
+      html += '</table>';
+    }
+    return `${html}</div>`;
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  function render(): void {
+    const tabs: [Tab, string][] = [
+      ['rifle', 'Rifle'],
+      ['pistol', 'Pistol'],
+      ['ammo', 'Ammo'],
+      ['armor', 'Armor'],
+    ];
+    let body: string;
+    if (tab === 'rifle' || tab === 'pistol') {
+      const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
+      body = `<div class="col slots">${slotList(tab)}</div><div class="col opts">${opts}</div><div class="col stats">${statsTable(tab)}</div>`;
+    } else {
+      body = tab === 'armor' ? armorTab() : ammoTab();
+    }
+    root.innerHTML = `<header><h1>WORKBENCH</h1><span class="cash">${money(run.cash)}</span>
+      <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <span class="muted">Day ${run.day} · parts sell back for ${CONFIG.shop.sellShare * 100}%</span>
+      <button class="close" data-close>Done (Esc)</button></header>
+      <div class="body">${body}</div><div class="msg">${esc(message)}</div>`;
+  }
+
+  root.addEventListener('mouseover', (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-preview],[data-preview-ammo]');
+    if (tab !== 'rifle' && tab !== 'pistol') return;
+    let next: Build | null = null;
+    if (el?.dataset.preview) {
+      const check = tryInstall(kit.builds[tab], el.dataset.preview, new Set([...kit.owned, el.dataset.preview]));
+      next = check.ok ? check.build : null;
+    } else if (el?.dataset.previewAmmo) {
+      next = { ...kit.builds[tab], ammo: el.dataset.previewAmmo };
+    }
+    if (JSON.stringify(next) !== JSON.stringify(preview)) {
+      preview = next;
+      const stats = root.querySelector('.stats');
+      if (stats) stats.innerHTML = statsTable(tab);
+    }
+  });
+
+  root.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab],[data-slot],button');
+    if (!t) return;
+    const d = t.dataset;
+    const weapon = tab as WeaponKind;
+    if (d.tab) {
+      tab = d.tab as Tab;
+      slot = 'action';
+      preview = null;
+      message = '';
+      render();
+    } else if (d.slot) {
+      slot = d.slot;
+      preview = null;
+      render();
+    } else if (d.close !== undefined) done();
+    else if (d.buy) report(buyPart(kit, run, d.buy));
+    else if (d.fit) report(installPart(kit, weapon, d.fit));
+    else if (d.sell) report(sellPart(kit, run, d.sell, CONFIG.shop));
+    else if (d.repack) report(repackSuppressor(kit, run, d.repack, CONFIG.shop));
+    else if (d.load) report(setAmmo(kit, weapon, d.load));
+    else if (d.ammo) {
+      const [cal, v, n] = d.ammo.split(':');
+      report(buyAmmo(kit, run, CALIBERS[cal].weapon, cal, v, Number(n)));
+    } else if (d.buyarmor) report(buyArmor(kit, run, d.buyarmor));
+    else if (d.wear !== undefined) {
+      const [zone, id] = d.wear.split(':');
+      report(equipArmor(kit, zone as ZoneKind, id || null));
+    } else if (d.repair) report(repairArmor(kit, run, d.repair));
+    else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop));
+    else if (d.cos) {
+      const color = root.querySelector<HTMLInputElement>(`[data-color="${d.cos}"]`)?.value;
+      const text = root.querySelector<HTMLInputElement>(`[data-text="${d.cos}"]`)?.value;
+      const choice = { ...(color ? { color: parseInt(color.slice(1), 16) } : {}), ...(text !== undefined ? { text } : {}) };
+      const owned = kit.cosmetics.includes(d.cos);
+      report(owned ? equipCosmetic(kit, d.cos, choice) : buyCosmetic(kit, run, d.cos, choice));
+    }
+  });
+
+  root.addEventListener('input', (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.magpos === undefined) return;
+    const r = setMagPos(kit, Number(el.value));
+    message = r.ok ? '' : r.reason;
+    if (r.ok) save();
+    render();
+  });
+
+  render();
+}

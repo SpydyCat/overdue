@@ -39,7 +39,7 @@ function write(key: string, value: unknown): void {
 let current: RunState | null = null;
 
 export function startNewRun(): RunState {
-  current = newRun(baseCode(randomSeed()), CONFIG.run, payMul);
+  current = newRun(baseCode(randomSeed()), CONFIG.run, payMul, CONFIG.shop);
   saveRun(current);
   return current;
 }

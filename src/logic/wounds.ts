@@ -1,4 +1,8 @@
 // Wound state and the effects arm and leg wounds have on aim and movement. No Phaser here.
+//
+// Limb hits add wound points equal to the round's wound severity (1 light .. 3 heavy), so a
+// 7.62x39 leg hit hurts more than a 9mm one. Limb hits never kill. Bleeding is tracked for the
+// blood trail; it never kills either (medical bills come later).
 import type { ZoneKind } from '../config';
 import type { MoveParams, Vec2 } from './movement';
 import type { Rng } from './rng';
@@ -8,49 +12,68 @@ export interface WoundConfig {
   chest: { lethal: boolean };
   arm: {
     lethal: boolean;
-    swayPerWound: number;
-    spreadPerWound: number;
-    dropChance: number;
-    maxStacks: number;
+    swayPerPoint: number; // aim sway multiplied by 1 + this per point
+    spreadPerPoint: number; // shot spread multiplied by 1 + this per point
+    dropChance: number; // chance per arm hit that the weapon is knocked loose
+    maxPoints: number;
   };
   leg: {
     lethal: boolean;
-    speedMulPerWound: number;
-    accelMulPerWound: number;
-    stumbleRatePerWound: number;
+    speedMulPerPoint: number;
+    accelMulPerPoint: number;
+    stumbleRatePerPoint: number;
     stumbleImpulse: number;
-    maxStacks: number;
+    maxPoints: number;
   };
   swayFrequency: number;
 }
 
 export interface Wounds {
-  arm: number;
-  leg: number;
+  arm: number; // points
+  leg: number; // points
+  bleed: number; // bleeding intensity, for the blood trail
   zones: string[]; // ids of every zone that has been hit, for display
 }
 
-export const noWounds = (): Wounds => ({ arm: 0, leg: 0, zones: [] });
+export const noWounds = (): Wounds => ({ arm: 0, leg: 0, bleed: 0, zones: [] });
+
+export interface HitInfo {
+  severity: number; // 1..3
+  bleed: number; // bleeding multiplier (hollow point 1.5, less-lethal 0)
+  lessLethal: boolean;
+}
+
+export const FMJ_HIT: HitInfo = { severity: 1, bleed: 1, lessLethal: false };
 
 export interface HitOutcome {
   lethal: boolean;
   dropWeapon: boolean;
+  knockdown: boolean; // less-lethal head or chest hit
 }
 
 /** Apply a hit on a zone. Mutates `wounds`. Limb hits never kill. */
-export function applyHit(wounds: Wounds, kind: ZoneKind, zoneId: string, cfg: WoundConfig, rng: Rng): HitOutcome {
+export function applyHit(
+  wounds: Wounds,
+  kind: ZoneKind,
+  zoneId: string,
+  hit: HitInfo,
+  cfg: WoundConfig,
+  rng: Rng,
+): HitOutcome {
   if (!wounds.zones.includes(zoneId)) wounds.zones.push(zoneId);
   switch (kind) {
     case 'head':
-      return { lethal: cfg.head.lethal, dropWeapon: false };
     case 'chest':
-      return { lethal: cfg.chest.lethal, dropWeapon: false };
+      if (hit.lessLethal) return { lethal: false, dropWeapon: false, knockdown: true };
+      return { lethal: cfg[kind].lethal, dropWeapon: false, knockdown: false };
     case 'arm':
-      wounds.arm = Math.min(cfg.arm.maxStacks, wounds.arm + 1);
-      return { lethal: false, dropWeapon: rng.next() < cfg.arm.dropChance };
+      wounds.arm = Math.min(cfg.arm.maxPoints, wounds.arm + hit.severity);
+      wounds.bleed += hit.severity * hit.bleed;
+      return { lethal: false, dropWeapon: rng.next() < cfg.arm.dropChance, knockdown: false };
     case 'leg':
-      wounds.leg = Math.min(cfg.leg.maxStacks, wounds.leg + 1);
-      return { lethal: false, dropWeapon: false };
+      wounds.leg = Math.min(cfg.leg.maxPoints, wounds.leg + hit.severity);
+      wounds.bleed += hit.severity * hit.bleed;
+      return { lethal: false, dropWeapon: false, knockdown: false };
   }
 }
 
@@ -58,9 +81,9 @@ export function applyHit(wounds: Wounds, kind: ZoneKind, zoneId: string, cfg: Wo
 export function woundedMoveParams(base: MoveParams, wounds: Wounds, cfg: WoundConfig): MoveParams {
   const n = wounds.leg;
   return {
-    maxSpeed: base.maxSpeed * cfg.leg.speedMulPerWound ** n,
-    acceleration: base.acceleration * cfg.leg.accelMulPerWound ** n,
-    deceleration: base.deceleration * cfg.leg.accelMulPerWound ** n,
+    maxSpeed: base.maxSpeed * cfg.leg.speedMulPerPoint ** n,
+    acceleration: base.acceleration * cfg.leg.accelMulPerPoint ** n,
+    deceleration: base.deceleration * cfg.leg.accelMulPerPoint ** n,
   };
 }
 
@@ -72,22 +95,24 @@ export function stumble(velocity: Vec2, wounds: Wounds, cfg: WoundConfig, rng: R
   if (wounds.leg === 0) return null;
   const speed = Math.hypot(velocity.x, velocity.y);
   if (speed < 20) return null;
-  if (rng.next() >= cfg.leg.stumbleRatePerWound * wounds.leg * dt) return null;
+  if (rng.next() >= cfg.leg.stumbleRatePerPoint * wounds.leg * dt) return null;
   const side = rng.next() < 0.5 ? -1 : 1;
   const k = (cfg.leg.stumbleImpulse * side) / speed;
   // Perpendicular to the direction of travel.
   return { x: -velocity.y * k, y: velocity.x * k };
 }
 
-/** Slow, smooth aim wobble in radians from arm wounds at time `t` seconds. */
-export function aimSway(t: number, wounds: Wounds, cfg: WoundConfig, phase: number): number {
-  if (wounds.arm === 0) return 0;
-  const amp = cfg.arm.swayPerWound * wounds.arm;
+/**
+ * Aim wobble in radians at time `t`. `swayDeg` is the weapon's sway; arm wounds multiply it
+ * (scaled by `woundSway`, e.g. 0.75 for an ergonomic grip).
+ */
+export function aimSway(t: number, swayDeg: number, wounds: Wounds, cfg: WoundConfig, phase: number, woundSway = 1): number {
+  const amp = ((swayDeg * Math.PI) / 180) * (1 + wounds.arm * cfg.arm.swayPerPoint * woundSway);
   const f = cfg.swayFrequency * Math.PI * 2;
   return amp * (0.65 * Math.sin(f * t + phase) + 0.35 * Math.sin(f * 2.3 * t + phase * 1.7));
 }
 
-/** Total shot spread in radians (max deviation either side). */
-export function shotSpread(baseSpread: number, wounds: Wounds, cfg: WoundConfig): number {
-  return baseSpread + cfg.arm.spreadPerWound * wounds.arm;
+/** Shot spread multiplier from arm wounds. */
+export function woundSpreadMul(wounds: Wounds, cfg: WoundConfig): number {
+  return 1 + cfg.arm.spreadPerPoint * wounds.arm;
 }

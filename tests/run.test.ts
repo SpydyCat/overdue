@@ -61,14 +61,14 @@ describe('contract board', () => {
 
 describe('days and rent', () => {
   it('starts on day 1 with starting cash and rent due on day rentEvery', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     expect(run.day).toBe(1);
     expect(run.cash).toBe(R.startingCash);
     expect(daysUntilRent(run)).toBe(R.rentEvery - 1);
   });
 
   it('a mission takes the day and success pays', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     play(run, win(750));
     expect(run.day).toBe(2);
     expect(run.cash).toBe(R.startingCash + 750);
@@ -77,7 +77,7 @@ describe('days and rent', () => {
   });
 
   it('a failed mission still takes the day but pays nothing', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     play(run, lose);
     expect(run.day).toBe(2);
     expect(run.cash).toBe(R.startingCash);
@@ -85,7 +85,7 @@ describe('days and rent', () => {
   });
 
   it('rent is taken at the end of the rent day and rises each cycle', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     for (let d = 1; d < R.rentEvery; d++) play(run, win(1000));
     expect(run.day).toBe(R.rentEvery);
     const before = run.cash;
@@ -96,7 +96,7 @@ describe('days and rent', () => {
   });
 
   it('not enough cash on rent day ends the run in eviction, counting that day', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     for (let d = 1; d <= R.rentEvery; d++) play(run, lose);
     expect(run.over?.kind).toBe('evicted');
     expect(run.over?.daysSurvived).toBe(R.rentEvery);
@@ -104,7 +104,7 @@ describe('days and rent', () => {
   });
 
   it('dying ends the run; the day you die on does not count', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     play(run);
     play(run);
     play(run, { success: false, payout: 0, died: true, reason: 'Head shot by Guard 2' });
@@ -112,7 +112,7 @@ describe('days and rent', () => {
   });
 
   it('walking away from a contract counts as a failed day', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     acceptContract(run, 1);
     abandonMission(run, R, payMul);
     expect(run.day).toBe(2);
@@ -120,7 +120,7 @@ describe('days and rent', () => {
   });
 
   it('cannot take two contracts at once or play on after the run ends', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     acceptContract(run, 0);
     expect(() => acceptContract(run, 1)).toThrow();
     finishMission(run, { success: false, payout: 0, died: true, reason: 'x' }, R, payMul);
@@ -128,12 +128,12 @@ describe('days and rent', () => {
   });
 
   it('a run survives a save and load as JSON', () => {
-    const run = newRun('RUNSEED', R, payMul);
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     play(run);
     acceptContract(run, 2);
     const loaded = JSON.parse(JSON.stringify(run));
     expect(isRunState(loaded)).toBe(true);
     expect(loaded).toEqual(run);
-    expect(isRunState({ version: 2 })).toBe(false);
+    expect(isRunState({ version: 1, day: 1, cash: 0, board: [] })).toBe(false); // old saves are not continued
   });
 });

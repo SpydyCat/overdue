@@ -1,7 +1,6 @@
 // Guard AI: perception (vision cone + noise) and the patrol / suspicious / alert / search
 // state machine. No Phaser here: the scene supplies an AiWorld and applies the output.
 import type { EnemyTypeData } from '../data/enemies';
-import type { WeaponData } from '../data/weapons';
 import type { Character } from './character';
 import { turnToward, wrapAngle } from './geometry';
 import type { Vec2 } from './movement';
@@ -50,7 +49,7 @@ export interface Guard {
   char: Character;
   name: string;
   type: EnemyTypeData;
-  weapon: WeaponData;
+  fireInterval: number; // s between shots with their weapon, before the type's multiplier
   state: GuardState;
   stateTime: number;
   awareness: number; // 0..1; reaching 1 makes the guard alert
@@ -77,14 +76,14 @@ export function makeGuard(
   char: Character,
   name: string,
   type: EnemyTypeData,
-  weapon: WeaponData,
+  fireInterval: number,
   route: Vec2[],
 ): Guard {
   return {
     char,
     name,
     type,
-    weapon,
+    fireInterval,
     state: route.length > 1 ? 'patrol' : 'idle',
     stateTime: 0,
     awareness: 0,
@@ -261,7 +260,7 @@ export function updateGuard(
   speedMul = 1,
 ): AiOutput {
   g.cooldown = Math.max(0, g.cooldown - dt);
-  if (!g.char.alive) {
+  if (!g.char.alive || g.char.downFor > 0) {
     g.seesTarget = false;
     return { velocity: STILL, fire: false };
   }
@@ -350,7 +349,7 @@ export function updateGuard(
         const aimed = Math.abs(wrapAngle(want - g.char.facing)) <= g.type.aimTolerance;
         const fire =
           g.char.armed && aimed && g.reaction >= g.type.reactionTime && g.cooldown <= 0 && world.clearShot(g, target.pos);
-        if (fire) g.cooldown = g.weapon.fireInterval * g.type.fireIntervalMul;
+        if (fire) g.cooldown = g.fireInterval * g.type.fireIntervalMul;
         return { velocity: STILL, fire };
       }
       const v = g.lastKnown ? moveTo(g, g.lastKnown, run, world, cfg) : null;

@@ -1,0 +1,109 @@
+// Calibers and ammo variants, from WEAPONS_AND_ARMOR.md. Distances are in tiles.
+export type WeaponKind = 'rifle' | 'pistol';
+export type CaliberClass = 'intermediate' | 'full-power' | 'standard' | 'heavy';
+
+export interface CaliberData {
+  id: string;
+  name: string;
+  weapon: WeaponKind;
+  class: CaliberClass;
+  pv: number; // penetration, compared with armor Stops
+  wound: number; // limb wound severity 1..3
+  speed: number; // tiles per second
+  range: number; // tiles
+  noise: number; // tiles
+  recoil: number; // multiplier on the weapon's recoil
+  price: number; // per round, FMJ
+  nativeSubsonic?: boolean; // suppressors work as if every round were subsonic
+}
+
+export const CALIBERS: Record<string, CaliberData> = {
+  '556': { id: '556', name: '5.56x45mm', weapon: 'rifle', class: 'intermediate', pv: 3, wound: 2, speed: 95, range: 24, noise: 16, recoil: 1.0, price: 1.2 },
+  '762x39': { id: '762x39', name: '7.62x39mm', weapon: 'rifle', class: 'intermediate', pv: 3, wound: 3, speed: 78, range: 22, noise: 17, recoil: 1.25, price: 1.4 },
+  '300blk': { id: '300blk', name: '.300 Blackout', weapon: 'rifle', class: 'intermediate', pv: 2, wound: 2, speed: 85, range: 20, noise: 14, recoil: 0.95, price: 1.8 },
+  '762x51': { id: '762x51', name: '7.62x51mm', weapon: 'rifle', class: 'full-power', pv: 4, wound: 3, speed: 105, range: 34, noise: 20, recoil: 1.7, price: 2.6 },
+  '9mm': { id: '9mm', name: '9mm Luger', weapon: 'pistol', class: 'standard', pv: 1, wound: 1, speed: 55, range: 14, noise: 9, recoil: 1.0, price: 0.8 },
+  '45acp': { id: '45acp', name: '.45 ACP', weapon: 'pistol', class: 'standard', pv: 1, wound: 2, speed: 40, range: 12, noise: 8, recoil: 1.2, price: 1.2, nativeSubsonic: true },
+  '57': { id: '57', name: '5.7x28mm', weapon: 'pistol', class: 'standard', pv: 2, wound: 1, speed: 85, range: 16, noise: 10, recoil: 0.7, price: 1.8 },
+  '10mm': { id: '10mm', name: '10mm Auto', weapon: 'pistol', class: 'heavy', pv: 2, wound: 2, speed: 60, range: 15, noise: 11, recoil: 1.5, price: 1.5 },
+  '44mag': { id: '44mag', name: '.44 Magnum', weapon: 'pistol', class: 'heavy', pv: 3, wound: 3, speed: 70, range: 17, noise: 14, recoil: 2.2, price: 2.5 },
+};
+
+/** Full-power and heavy magazines hold this share of the listed capacity, rounded down. */
+export const BIG_CLASS_MAG_SHARE = 2 / 3;
+export const BIG_CLASSES: CaliberClass[] = ['full-power', 'heavy'];
+
+export interface AmmoVariantData {
+  id: string;
+  name: string;
+  short: string;
+  priceMul: number;
+  pv?: number; // change to penetration (clamped 0..5)
+  wound?: number; // change to wound severity (clamped 1..3)
+  /** Percentage modifiers, as fractions. Negative noise is a reduction (multiplies). */
+  mods?: { range?: number; speed?: number; noise?: number; recoil?: number };
+  bleed?: number; // multiplier on limb bleeding
+  subsonic?: boolean; // suppressors use their subsonic numbers
+  pvExempt?: string[]; // calibers that do not lose penetration
+  lessLethal?: boolean;
+  wear?: number; // multiplier on suppressor wear per shot
+  effect: string; // for the shop
+}
+
+export const AMMO_VARIANTS: Record<string, AmmoVariantData> = {
+  fmj: { id: 'fmj', name: 'Full metal jacket', short: 'FMJ', priceMul: 1.0, effect: 'The baseline.' },
+  hp: { id: 'hp', name: 'Hollow point', short: 'HP', priceMul: 1.3, pv: -1, bleed: 1.5, effect: 'Penetration -1. Limb bleeding +50%.' },
+  ap: { id: 'ap', name: 'Armor piercing', short: 'AP', priceMul: 2.2, pv: 1, wound: -1, effect: 'Penetration +1. Wound -1.' },
+  subsonic: {
+    id: 'subsonic',
+    name: 'Subsonic',
+    short: 'SUB',
+    priceMul: 1.4,
+    pv: -1,
+    pvExempt: ['300blk'],
+    subsonic: true,
+    mods: { noise: -0.35, range: -0.25 },
+    effect: 'Noise -35%, suppressors work much better. Range -25%. Penetration -1 (not .300 Blackout).',
+  },
+  plusp: {
+    id: 'plusp',
+    name: 'Overpressure (+P)',
+    short: '+P',
+    priceMul: 1.5,
+    mods: { speed: 0.12, range: 0.1, noise: 0.1, recoil: 0.15 },
+    wear: 1.5,
+    effect: 'Speed +12%, range +10%, noise +10%, recoil +15%. Suppressors wear 50% faster.',
+  },
+  ll: {
+    id: 'll',
+    name: 'Less-lethal',
+    short: 'LL',
+    priceMul: 1.8,
+    lessLethal: true,
+    bleed: 0,
+    mods: { range: -0.5 },
+    effect: 'Penetration 0, never lethal, no bleeding. Head or chest hits knock down for 2.5 s. Range -50%.',
+  },
+};
+
+/** Which variants are sold for which caliber. */
+export const AMMO_AVAILABLE: Record<string, string[]> = {
+  '556': ['fmj', 'hp', 'ap', 'subsonic', 'plusp'],
+  '762x39': ['fmj', 'hp', 'ap', 'subsonic', 'plusp'],
+  '300blk': ['fmj', 'hp', 'ap', 'subsonic'],
+  '762x51': ['fmj', 'hp', 'ap', 'plusp'],
+  '9mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll'],
+  '45acp': ['fmj', 'hp', 'plusp', 'll'], // natively subsonic: no separate subsonic variant
+  '57': ['fmj', 'hp', 'ap'],
+  '10mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp'],
+  '44mag': ['fmj', 'hp', 'ap'],
+};
+
+/** Rounds in a box. */
+export const BOX_SIZE: Record<WeaponKind, number> = { rifle: 30, pistol: 50 };
+
+export const ammoKey = (caliber: string, variant: string) => `${caliber}:${variant}`;
+
+export function pricePerRound(caliber: string, variant: string): number {
+  return CALIBERS[caliber].price * AMMO_VARIANTS[variant].priceMul;
+}

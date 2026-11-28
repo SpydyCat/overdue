@@ -1,7 +1,6 @@
-// Enemy types.
+// Enemy types: how they see and shoot. Their weapons and armor come from data/enemyLoadouts.ts.
 export interface EnemyTypeData {
   id: string;
-  weapon: string;
   sightRange: number; // px
   fov: number; // rad, full width of the vision cone
   awarenessRate: number; // awareness gained per second when seeing you at the edge of sight range
@@ -16,7 +15,6 @@ export interface EnemyTypeData {
 export const ENEMY_TYPES: Record<string, EnemyTypeData> = {
   guard: {
     id: 'guard',
-    weapon: 'pistol',
     sightRange: 380,
     fov: (110 * Math.PI) / 180,
     awarenessRate: 0.9,
@@ -30,7 +28,6 @@ export const ENEMY_TYPES: Record<string, EnemyTypeData> = {
   // Assassination target: armed, a little slower on the draw and a worse shot than the guards.
   target: {
     id: 'target',
-    weapon: 'pistol',
     sightRange: 340,
     fov: (110 * Math.PI) / 180,
     awarenessRate: 0.8,

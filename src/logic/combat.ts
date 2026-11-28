@@ -1,12 +1,23 @@
-// Bullets, impacts and hit effects. No Phaser here.
+// Bullets, impacts, armor and hit effects. No Phaser here.
+import { armorHit } from './armor';
 import { resolveHit, type HitResolution, type ZoneDef } from './body';
 import type { Character } from './character';
 import { segmentCircle, segmentWallsT, toLocal } from './geometry';
 import type { Vec2 } from './movement';
 import type { Rect } from './room';
 import type { Rng } from './rng';
-import { aimSway, applyHit, shotSpread, type WoundConfig } from './wounds';
-import type { WeaponData } from '../data/weapons';
+import { applyHit, type WoundConfig } from './wounds';
+
+/** What a round does when it lands. */
+export interface RoundInfo {
+  pv: number; // penetration, against armor Stops
+  wound: number; // limb wound severity 1..3
+  bleed: number;
+  lessLethal: boolean;
+  range: number; // px before it stops being effective
+}
+
+export const DEFAULT_ROUND: RoundInfo = { pv: 1, wound: 1, bleed: 1, lessLethal: false, range: 1400 };
 
 export interface Bullet {
   pos: Vec2;
@@ -15,6 +26,7 @@ export interface Bullet {
   ignore: Set<string>; // owner plus anyone this bullet already grazed past
   traveled: number;
   alive: boolean;
+  round: RoundInfo;
 }
 
 export interface CombatConfig {
@@ -22,13 +34,13 @@ export interface CombatConfig {
   areas: ReadonlyMap<string, number>;
   impactRadius: number;
   impactScatter: number;
-  maxRange: number;
   wounds: WoundConfig;
 }
 
 export type BulletEvent =
   | { type: 'wall'; point: Vec2 }
   | { type: 'graze'; point: Vec2; target: Character }
+  | { type: 'blocked'; point: Vec2; target: Character; zone: ZoneDef; broke: boolean }
   | {
       type: 'hit';
       point: Vec2;
@@ -37,24 +49,12 @@ export type BulletEvent =
       resolution: HitResolution;
       lethal: boolean;
       dropWeapon: boolean;
+      knockdown: boolean;
     }
   | { type: 'expired'; point: Vec2 };
 
-/** Shot direction for a character pulling the trigger now: facing + wound sway + random spread. */
-export function shotAngle(
-  shooter: Character,
-  weapon: WeaponData,
-  extraSpread: number,
-  cfg: WoundConfig,
-  timeS: number,
-  rng: Rng,
-): number {
-  const spread = shotSpread(weapon.spread + extraSpread, shooter.wounds, cfg);
-  return shooter.facing + aimSway(timeS, shooter.wounds, cfg, shooter.swayPhase) + rng.range(-spread, spread);
-}
-
 /** Bullets start at the shooter's centre so a wall between centre and muzzle still stops them. */
-export function spawnBullet(shooter: Character, angle: number, speed: number): Bullet {
+export function spawnBullet(shooter: Character, angle: number, speed: number, round: RoundInfo = DEFAULT_ROUND): Bullet {
   return {
     pos: { ...shooter.pos },
     vel: { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
@@ -62,12 +62,13 @@ export function spawnBullet(shooter: Character, angle: number, speed: number): B
     ignore: new Set([shooter.id]),
     traveled: 0,
     alive: true,
+    round,
   };
 }
 
 /**
  * Advance one bullet by dt. Returns the events it produced (at most one terminal event).
- * Mutates the bullet and any character it hits.
+ * Mutates the bullet and any character (and armor) it hits.
  */
 export function stepBullet(
   b: Bullet,
@@ -102,14 +103,26 @@ export function stepBullet(
       events.push({ type: 'graze', point: impact, target: c });
       continue;
     }
-    const outcome = applyHit(c.wounds, res.zone.kind, res.zone.id, cfg.wounds, rng);
+    b.alive = false;
+    b.pos = impact;
+    const armor = armorHit(c.armor[res.zone.kind], b.round.pv);
+    if (armor.absorbed) {
+      events.push({ type: 'blocked', point: impact, target: c, zone: res.zone, broke: armor.broke });
+      return events;
+    }
+    const outcome = applyHit(
+      c.wounds,
+      res.zone.kind,
+      res.zone.id,
+      { severity: b.round.wound, bleed: b.round.bleed, lessLethal: b.round.lessLethal },
+      cfg.wounds,
+      rng,
+    );
     if (outcome.lethal) {
       c.alive = false;
       c.deathCause = `${res.zone.kind === 'head' ? 'Head shot' : 'Chest shot'} by ${shooterName(b.ownerId)}`;
     }
     if (outcome.dropWeapon) c.armed = false;
-    b.alive = false;
-    b.pos = impact;
     events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, ...outcome });
     return events;
   }
@@ -123,7 +136,7 @@ export function stepBullet(
 
   b.traveled += Math.hypot(end.x - a.x, end.y - a.y);
   b.pos = end;
-  if (b.traveled > cfg.maxRange) {
+  if (b.traveled > b.round.range) {
     b.alive = false;
     events.push({ type: 'expired', point: { ...end } });
   }

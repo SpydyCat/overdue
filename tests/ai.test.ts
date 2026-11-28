@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { ENEMY_TYPES } from '../src/data/enemies';
-import { WEAPONS } from '../src/data/weapons';
 import {
   guardCanSee,
   hearNoise,
@@ -15,6 +14,7 @@ import {
   type Guard,
 } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
+import { computeStats, starterBuild } from '../src/logic/weapons';
 import type { Vec2 } from '../src/logic/movement';
 import { Rng } from '../src/logic/rng';
 
@@ -33,7 +33,7 @@ const openWorld = (rng = new Rng(1)): AiWorld => ({
 });
 
 function guardAt(pos: Vec2, facing = 0, route: Vec2[] = []): Guard {
-  return makeGuard(makeCharacter('g', 'enemy', pos, facing, 14, 0), 'G', type, WEAPONS.pistol, route);
+  return makeGuard(makeCharacter('g', 'enemy', pos, facing, 14, 0), 'G', type, 0.2, route);
 }
 
 /** Simulate a guard for `seconds`, moving it by its own velocity. Returns shots fired. */
@@ -120,8 +120,10 @@ describe('noise', () => {
     expect(g.state).toBe('idle');
   });
 
-  it('the silenced pistol is much quieter than the pistol', () => {
-    expect(WEAPONS.silenced.noiseRadius * 4).toBeLessThan(WEAPONS.pistol.noiseRadius);
+  it('a suppressed pistol is much quieter than the stock one', () => {
+    const stock = computeStats(starterBuild('pistol')).noise;
+    const sup = computeStats({ ...starterBuild('pistol'), parts: { ...starterBuild('pistol').parts, muzzle: 'p_mz_sup' } }).noise;
+    expect(sup * 3).toBeLessThan(stock);
   });
 });
 

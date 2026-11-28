@@ -1,7 +1,8 @@
 // Mission objectives as data. Each mission kind is a list of steps done in order; the last step is
 // always "extract" (reach the extraction point). The game code reports steps as they happen
 // (target killed, item taken, charge planted, ...). Hints may use {item} for the intel item name.
-// Pay is scaled by the difficulty's payMul in config.ts.
+// Pay is scaled by the difficulty's payMul in config.ts. Early contracts pay about $300 to $700
+// (see the economy assumptions in WEAPONS_AND_ARMOR.md).
 import type { MissionKind } from './missionTags';
 
 export interface ObjectiveStep {
@@ -20,7 +21,7 @@ export const OBJECTIVES: Record<MissionKind, ObjectiveData> = {
   assassinate: {
     kind: 'assassinate',
     brief: 'Kill the marked target, then get to the extraction.',
-    basePay: 800,
+    basePay: 500,
     steps: [
       { id: 'kill', hint: 'Find and kill the target' },
       { id: 'extract', hint: 'Target down: get to the extraction' },
@@ -29,7 +30,7 @@ export const OBJECTIVES: Record<MissionKind, ObjectiveData> = {
   intel: {
     kind: 'intel',
     brief: 'Find the {item}, then get to the extraction.',
-    basePay: 600,
+    basePay: 400,
     steps: [
       { id: 'take', hint: 'Find the {item}' },
       { id: 'extract', hint: '{item} secured: get to the extraction' },
@@ -38,7 +39,7 @@ export const OBJECTIVES: Record<MissionKind, ObjectiveData> = {
   destroy: {
     kind: 'destroy',
     brief: 'Plant a charge on the equipment, get clear, then get to the extraction.',
-    basePay: 700,
+    basePay: 460,
     steps: [
       { id: 'plant', hint: 'Find the equipment and plant a charge (hold E)' },
       { id: 'detonate', hint: 'Charge planted: get clear!' },
@@ -48,7 +49,7 @@ export const OBJECTIVES: Record<MissionKind, ObjectiveData> = {
   rescue: {
     kind: 'rescue',
     brief: 'Free the hostage and bring them out alive.',
-    basePay: 900,
+    basePay: 520,
     steps: [
       { id: 'free', hint: 'Find the hostage and untie them (hold E)' },
       { id: 'extract', hint: 'Bring the hostage to the extraction' },

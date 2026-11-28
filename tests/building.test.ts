@@ -5,7 +5,6 @@ import { PREFABS } from '../src/data/prefabs';
 import { guardCanSee, makeGuard } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
 import { ENEMY_TYPES } from '../src/data/enemies';
-import { WEAPONS } from '../src/data/weapons';
 import { hasLineOfSight } from '../src/logic/geometry';
 import { findPath } from '../src/logic/pathfinding';
 import { Rng } from '../src/logic/rng';
@@ -143,7 +142,7 @@ describe('building generation over 200 seeds', () => {
         expect(room.isOutdoors(...tileOf(g.pos)), `${s} guard outdoors`).toBe(false);
         expect(seen.has(t), `${s} two guards on ${t}`).toBe(false);
         seen.add(t);
-        const guard = makeGuard(makeCharacter('g', 'enemy', g.pos, g.facing, 14, 0), 'g', type, WEAPONS.pistol, g.route);
+        const guard = makeGuard(makeCharacter('g', 'enemy', g.pos, g.facing, 14, 0), 'g', type, 0.2, g.route);
         expect(guardCanSee(guard, room.spawn, world, CONFIG.ai), s).toBe(false);
       }
       const diff = CONFIG.difficulty[s.split('-')[1] as keyof typeof CONFIG.difficulty];

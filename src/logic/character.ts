@@ -1,4 +1,5 @@
-// Shared state for anything that can be shot: the player and enemies. No Phaser here.
+// Shared state for anything that can be shot: the player, enemies and hostages. No Phaser here.
+import type { ArmorSet } from './armor';
 import type { Vec2 } from './movement';
 import { noWounds, type Wounds } from './wounds';
 
@@ -11,6 +12,8 @@ export interface Character {
   alive: boolean;
   armed: boolean;
   wounds: Wounds;
+  armor: ArmorSet;
+  downFor: number; // s left knocked down by a less-lethal hit
   deathCause: string | null;
   swayPhase: number;
 }
@@ -22,6 +25,7 @@ export function makeCharacter(
   facing: number,
   hitRadius: number,
   swayPhase: number,
+  armor: ArmorSet = {},
 ): Character {
   return {
     id,
@@ -32,6 +36,8 @@ export function makeCharacter(
     alive: true,
     armed: true,
     wounds: noWounds(),
+    armor,
+    downFor: 0,
     deathCause: null,
     swayPhase,
   };

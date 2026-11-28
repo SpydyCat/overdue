@@ -4,6 +4,10 @@ import { DIFFICULTIES, missionType } from '../data/missionTags';
 import { acceptContract, daysUntilRent, money, rentAmount, type RunState } from '../logic/run';
 import { formatSeed } from '../logic/seed';
 import { loadBest, loadRun, saveRun } from '../ui/runStore';
+import { openWorkbench } from '../ui/workbench';
+import { ARMOR_BY_ID } from '../data/armor';
+import { AMMO_VARIANTS } from '../data/calibers';
+import { kitStats, roundsFor, wornArmor } from '../logic/kit';
 
 const DIFF_COLOR: Record<string, string> = { ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', PSB: '#ff5555' };
 
@@ -45,6 +49,21 @@ export class HubScene extends Phaser.Scene {
     const best = loadBest();
     text(W - 32, 76, best ? `Best: ${best.days} days` : 'Best: none yet', 12, '#7c8491').setOrigin(1, 0);
 
+    // ---- your kit, and the workbench
+    const gun = (w: 'rifle' | 'pistol') => {
+      const s = kitStats(run.kit, w);
+      return `${w === 'rifle' ? 'Rifle' : 'Pistol'} ${s.caliber.name} ${AMMO_VARIANTS[s.ammo].short} (${roundsFor(run.kit, w)} rds)`;
+    };
+    const armor = wornArmor(run.kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
+    text(200, 34, `${gun('rifle')}  ·  ${gun('pistol')}`, 12, '#8b93a1');
+    text(200, 52, armor, 12, '#8b93a1');
+    const bench = this.add
+      .rectangle(262, 82, 124, 24, 0x262a32)
+      .setStrokeStyle(1, 0x4fc3f7)
+      .setInteractive({ useHandCursor: true });
+    text(262, 82, 'WORKBENCH (W)', 12, '#ffffff').setOrigin(0.5);
+    bench.on('pointerdown', () => this.openBench());
+
     // ---- contract board
     text(32, 118, "TODAY'S CONTRACTS  (one per day)", 14, '#8b93a1');
     const cw = 282;
@@ -69,7 +88,7 @@ export class HubScene extends Phaser.Scene {
     // ---- recent events
     text(32, 380, 'RECENTLY', 14, '#8b93a1');
     run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
-    text(W - 32, H - 24, '1-3 or click to take a contract  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
+    text(W - 32, H - 24, '1-3 or click to take a contract  |  W workbench  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -80,7 +99,24 @@ export class HubScene extends Phaser.Scene {
     kb.addKey(K.RIGHT).on('down', () => this.select((this.selected + 1) % 3));
     kb.addKey(K.ENTER).on('down', () => this.take(this.selected));
     kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
+    kb.addKey(K.W).on('down', () => this.openBench());
     this.select(0);
+  }
+
+  /** The weapon maker. The hub redraws afterwards so cash and kit are up to date. */
+  private openBench(): void {
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    this.input.enabled = false;
+    openWorkbench(
+      this.run,
+      () => saveRun(this.run),
+      () => {
+        kb.enabled = true;
+        this.input.enabled = true;
+        this.scene.restart();
+      },
+    );
   }
 
   private select(i: number): void {

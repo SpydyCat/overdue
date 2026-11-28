@@ -5,6 +5,7 @@
 // The board for any day comes from the run seed, so a run is reproducible from its seed.
 import { CLIENTS } from '../data/clients';
 import { DIFFICULTIES, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
+import { newKit, type Kit, type ShopConfig } from './kit';
 import { contractFee } from './mission';
 import { Rng } from './rng';
 import { baseCode, deriveSeed, type SeedInfo } from './seed';
@@ -33,7 +34,7 @@ export interface GameOver {
 }
 
 export interface RunState {
-  version: 1;
+  version: 2;
   runSeed: string;
   day: number; // the day you are on, starting at 1
   cash: number;
@@ -44,6 +45,7 @@ export interface RunState {
   active: Contract | null;
   log: string[];
   over: GameOver | null;
+  kit: Kit; // weapons, ammo and armor
 }
 
 export interface MissionOutcome {
@@ -56,7 +58,10 @@ export interface MissionOutcome {
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
 
 /** $1,234 */
-export const money = (n: number): string => `$${n.toLocaleString('en-US')}`;
+export const money = (n: number): string => {
+  const cents = Math.round(n * 100) % 100 !== 0;
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 })}`;
+};
 
 export function rentAmount(cycle: number, cfg: RunConfig): number {
   return Math.round((cfg.rentBase * cfg.rentGrowth ** cycle) / 10) * 10;
@@ -95,9 +100,14 @@ export function generateBoard(
   return rng.shuffle(board);
 }
 
-export function newRun(runSeed: string, cfg: RunConfig, payMul: (d: DifficultyCode) => number): RunState {
+export function newRun(
+  runSeed: string,
+  cfg: RunConfig,
+  payMul: (d: DifficultyCode) => number,
+  shop: ShopConfig,
+): RunState {
   return {
-    version: 1,
+    version: 2,
     runSeed,
     day: 1,
     cash: cfg.startingCash,
@@ -107,6 +117,7 @@ export function newRun(runSeed: string, cfg: RunConfig, payMul: (d: DifficultyCo
     active: null,
     log: [`Day 1. Rent of ${money(rentAmount(0, cfg))} is due at the end of day ${cfg.rentEvery}.`],
     over: null,
+    kit: newKit(shop),
   };
 }
 
@@ -179,5 +190,5 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
 /** Check a parsed save looks like a run we can continue. */
 export function isRunState(x: unknown): x is RunState {
   const r = x as RunState;
-  return !!r && r.version === 1 && typeof r.day === 'number' && typeof r.cash === 'number' && Array.isArray(r.board);
+  return !!r && r.version === 2 && typeof r.day === 'number' && typeof r.cash === 'number' && Array.isArray(r.board) && !!r.kit;
 }
