@@ -23,15 +23,16 @@ import {
   sellArmor,
   sellPart,
   sellPrice,
+  sellAmmo,
   setAmmo,
   setMagPos,
   type Result,
 } from '../logic/kit';
-import { buyUpgrade, money, type RunState } from '../logic/run';
+import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { computeStats, longestBarrel, placementBalance, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
 
-type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'upgrades';
+export type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'upgrades' | 'pawn' | 'loans';
 
 const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -107,13 +108,13 @@ function addStyle(): void {
  * Open the workbench over the hub. `save` is called after every change; `close` when done.
  * Keys pressed in the overlay do not reach the game.
  */
-export function openWorkbench(run: RunState, save: () => void, close: () => void): void {
+export function openWorkbench(run: RunState, save: () => void, close: () => void, startTab: Tab = 'rifle'): void {
   addStyle();
   const kit = run.kit;
   const root = document.createElement('div');
   root.className = 'wb';
   document.body.append(root);
-  let tab: Tab = 'rifle';
+  let tab: Tab = startTab;
   let slot = 'action';
   let preview: Build | null = null;
   let message = '';
@@ -319,6 +320,55 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     return html;
   }
 
+  // ---------------------------------------------------------------- pawn shop and loan shark
+
+  /** Everything you could sell for emergency cash, at 40%. */
+  function pawnTab(): string {
+    const fitted = new Set(Object.values(kit.builds).flatMap((b) => Object.values(b.parts)));
+    const parts = kit.owned
+      .map((id) => PART[id])
+      .filter((p) => p && p.cost !== null && !fitted.has(p.id))
+      .map((p) => `<div class="opt"><div class="name">${esc(p.name)} <span class="muted">${p.weapon} ${SLOT_NAMES[p.slot].toLowerCase()}</span></div>
+        <div><button data-sell="${p.id}">Sell ${money(sellPrice(p.cost!, CONFIG.shop))}</button></div></div>`)
+      .join('');
+    const armor = Object.keys(kit.armor.owned)
+      .map((id) => ARMOR.find((a) => a.id === id)!)
+      .map((a) => `<div class="opt"><div class="name">${esc(a.name)} <span class="muted">${ZONE_NAMES[a.zone]} T${a.tier}</span></div>
+        <div><button data-sellarmor="${a.id}">Sell ${money(sellPrice(a.cost, CONFIG.shop))}</button></div></div>`)
+      .join('');
+    const ammo = Object.entries(kit.ammo)
+      .filter(([key, n]) => n >= BOX_SIZE[CALIBERS[key.split(':')[0]].weapon])
+      .map(([key, n]) => {
+        const [cal, v] = key.split(':');
+        const w = CALIBERS[cal].weapon;
+        return `<div class="opt"><div class="name">${esc(CALIBERS[cal].name)} ${AMMO_VARIANTS[v].short} <span class="muted">${n} rounds</span></div>
+          <div><button data-sellammo="${key}">Sell a box ${money(ammoBoxPrice(w, cal, v) * CONFIG.shop.sellShare)}</button></div></div>`;
+      })
+      .join('');
+    return `<div class="col opts"><p class="muted">Emergency cash: the pawn shop pays ${CONFIG.shop.sellShare * 100}% of the price. Fitted parts and worn armor must come off first.</p>
+      <h2>Parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}</div>`;
+  }
+
+  function loansTab(): string {
+    const L = CONFIG.loan;
+    const debt = run.debt
+      ? `<p class="down">You owe ${money(run.debt.owed)}, due at the end of day ${run.debt.dueDay}. Each day late adds ${L.lateInterest * 100}%;
+         after ${L.maxLateDays} days late his men come for you.</p>
+         <button data-repay="all" ${run.cash < run.debt.owed ? 'disabled' : ''}>Repay all ${money(run.debt.owed)}</button>
+         <button data-repay="100" ${run.cash < 100 ? 'disabled' : ''}>Repay $100</button>
+         <p class="muted">While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.</p>`
+      : '<p class="muted">You owe nothing. Keep it that way if you can.</p>';
+    const offers = L.amounts
+      .map((a) => `<div class="opt"><div class="name">Borrow ${money(a)} <span class="muted">pay back ${money(Math.round(a * (1 + L.interest)))} within ${L.dueDays} days</span></div>
+        <div><button data-borrow="${a}">Take it</button></div></div>`)
+      .join('');
+    const revive = run.revive
+      ? '<p class="up">You carry a revive.</p>'
+      : `<div class="opt"><div class="name">Revive <span class="muted">single use: if you would die, you go down and get back up instead</span></div>
+         <div><button data-revive ${run.cash < CONFIG.safety.revivePrice ? 'disabled' : ''}>Buy ${money(CONFIG.safety.revivePrice)}</button></div></div>`;
+    return `<div class="col opts"><h2>The loan shark</h2>${debt}${offers}<h2>Safety</h2>${revive}</div>`;
+  }
+
   // ---------------------------------------------------------------- upgrades tab
 
   function upgradesTab(): string {
@@ -366,13 +416,16 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       ['ammo', 'Ammo'],
       ['armor', 'Armor'],
       ['upgrades', 'Upgrades'],
+      ['pawn', 'Pawn shop'],
+      ['loans', 'Loan shark'],
     ];
     let body: string;
     if (tab === 'rifle' || tab === 'pistol') {
       const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
       body = `<div class="col slots">${slotList(tab)}</div><div class="col opts">${opts}</div><div class="col stats">${statsTable(tab)}</div>`;
     } else {
-      body = tab === 'armor' ? armorTab() : tab === 'upgrades' ? upgradesTab() : ammoTab();
+      body =
+        tab === 'armor' ? armorTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
     }
     root.innerHTML = `<header><h1>WORKBENCH</h1><span class="cash">${money(run.cash)}</span>
       <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -428,6 +481,14 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       report(equipArmor(kit, zone as ZoneKind, id || null));
     } else if (d.repair) report(repairArmor(kit, run, d.repair));
     else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop));
+    else if (d.sellammo) {
+      const [cal, v] = d.sellammo.split(':');
+      report(sellAmmo(kit, run, CALIBERS[cal].weapon, cal, v, CONFIG.shop));
+    } else if (d.borrow) {
+      borrow(run, Number(d.borrow), CONFIG.loan);
+      report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` });
+    } else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)));
+    else if (d.revive !== undefined) report(buyRevive(run, CONFIG.safety.revivePrice));
     else if (d.upgrade) {
       const u = UPGRADES.find((x) => x.id === d.upgrade)!;
       report(buyUpgrade(run, u.id, u.price));

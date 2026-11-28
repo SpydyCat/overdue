@@ -15,11 +15,16 @@ import {
   treatWounds,
   buyRecon,
   buyUpgrade,
+  borrow,
+  repay,
+  buyRevive,
+  runSummary,
   tierForDay,
   type MissionOutcome,
   type RunState,
 } from '../src/logic/run';
 import { formatSeed, parseSeedString } from '../src/logic/seed';
+import { noConduct } from '../src/logic/morale';
 
 const R = CONFIG.run;
 const payMul = (d: DifficultyCode) => CONFIG.difficulty[d].payMul;
@@ -238,5 +243,94 @@ describe('heat, modifiers and upgrades', () => {
     expect(buyUpgrade(run, 'silent', 450).ok).toBe(false);
     expect(run.cash).toBe(550);
     expect(run.upgrades).toEqual(['silent']);
+  });
+});
+
+describe('safety nets', () => {
+  const RC = { ...R, heat: CONFIG.heat, modifiers: CONFIG.modifiers, loan: CONFIG.loan };
+  const L = CONFIG.loan;
+
+  it('the loan shark lends at brutal interest and puts his jobs on the board', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    borrow(run, 1000, L);
+    expect(run.cash).toBe(R.startingCash + 1000);
+    expect(run.debt).toEqual({ owed: 1400, dueDay: 1 + L.dueDays });
+    acceptContract(run, 0);
+    finishMission(run, lose, RC, payMul);
+    expect(run.board.filter((c) => c.shark)).toHaveLength(1);
+    const shark = run.board.find((c) => c.shark)!;
+    expect(shark.seed.params.length).toBeGreaterThan(0);
+  });
+
+  it('a shark job pays off the debt first', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    borrow(run, 300, L);
+    acceptContract(run, 0);
+    finishMission(run, lose, RC, payMul);
+    const i = run.board.findIndex((c) => c.shark);
+    const owed = run.debt!.owed;
+    acceptContract(run, i);
+    finishMission(run, win(1000), RC, payMul);
+    expect(run.debt === null || run.debt.owed < owed).toBe(true);
+  });
+
+  it('late payments grow, and then his men come for you', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    run.cash = 100000; // no eviction, only the shark
+    borrow(run, 500, L);
+    let owedOnDue = 0;
+    while (!run.over && run.day < 20) {
+      if (run.day === run.debt?.dueDay) owedOnDue = run.debt.owed;
+      acceptContract(run, 0);
+      finishMission(run, lose, RC, payMul);
+    }
+    expect(owedOnDue).toBe(700);
+    expect(run.over?.kind).toBe('shark');
+    expect(run.over?.daysSurvived).toBe(1 + L.dueDays + L.maxLateDays);
+  });
+
+  it('repaying clears the debt', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    borrow(run, 300, L);
+    expect(repay(run, 1000).ok).toBe(true);
+    expect(run.debt).toBeNull();
+    expect(run.cash).toBe(R.startingCash + 300 - 420);
+  });
+
+  it('aborting pays part of the fee; it still counts as not done', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    acceptContract(run, 0);
+    finishMission(run, { success: false, payout: 100, died: false, reason: 'aborted', aborted: true }, RC, payMul);
+    expect(run.cash).toBe(R.startingCash + 100 - R.upkeep);
+    expect(run.history[0].result).toBe('aborted');
+  });
+
+  it('a revive is single use', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    run.cash = 2000;
+    expect(buyRevive(run, 900).ok).toBe(true);
+    expect(buyRevive(run, 900).ok).toBe(false);
+    acceptContract(run, 0);
+    finishMission(run, { ...win(), usedRevive: true }, RC, payMul);
+    expect(run.revive).toBe(false);
+  });
+
+  it('every day is recorded, and the summary has what balance tuning needs', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    play(run, win(400));
+    play(run, lose);
+    play(run, { success: false, payout: 0, died: true, reason: 'Head shot', conduct: { ...noConduct(), combatantKills: 2 } });
+    const s = runSummary(run);
+    expect(s.days).toBe(2);
+    expect(s.end).toBe('killed');
+    expect(s.jobs).toEqual({ done: 1, failed: 1, aborted: 0 });
+    expect(s.kills).toBe(2);
+    expect(s.choices).toHaveLength(3);
+  });
+
+  it('a daily seed gives the same run to everyone', () => {
+    const a = newRun('DAILYX', RC, payMul, CONFIG.shop);
+    const b = newRun('DAILYX', RC, payMul, CONFIG.shop);
+    expect(a.board).toEqual(b.board);
   });
 });

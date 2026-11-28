@@ -1,15 +1,21 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
-import type { GameOver } from '../logic/run';
+import { DIFFICULTIES, MISSION_TYPES, type MissionCode } from '../data/missionTags';
+import { scaleLabel } from '../logic/morale';
+import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
 import type { BestScore } from '../ui/runStore';
 
 export interface GameOverData {
   over: GameOver;
   previous: BestScore | null;
   isRecord: boolean;
+  summary?: ReturnType<typeof runSummary>;
+  history?: DayRecord[];
 }
 
-/** The end of a run: how long you lasted and why it ended. */
+const RESULT_COLOR: Record<DayRecord['result'], string> = { done: '#8fe388', failed: '#ffa23d', aborted: '#ffd34d', died: '#ff6b6b' };
+
+/** The end of a run: how long you lasted, why it ended, and a recap of the run. */
 export class GameOverScene extends Phaser.Scene {
   constructor() {
     super('GameOver');
@@ -18,18 +24,37 @@ export class GameOverScene extends Phaser.Scene {
   create(data: GameOverData): void {
     this.input.setDefaultCursor('default');
     const { width: W, height: H } = CONFIG.view;
-    const { over, previous, isRecord } = data;
+    const { over, previous, isRecord, summary, history = [] } = data;
     this.add.rectangle(W / 2, H / 2, W, H, 0x120f10);
-    const t = (y: number, s: string, size: number, color: string) =>
-      this.add.text(W / 2, y, s, { fontFamily: 'monospace', fontSize: `${size}px`, color, align: 'center' }).setOrigin(0.5);
+    const t = (x: number, y: number, s: string, size: number, color: string, ox = 0.5) =>
+      this.add.text(x, y, s, { fontFamily: 'monospace', fontSize: `${size}px`, color, align: 'center', wordWrap: { width: W - 80 } }).setOrigin(ox, 0.5);
 
-    t(110, over.kind === 'evicted' ? 'EVICTED' : 'KILLED', 52, '#ff6b6b');
-    t(170, over.cause, 16, '#d8dde6');
-    t(250, `${over.daysSurvived}`, 72, '#ffffff');
-    t(305, `day${over.daysSurvived === 1 ? '' : 's'} survived`, 18, '#8b93a1');
-    if (isRecord) t(355, previous ? `New best! (was ${previous.days})` : 'New best!', 18, '#ffd34d');
-    else if (previous) t(355, `Best: ${previous.days} days`, 16, '#8b93a1');
-    t(H - 60, 'Enter or click to return to the menu', 14, '#5f6672');
+    const title = over.kind === 'evicted' ? 'EVICTED' : over.kind === 'shark' ? 'COLLECTED' : 'KILLED';
+    t(W / 2, 56, title, 44, '#ff6b6b');
+    t(W / 2, 100, over.cause, 14, '#d8dde6');
+    t(W / 2, 150, `${over.daysSurvived}`, 52, '#ffffff');
+    t(W / 2, 188, `day${over.daysSurvived === 1 ? '' : 's'} survived${summary?.daily ? `  ·  daily run ${summary.daily}` : ''}`, 15, '#8b93a1');
+    if (isRecord) t(W / 2, 214, previous ? `New best! (was ${previous.days})` : 'New best!', 15, '#ffd34d');
+    else if (previous) t(W / 2, 214, `Best: ${previous.days} days`, 13, '#8b93a1');
+
+    // ---- recap
+    if (summary) {
+      const left = 120;
+      const lines = [
+        `Jobs done ${summary.jobs.done}, failed ${summary.jobs.failed}, aborted ${summary.jobs.aborted}`,
+        `Earned ${money(summary.earned)}  ·  ended with ${money(summary.cash)}`,
+        `Killed ${summary.kills}  ·  reputation: ${scaleLabel(summary.reputation)} (${summary.reputation > 0 ? '+' : ''}${summary.reputation})`,
+        summary.upgrades.length ? `Upgrades: ${summary.upgrades.join(', ')}` : 'No upgrades',
+      ];
+      lines.forEach((l, i) => t(left, 250 + i * 20, l, 13, '#d8dde6', 0));
+      t(W - left, 250, 'LAST DAYS', 13, '#8b93a1', 1);
+      history.slice(-6).forEach((d, i) => {
+        const name = MISSION_TYPES[d.mission as MissionCode]?.name ?? d.mission;
+        const diff = DIFFICULTIES[d.difficulty as keyof typeof DIFFICULTIES] ?? d.difficulty;
+        t(W - left, 270 + i * 18, `Day ${d.day}: ${name} (${diff}) ${d.result}${d.payout ? ` ${money(d.payout)}` : ''}`, 12, RESULT_COLOR[d.result], 1);
+      });
+    }
+    t(W / 2, H - 40, 'Enter or click to return to the menu', 13, '#5f6672');
 
     const back = () => this.scene.start('Menu');
     this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER).on('down', back);

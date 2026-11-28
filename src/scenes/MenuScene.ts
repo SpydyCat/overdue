@@ -3,7 +3,8 @@ import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
-import { continueRun, loadBest, loadRun, payMul, RUN_CFG, startNewRun } from '../ui/runStore';
+import { continueRun, exportRunLog, loadBest, loadRun, loadRunLog, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
+import { toggleMute } from '../ui/sfx';
 
 interface MenuItem {
   label: string;
@@ -32,10 +33,10 @@ export class MenuScene extends Phaser.Scene {
     this.drawBackdrop();
 
     this.add
-      .text(W / 2, 110, 'OVERDUE', { fontFamily: 'monospace', fontSize: '64px', fontStyle: 'bold', color: '#e8ecf1' })
+      .text(W / 2, 80, 'OVERDUE', { fontFamily: 'monospace', fontSize: '64px', fontStyle: 'bold', color: '#e8ecf1' })
       .setOrigin(0.5);
     this.add
-      .text(W / 2, 162, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
+      .text(W / 2, 128, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
       .setOrigin(0.5);
 
     const run = loadRun();
@@ -47,13 +48,15 @@ export class MenuScene extends Phaser.Scene {
         detail: run ? `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}` : 'No run in progress',
         action: () => this.continueGame(),
       },
+      { label: 'Daily run', detail: `${today()}  ·  the same run for everyone today`, action: () => this.dailyRun() },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
+      { label: 'Export run log', detail: `${loadRunLog().length} finished runs, for balance tuning`, action: () => this.exportLog() },
     ];
     this.confirmNewUntil = 0;
     this.rows = this.items.map((item, i) => {
-      const y = 250 + i * 64;
+      const y = 190 + i * 56;
       const box = this.add
-        .rectangle(W / 2, y, 360, 50, 0x2a2d34)
+        .rectangle(W / 2, y, 360, 46, 0x2a2d34)
         .setStrokeStyle(2, 0x5a5f6b)
         .setInteractive({ useHandCursor: true });
       const text = this.add.text(W / 2, y - 9, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
@@ -67,9 +70,9 @@ export class MenuScene extends Phaser.Scene {
       return { box, text, detail };
     });
 
-    this.notice = this.add.text(W / 2, 250 + this.items.length * 64 + 6, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
+    this.notice = this.add.text(W / 2, 190 + this.items.length * 56 - 10, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
     this.add
-      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
+      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
       .setOrigin(0.5);
 
     const kb = this.input.keyboard!;
@@ -80,6 +83,7 @@ export class MenuScene extends Phaser.Scene {
     kb.addKey(K.DOWN).on('down', () => move(1));
     kb.addKey(K.S).on('down', () => move(1));
     kb.addKey(K.ENTER).on('down', () => !this.promptOpen && this.items[this.selected].action());
+    kb.addKey(K.K).on('down', () => this.say(toggleMute() ? 'Sound off' : 'Sound on'));
     this.select(0);
   }
 
@@ -99,6 +103,25 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /** Starting over throws away a run in progress, so that takes a second press. */
+  private dailyRun(): void {
+    if (loadRun() && this.time.now > this.confirmNewUntil) {
+      this.confirmNewUntil = this.time.now + 3000;
+      this.say('You have a run in progress. Select Daily run again to abandon it.');
+      return;
+    }
+    startDailyRun();
+    this.scene.start('Hub');
+  }
+
+  private exportLog(): void {
+    if (loadRunLog().length === 0) {
+      this.say('No finished runs yet.');
+      return;
+    }
+    exportRunLog();
+    this.say('Run log downloaded.');
+  }
+
   private newGame(): void {
     if (loadRun() && this.time.now > this.confirmNewUntil) {
       this.confirmNewUntil = this.time.now + 3000;

@@ -240,3 +240,13 @@ export function applyUsage(kit: Kit, u: KitUsage): void {
 export function kitStats(kit: Kit, weapon: WeaponKind) {
   return computeStats(kit.builds[weapon], kit.suppressorShots);
 }
+
+/** The pawn shop buys ammo back by the box. */
+export function sellAmmo(kit: Kit, w: Wallet, weapon: WeaponKind, caliber: string, variant: string, cfg: ShopConfig): Result {
+  const key = ammoKey(caliber, variant);
+  const box = BOX_SIZE[weapon];
+  if ((kit.ammo[key] ?? 0) < box) return no(`You need a full box (${box} rounds) to sell`);
+  kit.ammo[key] -= box;
+  w.cash = Math.round((w.cash + ammoBoxPrice(weapon, caliber, variant) * cfg.sellShare) * 100) / 100;
+  return ok();
+}

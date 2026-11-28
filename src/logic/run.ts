@@ -24,6 +24,16 @@ export interface RunConfig {
   upkeepPerWound: number; // painkillers per untreated wound point per day
   heat?: HeatConfig;
   modifiers?: ModifierConfig;
+  loan?: LoanConfig;
+}
+
+/** The loan shark: fast cash, brutal terms. */
+export interface LoanConfig {
+  interest: number; // owed = borrowed * (1 + interest)
+  dueDays: number;
+  lateInterest: number; // per day late
+  maxLateDays: number; // then his men come for you
+  sharkFeeToDebt: number; // shark jobs pay this share of their fee straight off the debt
 }
 
 /** Heat: attention you have drawn. Raises the board's difficulty and scares some clients off. */
@@ -46,10 +56,23 @@ export interface Contract {
   seed: SeedInfo;
   client: string;
   fee: number; // paid on success
+  shark?: boolean; // a job for the loan shark: the pay goes off your debt
+}
+
+/** One day of the run, for the recap and the balance log. */
+export interface DayRecord {
+  day: number;
+  mission: string; // mission code
+  difficulty: string;
+  params: string[];
+  client: string;
+  result: 'done' | 'failed' | 'aborted' | 'died';
+  payout: number;
+  kills: number;
 }
 
 export interface GameOver {
-  kind: 'killed' | 'evicted';
+  kind: 'killed' | 'evicted' | 'shark';
   cause: string;
   daysSurvived: number;
 }
@@ -72,6 +95,10 @@ export interface RunState {
   recon: Record<number, string[]>; // recon bought for today's contracts (board index -> recon ids)
   heat: number; // 0..100
   upgrades: string[]; // upgrade ids bought this run
+  debt: { owed: number; dueDay: number } | null; // the loan shark
+  revive: boolean; // a single-use revive in your pocket
+  history: DayRecord[];
+  daily: string | null; // the date, for a daily-seed run
 }
 
 /** Wound points that last between missions. */
@@ -91,6 +118,8 @@ export interface MissionOutcome {
   conduct?: Conduct; // what you did, for the Fear / Professionalism scale
   wounds?: CarriedWounds; // the wounds you came home with
   heat?: number; // heat this mission drew
+  aborted?: boolean; // left at the exit before finishing: partial pay
+  usedRevive?: boolean;
 }
 
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
@@ -183,6 +212,10 @@ export function newRun(
     recon: {},
     heat: 0,
     upgrades: [],
+    debt: null,
+    revive: false,
+    history: [],
+    daily: null,
   };
 }
 
@@ -212,6 +245,21 @@ export function finishMission(
   const c = run.active;
   if (!c) throw new Error('no active contract');
   run.active = null;
+  if (outcome.usedRevive) run.revive = false;
+  const kills = outcome.conduct ? outcome.conduct.combatantKills + outcome.conduct.civilianKills + outcome.conduct.executions : 0;
+  run.history = [
+    ...(run.history ?? []),
+    {
+      day: run.day,
+      mission: c.seed.mission,
+      difficulty: c.seed.difficulty,
+      params: c.seed.params,
+      client: c.client,
+      result: outcome.died ? 'died' : outcome.success ? 'done' : outcome.aborted ? 'aborted' : 'failed',
+      payout: outcome.payout,
+      kills,
+    },
+  ];
   if (outcome.died) {
     run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1 };
     addLog(run, `Day ${run.day}: killed on the job.`, cfg);
@@ -231,9 +279,19 @@ export function finishMission(
     run.heat = Math.min(cfg.heat.max, (run.heat ?? 0) + added);
     if (added >= 5) addLog(run, `Day ${run.day}: the job made noise (heat +${Math.round(added)}).`, cfg);
   }
-  if (outcome.success) {
+  if (outcome.success && c.shark && run.debt && cfg.loan) {
+    // The shark takes his cut first.
+    const off = Math.min(run.debt.owed, Math.round(outcome.payout * cfg.loan.sharkFeeToDebt));
+    run.debt.owed -= off;
+    run.cash += outcome.payout - off;
+    addLog(run, `Day ${run.day}: shark job done; ${money(off)} off the debt.`, cfg);
+    if (run.debt.owed <= 0) run.debt = null;
+  } else if (outcome.success) {
     run.cash += outcome.payout;
     addLog(run, `Day ${run.day}: job done for ${c.client}, +${money(outcome.payout)}.`, cfg);
+  } else if (outcome.aborted) {
+    run.cash += outcome.payout;
+    addLog(run, `Day ${run.day}: aborted the job, kept ${money(outcome.payout)}.`, cfg);
   } else {
     addLog(run, `Day ${run.day}: job failed (${outcome.reason ?? 'no reason'}). No pay.`, cfg);
   }
@@ -267,9 +325,21 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
     run.rentDay += cfg.rentEvery;
     addLog(run, `Day ${run.day}: paid ${money(rent)} rent. Next rent ${money(rentAmount(run.rentCycle, cfg))} on day ${run.rentDay}.`, cfg);
   }
+  // The loan shark: late payments grow fast, and then his men come for you.
+  if (run.debt && cfg.loan && run.day >= run.debt.dueDay) {
+    const late = run.day - run.debt.dueDay;
+    if (late >= cfg.loan.maxLateDays) {
+      run.over = { kind: 'shark', cause: `The loan shark's men came to collect ${money(run.debt.owed)}`, daysSurvived: run.day };
+      addLog(run, `Day ${run.day}: the loan shark ran out of patience.`, cfg);
+      return;
+    }
+    run.debt.owed = Math.round(run.debt.owed * (1 + cfg.loan.lateInterest));
+    addLog(run, `Day ${run.day}: the shark is waiting. You owe ${money(run.debt.owed)}.`, cfg);
+  }
   if (cfg.heat) run.heat = Math.max(0, (run.heat ?? 0) - cfg.heat.decayPerDay);
   run.day++;
   run.board = generateBoard(run.runSeed, run.day, cfg, payMul, run.heat ?? 0);
+  if (run.debt) run.board = withSharkJob(run.board, run.runSeed, run.day, cfg, payMul);
   run.recon = {};
 }
 
@@ -294,6 +364,67 @@ export function treatWounds(
   run.cash -= cost;
   run.wounds = { ...run.wounds, [zone]: have - n };
   return { ok: true };
+}
+
+/**
+ * While you owe the shark, one contract on the board is his: a harder job with a modifier or two,
+ * whose pay goes mostly off your debt.
+ */
+export function withSharkJob(board: Contract[], runSeed: string, day: number, cfg: RunConfig, payMul: (d: DifficultyCode) => number): Contract[] {
+  const rng = new Rng(deriveSeed(runSeed, `shark-${day}`));
+  const hardest = Math.min(DIFF_ORDER.length - 1, Math.max(...board.map((c) => DIFF_ORDER.indexOf(c.seed.difficulty))) + 1);
+  const difficulty = DIFF_ORDER[hardest];
+  const mission = rng.pick(Object.keys(MISSION_TYPES) as MissionCode[]);
+  const params = rng.shuffle(Object.keys(MISSION_PARAMS)).slice(0, rng.int(1, 2)).sort();
+  const seed: SeedInfo = { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params };
+  const fee = Math.round(contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay)) * 1.5);
+  const out = [...board];
+  out[rng.int(0, out.length - 1)] = { seed, client: 'The loan shark', fee, shark: true };
+  return out;
+}
+
+/** Borrow from the loan shark. Interest is added up front; it is due in a few days. */
+export function borrow(run: RunState, amount: number, cfg: LoanConfig): void {
+  const owed = Math.round(amount * (1 + cfg.interest));
+  run.cash += amount;
+  run.debt = run.debt ? { owed: run.debt.owed + owed, dueDay: run.debt.dueDay } : { owed, dueDay: run.day + cfg.dueDays };
+}
+
+export function repay(run: RunState, amount: number): { ok: true } | { ok: false; reason: string } {
+  if (!run.debt) return { ok: false, reason: 'You owe nothing' };
+  const pay = Math.min(amount, run.debt.owed);
+  if (run.cash < pay) return { ok: false, reason: `Not enough cash (${money(pay)})` };
+  run.cash -= pay;
+  run.debt.owed -= pay;
+  if (run.debt.owed <= 0) run.debt = null;
+  return { ok: true };
+}
+
+export function buyRevive(run: RunState, price: number): { ok: true } | { ok: false; reason: string } {
+  if (run.revive) return { ok: false, reason: 'You already carry one' };
+  if (run.cash < price) return { ok: false, reason: `Not enough cash (${money(price)})` };
+  run.cash -= price;
+  run.revive = true;
+  return { ok: true };
+}
+
+/** A compact summary of a finished run, for the balance log. */
+export function runSummary(run: RunState) {
+  const h = run.history ?? [];
+  return {
+    runSeed: run.runSeed,
+    daily: run.daily,
+    days: run.over?.daysSurvived ?? run.day - 1,
+    end: run.over?.kind ?? 'ongoing',
+    cause: run.over?.cause ?? null,
+    cash: run.cash,
+    earned: h.reduce((s, d) => s + d.payout, 0),
+    jobs: { done: h.filter((d) => d.result === 'done').length, failed: h.filter((d) => d.result === 'failed').length, aborted: h.filter((d) => d.result === 'aborted').length },
+    kills: h.reduce((s, d) => s + d.kills, 0),
+    reputation: run.morality ?? 0,
+    upgrades: run.upgrades ?? [],
+    choices: h.map((d) => `${d.day}:${d.mission}-${d.difficulty}${d.params.length ? '-' + d.params.join('+') : ''}:${d.result}`),
+  };
 }
 
 /** Buy an upgrade; it lasts the rest of the run. */

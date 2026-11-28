@@ -4,6 +4,7 @@ import { GameScene } from './scenes/GameScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { HubScene } from './scenes/HubScene';
 import { MenuScene } from './scenes/MenuScene';
+import { unlockAudio } from './ui/sfx';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -19,3 +20,6 @@ const game = new Phaser.Game({
 
 // Dev-only handle for poking at the running game from the console.
 if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
+
+// Browsers only start audio after a user gesture.
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, unlockAudio, { capture: true });

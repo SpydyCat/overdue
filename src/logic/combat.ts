@@ -105,7 +105,9 @@ export function stepBullet(
     }
     b.alive = false;
     b.pos = impact;
-    const armor = armorHit(c.armor[res.zone.kind], b.round.pv);
+    const piece = c.armor[res.zone.kind];
+    const hadArmor = !!piece && piece.durability > 0;
+    const armor = armorHit(piece, b.round.pv);
     if (armor.absorbed) {
       // The plate stopped it, but the blow still bruises: a torso wound.
       if (res.zone.kind === 'chest') {
@@ -125,7 +127,9 @@ export function stepBullet(
     );
     if (outcome.lethal) {
       c.alive = false;
-      c.deathCause = `${res.zone.kind === 'head' ? 'Head shot' : 'Chest shot'} by ${shooterName(b.ownerId)}`;
+      // Say why, so a death reads as something you could have done differently.
+      const why = hadArmor ? ` (penetration ${b.round.pv} went through armor that stops ${piece!.stops})` : piece ? ' (your armor there was already broken)' : '';
+      c.deathCause = `${res.zone.kind === 'head' ? 'Head shot' : 'Chest shot'} by ${shooterName(b.ownerId)}${why}`;
     }
     if (outcome.dropWeapon) c.armed = false;
     events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, ...outcome });

@@ -195,6 +195,27 @@ export const CONFIG = {
     waypointReach: 6,
   },
 
+  /** The loan shark: fast cash with brutal terms, and his own jobs on the board while you owe. */
+  loan: {
+    amounts: [300, 700, 1500],
+    interest: 0.4, // you owe 40% more than you borrow
+    dueDays: 5,
+    lateInterest: 0.15, // per day late
+    maxLateDays: 3, // then his men come for you (the run ends)
+    sharkFeeToDebt: 0.8, // shark jobs pay this share straight off the debt
+  },
+
+  /** Safety nets and other end-of-mission rules. */
+  safety: {
+    revivePrice: 900, // single use: you get back up once instead of dying
+    reviveDowned: 2.5, // s on the floor before you get up
+    abortShare: 0.25, // aborting at the exit pays this share of the fee
+    abortSeconds: 2, // hold E on the extraction pad to abort
+  },
+
+  /** Sound (ui/sfx.ts): synthesised, no files. */
+  sound: { volume: 0.35 },
+
   /** Contract modifiers (seed parameters, data/missionTags.ts): pay bonus and effects. */
   modifiers: {
     pay: { BLKT: 0.2, RAIN: 0.1, XGRD: 0.25, TIME: 0.2 } as Record<string, number>,

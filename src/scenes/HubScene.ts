@@ -5,7 +5,7 @@ import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
 import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, money, rentAmount, treatWounds, type RunState } from '../logic/run';
 import { formatSeed } from '../logic/seed';
 import { loadBest, loadRun, saveRun } from '../ui/runStore';
-import { openWorkbench } from '../ui/workbench';
+import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
 import { kitStats, roundsFor, wornArmor } from '../logic/kit';
@@ -73,6 +73,17 @@ export class HubScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     text(262, 82, 'WORKBENCH (W)', 12, '#ffffff').setOrigin(0.5);
     bench.on('pointerdown', () => this.openBench());
+    const pawn = this.add
+      .rectangle(400, 82, 136, 24, 0x262a32)
+      .setStrokeStyle(1, run.debt ? 0xff6b6b : 0x3a3f4a)
+      .setInteractive({ useHandCursor: true });
+    text(400, 82, 'PAWN & LOANS (P)', 12, '#ffffff').setOrigin(0.5);
+    pawn.on('pointerdown', () => this.openBench('pawn'));
+    if (run.debt) {
+      text(476, 70, `Owe the shark ${money(run.debt.owed)}`, 12, '#ff6b6b');
+      text(476, 86, `due end of day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' (LATE)' : ''}`, 11, '#ff6b6b');
+    }
+    if (run.revive) text(200, 70, 'Revive ready', 11, '#8fe388');
 
     // ---- contract board
     text(32, 118, "TODAY'S CONTRACTS  (one per day)", 14, '#8b93a1');
@@ -82,7 +93,7 @@ export class HubScene extends Phaser.Scene {
     run.board.forEach((c, i) => {
       const x = x0 + i * (cw + gap);
       const y = 145;
-      const card = this.add.rectangle(x + cw / 2, y + 105, cw, 210, 0x22252c).setStrokeStyle(2, 0x3a3f4a).setInteractive({ useHandCursor: true });
+      const card = this.add.rectangle(x + cw / 2, y + 105, cw, 210, c.shark ? 0x2c1f22 : 0x22252c).setStrokeStyle(2, 0x3a3f4a).setInteractive({ useHandCursor: true });
       const type = missionType(c.seed.mission);
       text(x + 14, y + 12, `${i + 1}`, 12, '#5f6672');
       text(x + 14, y + 30, type.name, 18, '#ffffff');
@@ -167,7 +178,7 @@ export class HubScene extends Phaser.Scene {
     // ---- recent events
     text(32, 380, 'RECENTLY', 14, '#8b93a1');
     run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line.length > 40 ? line.slice(0, 39) + '…' : line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
-    text(W - 32, H - 24, '1-3 or click to take a contract  |  W workbench  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
+    text(W - 32, H - 24, '1-3 or click to take a contract  |  W workbench  |  P pawn & loans  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -179,11 +190,12 @@ export class HubScene extends Phaser.Scene {
     kb.addKey(K.ENTER).on('down', () => this.take(this.selected));
     kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
     kb.addKey(K.W).on('down', () => this.openBench());
+    kb.addKey(K.P).on('down', () => this.openBench('pawn'));
     this.select(0);
   }
 
   /** The weapon maker. The hub redraws afterwards so cash and kit are up to date. */
-  private openBench(): void {
+  private openBench(tab: Tab = 'rifle'): void {
     const kb = this.input.keyboard!;
     kb.enabled = false;
     this.input.enabled = false;
@@ -195,6 +207,7 @@ export class HubScene extends Phaser.Scene {
         this.input.enabled = true;
         this.scene.restart();
       },
+      tab,
     );
   }
 
@@ -210,7 +223,10 @@ export class HubScene extends Phaser.Scene {
 
   private select(i: number): void {
     this.selected = i;
-    this.cards.forEach((c, j) => c.setStrokeStyle(2, j === i ? 0x4fc3f7 : 0x3a3f4a).setFillStyle(j === i ? 0x2a2e37 : 0x22252c));
+    this.cards.forEach((c, j) => {
+      const shark = this.run.board[j]?.shark;
+      c.setStrokeStyle(2, j === i ? 0x4fc3f7 : shark ? 0xff6b6b : 0x3a3f4a).setFillStyle(j === i ? 0x2a2e37 : shark ? 0x2c1f22 : 0x22252c);
+    });
   }
 
   private take(i: number): void {
