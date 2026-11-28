@@ -153,7 +153,6 @@ export const CONFIG = {
 
   /** Mission objectives (see data/objectives.ts). */
   mission: {
-    silentBonus: 0.25, // share of the fee added if no guard ever went alert
     briefingMs: 4000, // how long the mission brief stays on screen
     interactRadius: 36, // px to plant a charge or untie a hostage
     plantSeconds: 2, // hold E this long to plant a charge

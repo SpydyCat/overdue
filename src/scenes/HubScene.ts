@@ -55,13 +55,11 @@ export class HubScene extends Phaser.Scene {
       const y = 145;
       const card = this.add.rectangle(x + cw / 2, y + 105, cw, 210, 0x22252c).setStrokeStyle(2, 0x3a3f4a).setInteractive({ useHandCursor: true });
       const type = missionType(c.seed.mission);
-      const bonus = Math.round(c.fee * CONFIG.mission.silentBonus);
       text(x + 14, y + 12, `${i + 1}`, 12, '#5f6672');
       text(x + 14, y + 30, type.name, 18, '#ffffff');
       text(x + 14, y + 56, c.client, 13, '#8b93a1');
       text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
       text(x + 14, y + 114, money(c.fee), 22, '#8fe388');
-      text(x + 14, y + 142, `+${money(bonus)} if no alarm`, 12, '#7c8491');
       text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
       card.on('pointermove', () => this.selected !== i && this.select(i));
       card.on('pointerdown', () => this.take(i));

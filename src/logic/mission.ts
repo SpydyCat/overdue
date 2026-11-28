@@ -72,19 +72,20 @@ export function brief(m: Mission): string {
 
 export interface Payout {
   fee: number;
-  silentBonus: number;
   total: number;
 }
 
-/** The fee a contract pays on success, before bonuses. Shown on the contract board. */
+/** The fee a contract pays on success. Shown on the contract board. */
 export function contractFee(code: MissionCode, payMul: number): number {
   return Math.round(OBJECTIVES[MISSION_TYPES[code].kind].basePay * payMul);
 }
 
-/** Contract fee scaled by difficulty, plus a bonus if no guard ever went alert. Nothing on failure. */
-export function payout(m: Mission, payMul: number, silentBonusShare: number): Payout {
-  if (m.status !== 'success') return { fee: 0, silentBonus: 0, total: 0 };
+/**
+ * The contract fee, scaled by difficulty. Nothing on failure. There is deliberately no bonus for
+ * staying quiet: loud play is a valid way to do the job.
+ */
+export function payout(m: Mission, payMul: number): Payout {
+  if (m.status !== 'success') return { fee: 0, total: 0 };
   const fee = contractFee(m.code, payMul);
-  const silentBonus = m.alarmRaised ? 0 : Math.round(fee * silentBonusShare);
-  return { fee, silentBonus, total: fee + silentBonus };
+  return { fee, total: fee };
 }

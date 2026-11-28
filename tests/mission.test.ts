@@ -84,19 +84,17 @@ describe('payout', () => {
     return m;
   };
 
-  it('pays the fee scaled by difficulty, plus a bonus when no alarm was raised', () => {
-    const quiet = payout(done('SSNT', false), CONFIG.difficulty.HRD.payMul, CONFIG.mission.silentBonus);
-    const loud = payout(done('SSNT', true), CONFIG.difficulty.HRD.payMul, CONFIG.mission.silentBonus);
+  it('pays the fee scaled by difficulty, with no bonus or penalty for raising the alarm', () => {
+    const quiet = payout(done('SSNT', false), CONFIG.difficulty.HRD.payMul);
+    const loud = payout(done('SSNT', true), CONFIG.difficulty.HRD.payMul);
     expect(quiet.fee).toBe(Math.round(OBJECTIVES.assassinate.basePay * CONFIG.difficulty.HRD.payMul));
-    expect(quiet.silentBonus).toBeGreaterThan(0);
-    expect(quiet.total).toBe(quiet.fee + quiet.silentBonus);
-    expect(loud.silentBonus).toBe(0);
-    expect(loud.total).toBe(loud.fee);
+    expect(loud).toEqual(quiet);
+    expect(quiet.total).toBe(quiet.fee);
   });
 
   it('harder difficulties pay more', () => {
     const pays = (['ESY', 'MDM', 'HRD', 'PSB'] as const).map(
-      (d) => payout(done('NTLA', true), CONFIG.difficulty[d].payMul, 0).total,
+      (d) => payout(done('NTLA', true), CONFIG.difficulty[d].payMul).total,
     );
     for (let i = 1; i < pays.length; i++) expect(pays[i]).toBeGreaterThan(pays[i - 1]);
   });
@@ -104,7 +102,7 @@ describe('payout', () => {
   it('pays nothing on failure', () => {
     const m = startMission('NTLA');
     failMission(m, 'You died');
-    expect(payout(m, 1, 0.25).total).toBe(0);
+    expect(payout(m, 1).total).toBe(0);
   });
 });
 

@@ -551,7 +551,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const m = this.mission;
-    const pay = payout(m, CONFIG.difficulty[this.seed.difficulty].payMul, CONFIG.mission.silentBonus);
+    const pay = payout(m, CONFIG.difficulty[this.seed.difficulty].payMul);
     finishMission(
       run,
       { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason },
@@ -998,7 +998,7 @@ export class GameScene extends Phaser.Scene {
     this.holdGfx.clear();
     const m = this.mission;
     const ok = m.status === 'success';
-    const pay = payout(m, CONFIG.difficulty[this.seed.difficulty].payMul, CONFIG.mission.silentBonus);
+    const pay = payout(m, CONFIG.difficulty[this.seed.difficulty].payMul);
     const guards = this.enemies.filter((e) => !e.isTarget);
     const down = guards.filter((e) => !e.guard.char.alive).length;
     const money = (n: number) => `$${n}`.padStart(7);
@@ -1012,7 +1012,6 @@ export class GameScene extends Phaser.Scene {
       `Alarm raised    ${m.alarmRaised ? 'yes' : 'no'}`,
       '',
       `Contract fee    ${money(pay.fee)}`,
-      `No-alarm bonus  ${money(pay.silentBonus)}${ok && m.alarmRaised ? '  (alarm raised)' : ''}`,
       `Payout          ${money(pay.total)}`,
       '',
       this.mode === 'run'

@@ -46,7 +46,7 @@ describe('contract board', () => {
       const m = startMission(c.seed.mission);
       for (const s of m.objective.steps) if (s.id !== 'extract') completeStep(m, s.id);
       extract(m);
-      expect(payout(m, payMul(c.seed.difficulty), 0).fee).toBe(c.fee);
+      expect(payout(m, payMul(c.seed.difficulty)).fee).toBe(c.fee);
     }
   });
 
