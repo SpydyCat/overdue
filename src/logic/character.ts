@@ -4,7 +4,7 @@ import { noWounds, type Wounds } from './wounds';
 
 export interface Character {
   id: string;
-  team: 'player' | 'enemy';
+  team: 'player' | 'enemy' | 'civilian';
   pos: Vec2;
   facing: number; // rad
   hitRadius: number;

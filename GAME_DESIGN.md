@@ -146,7 +146,7 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 **Goal:** a mission with a beginning, an objective and an end.
 
-**Scope:** one objective type (assassinate a target). Win by reaching the exit after completing it. Mission result screen with a payout figure. Optional bonus: no alarms triggered.
+**Scope:** every mission type from the seed tags: assassinate a marked target, take an intel item, plant a charge on equipment and survive the blast, free a hostage and escort them out alive. Win by reaching the exit after completing it. Mission result screen with a payout figure. Optional bonus: no alarms triggered.
 
 **Done when:** you can start a mission, complete it or die, and see a result screen.
 

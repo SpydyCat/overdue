@@ -33,6 +33,9 @@ export const CONFIG = {
     enemyBullet: 0xffa060,
     blood: 0x9e1b1b,
     weapon: 0x222222,
+    target: { chest: 0x8e44ad, arm: 0xa569bd, leg: 0x4a235a, head: 0xd6b48c }, // assassination target
+    hostage: { chest: 0xd5d8dc, arm: 0xe5e7e9, leg: 0x7b7d7d, head: 0xe0c09a },
+    equipment: 0x2c7a7b, // the thing to destroy
   },
 
   /**
@@ -120,16 +123,29 @@ export const CONFIG = {
 
   /** Per seed difficulty tag. Guards are placed per room; the objective room always gets one. */
   difficulty: {
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2 },
-    MDM: { guardsPerRoom: 1.0, patrolChance: 0.35, minGuards: 3 },
-    HRD: { guardsPerRoom: 1.5, patrolChance: 0.45, minGuards: 5 },
-    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 8 },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, payMul: 0.7 },
+    MDM: { guardsPerRoom: 1.0, patrolChance: 0.35, minGuards: 3, payMul: 1.0 },
+    HRD: { guardsPerRoom: 1.5, patrolChance: 0.45, minGuards: 5, payMul: 1.5 },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 8, payMul: 2.2 },
   },
 
   doors: {
     interactRadius: 44, // px from door centre for E to work
     guardOpenRadius: 30, // px, a moving guard opens a closed door this close
     blockedRadius: 20, // px, a door will not close on someone standing in it
+  },
+
+  /** Mission objectives (see data/objectives.ts). */
+  mission: {
+    silentBonus: 0.25, // share of the fee added if no guard ever went alert
+    briefingMs: 4000, // how long the mission brief stays on screen
+    interactRadius: 36, // px to plant a charge or untie a hostage
+    plantSeconds: 2, // hold E this long to plant a charge
+    untieSeconds: 1.5, // hold E this long to untie the hostage
+    fuseSeconds: 6, // from planting to the blast
+    blastRadius: 96, // px, anyone in the open within this dies, you included
+    blastNoiseRadius: 1100, // px, every guard in this radius hears it
+    hostage: { followDistance: 44, speed: 175, repathDistance: 32, extractRadius: 110 },
   },
 
   exit: {

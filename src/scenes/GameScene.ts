@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
-import { ENEMY_TYPES } from '../data/enemies';
+import { ENEMY_TYPES, type EnemyTypeData } from '../data/enemies';
 import { DIFFICULTIES, missionType } from '../data/missionTags';
 import { PREFABS } from '../data/prefabs';
 import { WEAPONS, type WeaponData } from '../data/weapons';
@@ -22,6 +22,20 @@ import {
 } from '../logic/ai';
 import { visibleAreas, type HitResolution, type ZoneDef } from '../logic/body';
 import { makeCharacter, type Character } from '../logic/character';
+import { newEscort, updateEscort, type Escort } from '../logic/escort';
+import {
+  brief,
+  completeStep,
+  currentStep,
+  extract,
+  failMission,
+  hint,
+  payout,
+  raiseAlarm,
+  readyToExtract,
+  startMission,
+  type Mission,
+} from '../logic/mission';
 import { shotAngle, spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConfig } from '../logic/combat';
 import { hasLineOfSight, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
@@ -44,7 +58,7 @@ const STATE_COLOR: Record<GuardState, number> = {
   alert: 0xff4040,
 };
 
-/** A guard plus its Phaser objects. */
+/** A guard (or the assassination target) plus its Phaser objects. */
 interface EnemyView {
   guard: Guard;
   view: Phaser.GameObjects.Container;
@@ -52,6 +66,27 @@ interface EnemyView {
   body: Phaser.Physics.Arcade.Body;
   proxy: Phaser.GameObjects.Arc;
   marker: Phaser.GameObjects.Text;
+  palette: Palette;
+  isTarget: boolean;
+}
+
+/** Rescue missions: the hostage, tied up until freed, then following you. */
+interface HostageView {
+  char: Character;
+  body: Phaser.Physics.Arcade.Body;
+  view: Phaser.GameObjects.Container;
+  gfx: Phaser.GameObjects.Graphics;
+  ropes: Phaser.GameObjects.Arc;
+  escort: Escort;
+  freed: boolean;
+}
+
+/** Destroy missions: the equipment, then a planted charge counting down. */
+interface EquipmentView {
+  pos: Vec2;
+  view: Phaser.GameObjects.Rectangle;
+  fuse: number | null; // s left once planted
+  fuseText: Phaser.GameObjects.Text;
 }
 
 interface DroppedWeapon {
@@ -77,12 +112,18 @@ export class GameScene extends Phaser.Scene {
   private rng!: Rng;
   private doors: DoorView[] = [];
   private blockers: Rect[] = []; // walls plus closed doors: what stops sight and bullets
+  private mission!: Mission;
   /** Intel missions: the item lying in the objective room, until picked up. */
   private intelView: Phaser.GameObjects.Container | null = null;
-  private hasIntel = false;
-  /** Extraction only counts once you have been inside, so you cannot finish at the spawn. */
-  private wasInside = false;
+  private hostage: HostageView | null = null;
+  private equipment: EquipmentView | null = null;
+  /** Seconds E has been held on the current interaction (planting, untying). */
+  private holdTime = 0;
+  private holdGfx!: Phaser.GameObjects.Graphics;
+  private keyE!: Phaser.Input.Keyboard.Key;
   private exitPad: Phaser.GameObjects.Rectangle | null = null;
+  private exitArmed = false;
+  private resultShown = false;
   private promptOpen = false;
   private combat!: CombatConfig;
   private world!: AiWorld;
@@ -112,7 +153,6 @@ export class GameScene extends Phaser.Scene {
   private crosshair!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Text;
   private banner!: Phaser.GameObjects.Text;
-  private outcome: 'extracted' | 'dead' | null = null;
 
   private debugText!: Phaser.GameObjects.Text;
   private debugGfx!: Phaser.GameObjects.Graphics;
@@ -134,10 +174,14 @@ export class GameScene extends Phaser.Scene {
     // Scene instances are reused on restart, so reset every per-run field here.
     this.doors = [];
     this.blockers = [];
+    this.mission = startMission(this.seed.mission);
     this.intelView = null;
-    this.hasIntel = false;
-    this.wasInside = false;
+    this.hostage = null;
+    this.equipment = null;
+    this.holdTime = 0;
     this.exitPad = null;
+    this.exitArmed = false;
+    this.resultShown = false;
     this.promptOpen = false;
     this.elapsed = 0;
     this.fireCooldown = 0;
@@ -148,7 +192,6 @@ export class GameScene extends Phaser.Scene {
     this.noises = [];
     this.slots = [];
     this.slot = 0;
-    this.outcome = null;
     this.lastHit = null;
   }
 
@@ -181,14 +224,15 @@ export class GameScene extends Phaser.Scene {
         .setDepth(4);
     }
     const doorBlocks = this.createDoors();
-    this.createObjective();
 
     this.createPlayer(walls);
     this.physics.add.collider(this.playerProxy, doorBlocks);
     this.createEnemies(walls, doorBlocks);
+    this.createObjective(walls, doorBlocks);
 
     this.bulletGfx = this.add.graphics().setDepth(6);
     this.indicatorGfx = this.add.graphics().setDepth(8);
+    this.holdGfx = this.add.graphics().setDepth(9);
     this.crosshair = this.add.graphics().setDepth(950);
     this.input.setDefaultCursor('none');
 
@@ -201,6 +245,23 @@ export class GameScene extends Phaser.Scene {
     this.setupInput();
     this.createHud();
     this.setDebug(this.debugVisible);
+    this.showBriefing();
+  }
+
+  private showBriefing(): void {
+    const text = this.add
+      .text(CONFIG.view.width / 2, 70, `${missionType(this.seed.mission).name.toUpperCase()}\n${brief(this.mission)}`, {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        color: '#ffffff',
+        align: 'center',
+        backgroundColor: '#000000aa',
+      })
+      .setPadding(14, 8, 14, 8)
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(1000);
+    this.tweens.add({ targets: text, alpha: 0, delay: CONFIG.mission.briefingMs, duration: 600, onComplete: () => text.destroy() });
   }
 
   // ---------------------------------------------------------------- setup
@@ -254,18 +315,56 @@ export class GameScene extends Phaser.Scene {
     return group;
   }
 
-  /**
-   * Intel missions put their item on the objective spot. Other mission types get their
-   * objective (target, hostage, ...) in M4, so for now nothing is placed for them.
-   */
-  private createObjective(): void {
-    const item = missionType(this.seed.mission).item;
+  /** Put the mission's objective on the objective spot the generator chose. */
+  private createObjective(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const at = this.room.objective;
-    if (!item || !at) return;
-    const glint = this.add.circle(0, 0, 12, 0xffffff, 0).setStrokeStyle(1, 0xffffff, 0.6);
-    const thing = this.add.rectangle(0, 0, 12, 9, item.color).setStrokeStyle(1, 0x000000, 0.8);
-    this.intelView = this.add.container(at.x, at.y, [glint, thing]).setDepth(3);
-    this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1200 });
+    if (!at) throw new Error('building has no objective spot');
+    const type = missionType(this.seed.mission);
+    switch (type.kind) {
+      case 'intel': {
+        const item = type.item!;
+        const glint = this.add.circle(0, 0, 12, 0xffffff, 0).setStrokeStyle(1, 0xffffff, 0.6);
+        const thing = this.add.rectangle(0, 0, 12, 9, item.color).setStrokeStyle(1, 0x000000, 0.8);
+        this.intelView = this.add.container(at.x, at.y, [glint, thing]).setDepth(3);
+        this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1200 });
+        break;
+      }
+      case 'assassinate': {
+        // The target holds the objective spot, facing a random way.
+        const facing = this.rng.pick([0, 0.5, 1, 1.5]) * Math.PI;
+        this.spawnEnemy({ pos: at, facing, route: [] }, ENEMY_TYPES.target, 'The target', CONFIG.colors.target, true, walls, doorBlocks);
+        break;
+      }
+      case 'destroy': {
+        const view = this.add
+          .rectangle(at.x, at.y, 22, 22, CONFIG.colors.equipment)
+          .setStrokeStyle(2, 0x0b2e2f)
+          .setDepth(3);
+        const fuseText = this.add
+          .text(at.x, at.y - 22, '', { fontFamily: 'monospace', fontSize: '14px', color: '#ff5555', stroke: '#000000', strokeThickness: 4 })
+          .setOrigin(0.5)
+          .setDepth(8);
+        this.equipment = { pos: at, view, fuse: null, fuseText };
+        break;
+      }
+      case 'rescue': {
+        const char = makeCharacter('hostage', 'civilian', at, this.rng.range(-Math.PI, Math.PI), CONFIG.enemy.hitRadius, 0);
+        char.armed = false;
+        const proxy = this.add.circle(at.x, at.y, CONFIG.enemy.collisionRadius, 0x000000, 0);
+        this.physics.add.existing(proxy);
+        const body = proxy.body as Phaser.Physics.Arcade.Body;
+        body.setCircle(CONFIG.enemy.collisionRadius);
+        body.setCollideWorldBounds(true);
+        this.physics.add.collider(proxy, walls);
+        this.physics.add.collider(proxy, doorBlocks);
+        const gfx = this.add.graphics();
+        const ropes = this.add.circle(0, 0, 9, 0x000000, 0).setStrokeStyle(3, 0x8d6e63);
+        const view = this.add.container(at.x, at.y, [gfx, ropes]).setDepth(5).setRotation(char.facing);
+        this.redraw(char, gfx, CONFIG.colors.hostage);
+        this.hostage = { char, body, view, gfx, ropes, escort: newEscort(), freed: false };
+        break;
+      }
+    }
   }
 
   private updateBlockers(): void {
@@ -292,7 +391,7 @@ export class GameScene extends Phaser.Scene {
     if (!best) return;
     if (best.open) {
       const c = best.door.centre;
-      const chars = [this.player, ...this.enemies.map((e) => e.guard.char)].filter((ch) => ch.alive);
+      const chars = this.allCharacters().filter((ch) => ch.alive);
       if (chars.some((ch) => Math.hypot(ch.pos.x - c.x, ch.pos.y - c.y) < CONFIG.doors.blockedRadius)) return;
     }
     this.setDoor(best, !best.open);
@@ -344,38 +443,51 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
+    const type = ENEMY_TYPES[CONFIG.enemy.type];
+    this.room.guards.forEach((spawn, i) =>
+      this.spawnEnemy(spawn, type, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks),
+    );
+  }
+
+  private spawnEnemy(
+    spawn: { pos: Vec2; facing: number; route: Vec2[] },
+    type: EnemyTypeData,
+    name: string,
+    palette: Palette,
+    isTarget: boolean,
+    walls: Phaser.Physics.Arcade.StaticGroup,
+    doorBlocks: Phaser.Physics.Arcade.StaticGroup,
+  ): void {
     const e = CONFIG.enemy;
-    const type = ENEMY_TYPES[e.type];
-    this.room.guards.forEach((spawn, i) => {
-      const char = makeCharacter(`enemy${i}`, 'enemy', spawn.pos, spawn.facing, e.hitRadius, this.rng.range(0, Math.PI * 2));
-      const guard = makeGuard(char, `Guard ${i + 1}`, type, WEAPONS[type.weapon], spawn.route);
+    const id = `enemy${this.enemies.length}`;
+    const char = makeCharacter(id, 'enemy', spawn.pos, spawn.facing, e.hitRadius, this.rng.range(0, Math.PI * 2));
+    const guard = makeGuard(char, name, type, WEAPONS[type.weapon], spawn.route);
 
-      const proxy = this.add.circle(spawn.pos.x, spawn.pos.y, e.collisionRadius, 0x000000, 0);
-      this.physics.add.existing(proxy);
-      const body = proxy.body as Phaser.Physics.Arcade.Body;
-      body.setCircle(e.collisionRadius);
-      body.setImmovable(true); // you cannot shove guards around
-      body.setCollideWorldBounds(true);
-      this.physics.add.collider(proxy, walls);
-      this.physics.add.collider(proxy, doorBlocks);
-      this.physics.add.collider(this.playerProxy, proxy);
+    const proxy = this.add.circle(spawn.pos.x, spawn.pos.y, e.collisionRadius, 0x000000, 0);
+    this.physics.add.existing(proxy);
+    const body = proxy.body as Phaser.Physics.Arcade.Body;
+    body.setCircle(e.collisionRadius);
+    body.setImmovable(true); // you cannot shove guards around
+    body.setCollideWorldBounds(true);
+    this.physics.add.collider(proxy, walls);
+    this.physics.add.collider(proxy, doorBlocks);
+    this.physics.add.collider(this.playerProxy, proxy);
 
-      const gfx = this.add.graphics();
-      const view = this.add.container(spawn.pos.x, spawn.pos.y, [gfx]).setDepth(5).setRotation(spawn.facing);
-      const marker = this.add
-        .text(spawn.pos.x, spawn.pos.y - 24, '', {
-          fontFamily: 'monospace',
-          fontSize: '16px',
-          fontStyle: 'bold',
-          color: '#ffffff',
-          stroke: '#000000',
-          strokeThickness: 4,
-        })
-        .setOrigin(0.5)
-        .setDepth(8);
-      this.redraw(char, gfx, CONFIG.colors.enemy);
-      this.enemies.push({ guard, view, gfx, body, proxy, marker });
-    });
+    const gfx = this.add.graphics();
+    const view = this.add.container(spawn.pos.x, spawn.pos.y, [gfx]).setDepth(5).setRotation(spawn.facing);
+    const marker = this.add
+      .text(spawn.pos.x, spawn.pos.y - 24, '', {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(8);
+    this.redraw(char, gfx, palette);
+    this.enemies.push({ guard, view, gfx, body, proxy, marker, palette, isTarget });
   }
 
   private setupInput(): void {
@@ -388,7 +500,11 @@ export class GameScene extends Phaser.Scene {
     kb.addKey(K.R).on('down', () => this.loadSeed(this.seed));
     kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
     kb.addKey(K.ENTER).on('down', () => this.openPrompt());
-    kb.addKey(K.E).on('down', () => this.toggleNearestDoor());
+    // E opens doors, unless you are next to something to hold E on (planting, untying).
+    this.keyE = kb.addKey(K.E);
+    this.keyE.on('down', () => {
+      if (!this.interaction()) this.toggleNearestDoor();
+    });
     kb.addKey(K.ONE).on('down', () => this.selectSlot(0));
     kb.addKey(K.TWO).on('down', () => this.selectSlot(1));
     kb.addKey(K.Q).on('down', () => this.selectSlot((this.slot + 1) % this.slots.length));
@@ -402,7 +518,7 @@ export class GameScene extends Phaser.Scene {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
     this.add
-      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door | R restart | F1 debug', {
+      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door / hold E use | R restart | F1 debug', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#888888',
@@ -446,13 +562,14 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- frame
 
   update(_time: number, deltaMs: number): void {
-    if (this.outcome === 'extracted') return; // world frozen on the result banner
+    if (this.resultShown) return; // world frozen on the result screen
     const dt = Math.min(deltaMs, 100) / 1000;
     this.elapsed += dt;
     const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
 
     this.player.pos = { x: this.playerBody.center.x, y: this.playerBody.center.y };
     for (const e of this.enemies) e.guard.char.pos = { x: e.body.center.x, y: e.body.center.y };
+    if (this.hostage) this.hostage.char.pos = { x: this.hostage.body.center.x, y: this.hostage.body.center.y };
 
     if (this.player.alive) this.updatePlayer(dt, aim);
     else this.playerBody.setVelocity(0, 0);
@@ -462,6 +579,8 @@ export class GameScene extends Phaser.Scene {
       this.enemies.map((e) => e.guard),
       CONFIG.ai.allyAlertRadius,
     );
+    if (this.enemies.some((e) => e.guard.char.alive && e.guard.state === 'alert')) raiseAlarm(this.mission);
+    this.updateObjective(dt);
     this.updateBullets(dt);
     this.updatePickups();
     this.noises = this.noises.filter((n) => (n.age += deltaMs) < CONFIG.noise.debugDisplayMs);
@@ -529,17 +648,160 @@ export class GameScene extends Phaser.Scene {
     const speedMul = CONFIG.wounds.leg.speedMulPerWound ** g.char.wounds.leg;
     const out = updateGuard(g, this.player, this.world, CONFIG.ai, dt, speedMul);
     e.body.setVelocity(out.velocity.x, out.velocity.y);
-    // Guards open closed doors they walk into; they do not close them behind them.
-    if (out.velocity.x !== 0 || out.velocity.y !== 0) {
-      for (const d of this.doors) {
-        if (d.open) continue;
-        const dist = Math.hypot(d.door.centre.x - g.char.pos.x, d.door.centre.y - g.char.pos.y);
-        if (dist <= CONFIG.doors.guardOpenRadius) this.setDoor(d, true);
-      }
-    }
+    this.openDoorsInWay(g.char.pos, out.velocity);
     if (out.fire) this.fire(g.char, g.weapon, g.type.extraSpread);
     e.view.setPosition(g.char.pos.x, g.char.pos.y);
     e.view.setRotation(g.char.facing + aimSway(this.elapsed, g.char.wounds, CONFIG.wounds, g.char.swayPhase));
+  }
+
+  /** Guards and the hostage open closed doors they walk into; they do not close them behind them. */
+  private openDoorsInWay(pos: Vec2, velocity: Vec2): void {
+    if (velocity.x === 0 && velocity.y === 0) return;
+    for (const d of this.doors) {
+      if (!d.open && Math.hypot(d.door.centre.x - pos.x, d.door.centre.y - pos.y) <= CONFIG.doors.guardOpenRadius) {
+        this.setDoor(d, true);
+      }
+    }
+  }
+
+  private allCharacters(): Character[] {
+    return [this.player, ...this.enemies.map((e) => e.guard.char), ...(this.hostage ? [this.hostage.char] : [])];
+  }
+
+  // ---------------------------------------------------------------- objectives
+
+  /** What holding E would do right now, if anything. */
+  private interaction(): { kind: 'plant' | 'untie'; at: Vec2; seconds: number } | null {
+    if (!this.player.alive || this.mission.status !== 'active') return null;
+    const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
+    const step = currentStep(this.mission).id;
+    if (step === 'plant' && this.equipment && near(this.equipment.pos)) {
+      return { kind: 'plant', at: this.equipment.pos, seconds: CONFIG.mission.plantSeconds };
+    }
+    if (step === 'free' && this.hostage && this.hostage.char.alive && near(this.hostage.char.pos)) {
+      return { kind: 'untie', at: this.hostage.char.pos, seconds: CONFIG.mission.untieSeconds };
+    }
+    return null;
+  }
+
+  private updateObjective(dt: number): void {
+    // Hold E to plant or untie, with a progress ring.
+    const act = this.interaction();
+    this.holdGfx.clear();
+    if (act && this.keyE.isDown) {
+      this.holdTime += dt;
+      const t = Math.min(1, this.holdTime / act.seconds);
+      this.holdGfx.lineStyle(4, 0xffffff, 0.9);
+      this.holdGfx.beginPath();
+      this.holdGfx.arc(act.at.x, act.at.y, 20, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2);
+      this.holdGfx.strokePath();
+      if (t >= 1) {
+        this.holdTime = 0;
+        if (act.kind === 'plant') this.plantCharge();
+        else this.freeHostage();
+      }
+    } else {
+      this.holdTime = 0;
+      if (act) {
+        this.holdGfx.lineStyle(2, 0xffffff, 0.35);
+        this.holdGfx.strokeCircle(act.at.x, act.at.y, 20);
+      }
+    }
+
+    const eq = this.equipment;
+    if (eq && eq.fuse !== null) {
+      eq.fuse -= dt;
+      eq.fuseText.setText(eq.fuse > 0 ? eq.fuse.toFixed(1) : '');
+      if (eq.fuse <= 0) {
+        eq.fuse = null;
+        this.detonate(eq);
+      }
+    }
+
+    const h = this.hostage;
+    if (h && h.char.alive && h.freed) {
+      const speedMul = CONFIG.wounds.leg.speedMulPerWound ** h.char.wounds.leg;
+      const v = updateEscort(h.escort, h.char.pos, this.player.pos, this.world.findPath, {
+        ...CONFIG.mission.hostage,
+        waypointReach: CONFIG.ai.waypointReach,
+      }, speedMul);
+      h.body.setVelocity(v.x, v.y);
+      this.openDoorsInWay(h.char.pos, v);
+      if (v.x !== 0 || v.y !== 0) h.char.facing = Math.atan2(v.y, v.x);
+    } else if (h) {
+      h.body.setVelocity(0, 0);
+    }
+    if (h) h.view.setPosition(h.char.pos.x, h.char.pos.y).setRotation(h.char.facing);
+  }
+
+  private plantCharge(): void {
+    const eq = this.equipment!;
+    completeStep(this.mission, 'plant');
+    eq.fuse = CONFIG.mission.fuseSeconds;
+    eq.view.setStrokeStyle(3, 0xff3333);
+    this.add.circle(eq.pos.x + 7, eq.pos.y - 7, 4, 0xff3333).setDepth(4);
+    this.floatText(eq.pos, 'CHARGE SET', '#ff5555');
+  }
+
+  /** The blast: loud, and it kills anyone in the open nearby, you included. */
+  private detonate(eq: EquipmentView): void {
+    const r = CONFIG.mission.blastRadius;
+    const flash = this.add.circle(eq.pos.x, eq.pos.y, r, 0xffc04d, 0.8).setDepth(7);
+    this.tweens.add({ targets: flash, alpha: 0, scale: 1.4, duration: 450, onComplete: () => flash.destroy() });
+    this.cameras.main.shake(350, 0.02);
+    this.stainGfx.fillStyle(0x111111, 0.7);
+    this.stainGfx.fillCircle(eq.pos.x, eq.pos.y, r * 0.6);
+    eq.view.setFillStyle(0x222222).setStrokeStyle(2, 0x000000);
+    eq.fuseText.setText('');
+    for (const c of this.allCharacters()) {
+      if (!c.alive || Math.hypot(c.pos.x - eq.pos.x, c.pos.y - eq.pos.y) > r) continue;
+      if (!hasLineOfSight(eq.pos, c.pos, this.room.walls)) continue;
+      c.alive = false;
+      c.deathCause = 'Caught in the blast';
+      this.afterHit(c);
+    }
+    this.emitNoise({ pos: eq.pos, radius: CONFIG.mission.blastNoiseRadius, source: 'impact' });
+    completeStep(this.mission, 'detonate');
+  }
+
+  private freeHostage(): void {
+    const h = this.hostage!;
+    h.freed = true;
+    h.ropes.destroy();
+    completeStep(this.mission, 'free');
+    this.floatText(h.char.pos, 'FREED', '#8fe388');
+  }
+
+  /** Redraw someone who was hit (or killed) and apply the consequences of a death. */
+  private afterHit(c: Character): void {
+    if (c === this.player) {
+      this.redraw(c, this.playerGfx, CONFIG.colors.player);
+      if (!c.alive) this.playerView.setDepth(2);
+      return;
+    }
+    if (this.hostage && c === this.hostage.char) {
+      this.redraw(c, this.hostage.gfx, CONFIG.colors.hostage);
+      if (!c.alive) {
+        this.hostage.view.setDepth(2);
+        this.hostage.body.setVelocity(0, 0);
+        this.hostage.body.enable = false;
+        failMission(this.mission, 'The hostage was killed');
+      }
+      return;
+    }
+    const e = this.enemies.find((x) => x.guard.char === c);
+    if (!e) return;
+    this.redraw(c, e.gfx, e.palette);
+    if (!c.alive) {
+      e.view.setDepth(2);
+      e.body.setVelocity(0, 0);
+      e.body.enable = false;
+      e.marker.setVisible(false);
+      if (e.isTarget) {
+        completeStep(this.mission, 'kill');
+        this.floatText({ x: c.pos.x, y: c.pos.y - 16 }, 'TARGET DOWN', '#c39bd3');
+      }
+    }
   }
 
   private fire(shooter: Character, weapon: WeaponData, extraSpread: number): void {
@@ -561,7 +823,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateBullets(dt: number): void {
-    const chars = [this.player, ...this.enemies.map((e) => e.guard.char)];
+    const chars = this.allCharacters();
     for (const b of this.bullets) {
       for (const ev of stepBullet(b, dt, this.blockers, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
         this.onBulletEvent(b, ev);
@@ -594,18 +856,8 @@ export class GameScene extends Phaser.Scene {
     if (t === this.player) {
       const s = CONFIG.feedback.hitShake;
       this.cameras.main.shake(s.duration, ev.lethal ? s.intensity * 2 : s.intensity);
-      this.redraw(t, this.playerGfx, CONFIG.colors.player);
-      if (!t.alive) this.playerView.setDepth(2);
-    } else {
-      const e = this.enemies.find((x) => x.guard.char === t)!;
-      this.redraw(t, e.gfx, CONFIG.colors.enemy);
-      if (!t.alive) {
-        e.view.setDepth(2);
-        e.body.setVelocity(0, 0);
-        e.body.enable = false;
-        e.marker.setVisible(false);
-      }
     }
+    this.afterHit(t);
   }
 
   private dropWeapon(owner: Character): void {
@@ -614,7 +866,9 @@ export class GameScene extends Phaser.Scene {
       weapon = this.weapon!;
       this.slots[this.slot] = null;
     } else {
-      weapon = this.enemies.find((x) => x.guard.char === owner)!.guard.weapon;
+      const e = this.enemies.find((x) => x.guard.char === owner);
+      if (!e) return; // the hostage has nothing to drop
+      weapon = e.guard.weapon;
     }
     const a = this.rng.range(-Math.PI, Math.PI);
     const d = this.rng.range(18, 30);
@@ -628,8 +882,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(3);
     this.drops.push({ pos, weapon, view });
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
-    const gfx = owner === this.player ? this.playerGfx : this.enemies.find((x) => x.guard.char === owner)!.gfx;
-    this.redraw(owner, gfx, owner === this.player ? CONFIG.colors.player : CONFIG.colors.enemy);
+    this.afterHit(owner);
   }
 
   /** Walk over a dropped gun to take it, if you have an empty slot. */
@@ -638,7 +891,7 @@ export class GameScene extends Phaser.Scene {
     const reach = CONFIG.player.pickupRadius;
     const intel = this.intelView;
     if (intel && Math.hypot(intel.x - this.player.pos.x, intel.y - this.player.pos.y) <= reach) {
-      this.hasIntel = true;
+      completeStep(this.mission, 'take');
       this.floatText({ x: intel.x, y: intel.y }, `${missionType(this.seed.mission).item!.name} secured`, '#8fe388');
       intel.destroy();
       this.intelView = null;
@@ -656,52 +909,77 @@ export class GameScene extends Phaser.Scene {
   }
 
   private checkEnd(): void {
-    if (this.outcome) return;
-    if (!this.player.alive) {
-      this.outcome = 'dead';
-      this.banner
-        .setText(`YOU DIED\n${this.player.deathCause ?? ''}\n\nR retry  |  N new building`)
-        .setColor('#ff6b6b')
-        .setVisible(true);
+    const m = this.mission;
+    if (m.status === 'active' && !this.player.alive) failMission(m, this.player.deathCause ?? 'You died');
+    if (m.status !== 'active') {
+      if (!this.resultShown) this.showResult();
       return;
     }
-    const p = this.player.pos;
-    const ts = CONFIG.tileSize;
-    if (!this.wasInside && !this.room.isOutdoors(Math.floor(p.x / ts), Math.floor(p.y / ts))) {
-      this.wasInside = true;
+    if (readyToExtract(m) && !this.exitArmed) {
+      this.exitArmed = true;
       if (this.exitPad) this.tweens.add({ targets: this.exitPad, alpha: { from: 1, to: 0.6 }, yoyo: true, repeat: -1, duration: 700 });
+      this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 20 }, 'Get to the extraction', '#8fe388');
     }
     const exit = this.room.exit;
-    if (this.wasInside && exit && p.x >= exit.x && p.x <= exit.x + exit.w && p.y >= exit.y && p.y <= exit.y + exit.h) {
-      // M4 makes the objective required; for now extraction ends the run and reports it.
-      this.outcome = 'extracted';
-      this.physics.pause();
-      const down = this.enemies.filter((e) => !e.guard.char.alive).length;
-      this.banner
-        .setText(
-          `EXTRACTED\n${this.elapsed.toFixed(1)}s  |  ${this.objectiveStatus()}  |  guards down ${down}/${this.enemies.length}\n\nR replay  |  N new building`,
-        )
-        .setColor('#8fe388')
-        .setVisible(true);
-    }
+    const p = this.player.pos;
+    if (!this.exitArmed || !exit || p.x < exit.x || p.x > exit.x + exit.w || p.y < exit.y || p.y > exit.y + exit.h) return;
+    if (this.hostage && !this.hostageWithYou()) return; // the HUD says to wait
+    extract(m);
+    this.showResult();
+  }
+
+  private hostageWithYou(): boolean {
+    const h = this.hostage;
+    if (!h || !h.char.alive) return false;
+    return Math.hypot(h.char.pos.x - this.player.pos.x, h.char.pos.y - this.player.pos.y) <= CONFIG.mission.hostage.extractRadius;
   }
 
   /** One line for the HUD saying what to do next. */
   private objectiveHint(): string {
-    const m = missionType(this.seed.mission);
-    if (!m.item) return `${m.name}: objective arrives in M4`;
-    if (!this.hasIntel) return `Find the ${m.item.name.toLowerCase()}`;
-    return `${m.item.name} secured: extract`;
+    const m = this.mission;
+    if (this.equipment?.fuse != null) return `${hint(m)} ${Math.max(0, this.equipment.fuse).toFixed(1)}s`;
+    if (readyToExtract(m) && this.hostage && !this.hostageWithYou()) return 'Wait for the hostage to catch up';
+    return hint(m);
   }
 
-  private objectiveStatus(): string {
-    const m = missionType(this.seed.mission);
-    if (!m.item) return `${m.name} (objective arrives in M4)`;
-    return this.hasIntel ? `${m.item.name} secured` : `${m.item.name} not found`;
+  /** Freeze the world and show success or failure with the payout breakdown. */
+  private showResult(): void {
+    this.resultShown = true;
+    this.physics.pause();
+    this.holdGfx.clear();
+    const m = this.mission;
+    const ok = m.status === 'success';
+    const pay = payout(m, CONFIG.difficulty[this.seed.difficulty].payMul, CONFIG.mission.silentBonus);
+    const guards = this.enemies.filter((e) => !e.isTarget);
+    const down = guards.filter((e) => !e.guard.char.alive).length;
+    const money = (n: number) => `$${n}`.padStart(7);
+    const lines = [
+      ok ? 'MISSION COMPLETE' : 'MISSION FAILED',
+      `${missionType(this.seed.mission).name} · ${DIFFICULTIES[this.seed.difficulty]}`,
+      ok ? '' : m.failReason ?? '',
+      '',
+      `Time            ${this.elapsed.toFixed(1)}s`,
+      `Guards down     ${down}/${guards.length}`,
+      `Alarm raised    ${m.alarmRaised ? 'yes' : 'no'}`,
+      '',
+      `Contract fee    ${money(pay.fee)}`,
+      `No-alarm bonus  ${money(pay.silentBonus)}${ok && m.alarmRaised ? '  (alarm raised)' : ''}`,
+      `Payout          ${money(pay.total)}`,
+      '',
+      'R replay  |  N new mission',
+    ];
+    this.banner
+      .setText(lines.join('\n'))
+      .setAlign('left')
+      .setFontSize(18)
+      .setColor(ok ? '#8fe388' : '#ff6b6b')
+      .setVisible(true);
   }
 
   private nameOf(id: string): string {
-    return id === this.player.id ? 'you' : (this.enemies.find((e) => e.guard.char.id === id)?.guard.name ?? id);
+    if (id === this.player.id) return 'you';
+    if (this.hostage && id === this.hostage.char.id) return 'the hostage';
+    return this.enemies.find((e) => e.guard.char.id === id)?.guard.name ?? id;
   }
 
   // ---------------------------------------------------------------- drawing
@@ -750,7 +1028,12 @@ export class GameScene extends Phaser.Scene {
       e.marker.setPosition(p.x, p.y - 26);
       if (!gd.char.alive) continue;
       const mark = gd.state === 'alert' ? '!' : gd.state === 'suspicious' || gd.state === 'search' ? '?' : '';
-      e.marker.setText(mark).setColor(gd.state === 'alert' ? '#ff4040' : '#ffd34d');
+      if (e.isTarget && !mark) {
+        // The assassination target is marked so you know who to look for.
+        e.marker.setText('TARGET').setColor('#c39bd3').setFontSize(11);
+      } else {
+        e.marker.setText(mark).setColor(gd.state === 'alert' ? '#ff4040' : '#ffd34d').setFontSize(16);
+      }
       if (gd.state !== 'alert' && gd.awareness > 0) {
         g.fillStyle(0x000000, 0.6);
         g.fillRect(p.x - 12, p.y - 19, 24, 4);
@@ -805,13 +1088,15 @@ export class GameScene extends Phaser.Scene {
 
   private updateHud(): void {
     const w = this.player.wounds;
-    const alive = this.enemies.filter((e) => e.guard.char.alive).length;
+    const guards = this.enemies.filter((e) => !e.isTarget);
+    const alive = guards.filter((e) => e.guard.char.alive).length;
+    const alarm = this.mission.alarmRaised ? 'ALARM RAISED' : 'no alarm';
     const slots = this.slots
       .map((s, i) => `${i === this.slot ? '>' : ' '}${i + 1} ${s ? s.name : '(empty)'}`)
       .join('  ');
     const hint = this.player.armed ? '' : '  [walk over a gun]';
     this.hud.setText(
-      `${slots}${hint}\narm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${this.enemies.length}  |  ${this.objectiveHint()}`,
+      `${slots}${hint}  |  arm ${w.arm}  leg ${w.leg}  |  guards ${alive}/${guards.length}  |  ${alarm}\n> ${this.objectiveHint()}`,
     );
   }
 

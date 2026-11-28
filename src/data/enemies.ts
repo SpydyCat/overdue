@@ -27,4 +27,18 @@ export const ENEMY_TYPES: Record<string, EnemyTypeData> = {
     extraSpread: 0.04,
     loseSightGrace: 0.8,
   },
+  // Assassination target: armed, a little slower on the draw and a worse shot than the guards.
+  target: {
+    id: 'target',
+    weapon: 'pistol',
+    sightRange: 340,
+    fov: (110 * Math.PI) / 180,
+    awarenessRate: 0.8,
+    reactionTime: 0.55,
+    turnSpeed: 4,
+    aimTolerance: 0.15,
+    fireIntervalMul: 5.5,
+    extraSpread: 0.07,
+    loseSightGrace: 0.8,
+  },
 };
