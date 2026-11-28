@@ -25,6 +25,8 @@ Each day you pick one contract, play it, and get paid. A mission takes one in-ga
 4. **Payout:** earn the contract fee plus bonuses, minus the fixer's cut.
 5. **Evening:** pay recurring costs (medical, ammo, upgrades), advance the day, and pay rent if it is due.
 
+A failed job (hostage killed, walking away from the job, or quitting the game in the middle of one) still uses up the day and pays nothing. There are no retries inside a run. Single maps from the menu can be replayed freely.
+
 **Lose conditions**
 
 - You die on a mission, with no replacement character.

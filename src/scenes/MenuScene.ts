@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
+import { abandonMission } from '../logic/run';
+import { continueRun, loadBest, loadRun, payMul, startNewRun } from '../ui/runStore';
 
 interface MenuItem {
   label: string;
@@ -16,6 +18,7 @@ export class MenuScene extends Phaser.Scene {
   private selected = 0;
   private notice!: Phaser.GameObjects.Text;
   private promptOpen = false;
+  private confirmNewUntil = 0;
 
   constructor() {
     super('Menu');
@@ -35,11 +38,18 @@ export class MenuScene extends Phaser.Scene {
       .text(W / 2, 162, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
       .setOrigin(0.5);
 
+    const run = loadRun();
+    const best = loadBest();
     this.items = [
-      { label: 'New game', detail: 'Start a new run', action: () => this.notYet('New runs arrive with the rent and contracts milestone.') },
-      { label: 'Continue run', detail: 'Pick up where you left off', action: () => this.notYet('There is no run to continue yet.') },
+      { label: 'New game', detail: best ? `Start a new run  ·  best ${best.days} days` : 'Start a new run', action: () => this.newGame() },
+      {
+        label: 'Continue run',
+        detail: run ? `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}` : 'No run in progress',
+        action: () => this.continueGame(),
+      },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
     ];
+    this.confirmNewUntil = 0;
     this.rows = this.items.map((item, i) => {
       const y = 250 + i * 64;
       const box = this.add
@@ -82,10 +92,32 @@ export class MenuScene extends Phaser.Scene {
     });
   }
 
-  private notYet(message: string): void {
+  private say(message: string): void {
     this.notice.setText(message).setAlpha(1);
     this.tweens.killTweensOf(this.notice);
     this.tweens.add({ targets: this.notice, alpha: 0, delay: 2200, duration: 500 });
+  }
+
+  /** Starting over throws away a run in progress, so that takes a second press. */
+  private newGame(): void {
+    if (loadRun() && this.time.now > this.confirmNewUntil) {
+      this.confirmNewUntil = this.time.now + 3000;
+      this.say('You have a run in progress. Select New game again to abandon it.');
+      return;
+    }
+    startNewRun();
+    this.scene.start('Hub');
+  }
+
+  private continueGame(): void {
+    const run = loadRun();
+    if (!run) {
+      this.say('There is no run in progress. Start a new game.');
+      return;
+    }
+    // Quit in the middle of a job last time: that job counts as walked away from.
+    if (run.active) abandonMission(run, CONFIG.run, payMul);
+    continueRun(this, run);
   }
 
   /** Ask for a seed. The box starts with a fresh random seed (or one from a shared link). */

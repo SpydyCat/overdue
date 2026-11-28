@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { CONFIG } from './config';
 import { GameScene } from './scenes/GameScene';
+import { GameOverScene } from './scenes/GameOverScene';
+import { HubScene } from './scenes/HubScene';
 import { MenuScene } from './scenes/MenuScene';
 
 const game = new Phaser.Game({
@@ -12,7 +14,7 @@ const game = new Phaser.Game({
   pixelArt: true,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
-  scene: [MenuScene, GameScene], // the first one starts
+  scene: [MenuScene, HubScene, GameScene, GameOverScene], // the first one starts
 });
 
 // Dev-only handle for poking at the running game from the console.

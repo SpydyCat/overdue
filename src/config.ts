@@ -135,6 +135,22 @@ export const CONFIG = {
     blockedRadius: 20, // px, a door will not close on someone standing in it
   },
 
+  /** A run: one contract per day, rent every few days. */
+  run: {
+    startingCash: 500,
+    rentEvery: 7, // days; rent is due at the end of day 7, 14, 21, ...
+    rentBase: 2000, // first rent
+    rentGrowth: 1.35, // each rent is this much bigger than the last
+    boardSize: 3, // contracts offered each day
+    /**
+     * Difficulty tier rises every `tierDays` days. The board offers the tier below, the tier and
+     * the tier above (0 = ESY ... 3 = PSB), so there is always a safer and a riskier choice.
+     */
+    tierDays: 7,
+    startTier: 1,
+    logLength: 6, // recent events shown in the hub
+  },
+
   /** Mission objectives (see data/objectives.ts). */
   mission: {
     silentBonus: 0.25, // share of the fee added if no guard ever went alert

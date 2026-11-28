@@ -7,6 +7,8 @@ import { WEAPONS, type WeaponData } from '../data/weapons';
 import { generateBuilding } from '../logic/building';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
+import { continueRun, loadRun, payMul } from '../ui/runStore';
+import { abandonMission, finishMission } from '../logic/run';
 import {
   guardCanSee,
   lineOfFireClear,
@@ -125,6 +127,9 @@ export class GameScene extends Phaser.Scene {
   private exitArmed = false;
   private resultShown = false;
   private promptOpen = false;
+  /** 'single': one map from a seed. 'run': a contract in a run, which reports back to the run. */
+  private mode: 'single' | 'run' = 'single';
+  private escArmedAt = -Infinity; // run mode: Esc twice within a moment to walk away
   private combat!: CombatConfig;
   private world!: AiWorld;
   private keys!: WasdKeys;
@@ -163,8 +168,10 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { seed?: SeedInfo }): void {
+  init(data: { seed?: SeedInfo; mode?: 'single' | 'run' }): void {
     this.seed = data.seed ?? this.seedFromUrl() ?? randomSeedInfo();
+    this.mode = data.mode ?? 'single';
+    this.escArmedAt = -Infinity;
     // Keep the address bar in sync so a reload, or a copied link, gives the same building.
     const url = new URL(window.location.href);
     url.searchParams.set('seed', formatSeed(this.seed));
@@ -497,10 +504,17 @@ export class GameScene extends Phaser.Scene {
     // capture=true stops the browser opening its help page on F1.
     kb.addKey(K.F1, true).on('down', () => this.setDebug(!this.debugVisible));
     // Same seed on retry, so a room plays out the same way given the same inputs.
-    kb.addKey(K.R).on('down', () => this.loadSeed(this.seed));
-    kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
-    kb.addKey(K.ENTER).on('down', () => this.openPrompt());
-    kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
+    if (this.mode === 'single') {
+      kb.addKey(K.R).on('down', () => this.loadSeed(this.seed));
+      kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
+      kb.addKey(K.ENTER).on('down', () => this.openPrompt());
+      kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
+    } else {
+      // In a run there are no retries: the result goes back to the run.
+      kb.addKey(K.ENTER).on('down', () => this.resultShown && this.reportToRun());
+      kb.addKey(K.SPACE).on('down', () => this.resultShown && this.reportToRun());
+      kb.addKey(K.ESC).on('down', () => this.walkAway());
+    }
     // E opens doors, unless you are next to something to hold E on (planting, untying).
     this.keyE = kb.addKey(K.E);
     this.keyE.on('down', () => {
@@ -515,11 +529,44 @@ export class GameScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
   }
 
+  /** Run mode, Esc: the first press warns, a second press soon after walks away from the job. */
+  private walkAway(): void {
+    if (this.resultShown) return;
+    if (this.elapsed - this.escArmedAt > 2) {
+      this.escArmedAt = this.elapsed;
+      this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, 'Esc again to walk away (no pay, day lost)', '#ffa23d');
+      return;
+    }
+    const run = loadRun();
+    if (run?.active) abandonMission(run, CONFIG.run, payMul);
+    if (run) continueRun(this, run);
+    else this.scene.start('Menu');
+  }
+
+  /** Run mode, after the result screen: pay out, end the day, go to the hub or game over. */
+  private reportToRun(): void {
+    const run = loadRun();
+    if (!run?.active) {
+      this.scene.start('Menu');
+      return;
+    }
+    const m = this.mission;
+    const pay = payout(m, CONFIG.difficulty[this.seed.difficulty].payMul, CONFIG.mission.silentBonus);
+    finishMission(
+      run,
+      { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason },
+      CONFIG.run,
+      payMul,
+    );
+    continueRun(this, run);
+  }
+
   private createHud(): void {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
+    const keysHelp = this.mode === 'run' ? 'Esc x2 walk away' : 'R restart | Esc menu';
     this.add
-      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door / hold E use | R restart | Esc menu | F1 debug', {
+      .text(CONFIG.view.width - 8, 8, `WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door / hold E use | ${keysHelp} | F1 debug`, {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#888888',
@@ -532,7 +579,8 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         CONFIG.view.height - 8,
-        `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}  |  Enter: type seed  N: new`,
+        `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}` +
+          (this.mode === 'run' ? `  |  Day ${loadRun()?.day ?? '?'}` : '  |  Enter: type seed  N: new'),
         { ...style, align: 'right' },
       )
       .setPadding(6, 4, 6, 4)
@@ -967,7 +1015,11 @@ export class GameScene extends Phaser.Scene {
       `No-alarm bonus  ${money(pay.silentBonus)}${ok && m.alarmRaised ? '  (alarm raised)' : ''}`,
       `Payout          ${money(pay.total)}`,
       '',
-      'R replay  |  N new mission  |  Esc menu',
+      this.mode === 'run'
+        ? !this.player.alive
+          ? 'Enter: the end of the road'
+          : 'Enter: back to the board'
+        : 'R replay  |  N new mission  |  Esc menu',
     ];
     this.banner
       .setText(lines.join('\n'))
