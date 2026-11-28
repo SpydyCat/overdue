@@ -500,6 +500,7 @@ export class GameScene extends Phaser.Scene {
     kb.addKey(K.R).on('down', () => this.loadSeed(this.seed));
     kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
     kb.addKey(K.ENTER).on('down', () => this.openPrompt());
+    kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
     // E opens doors, unless you are next to something to hold E on (planting, untying).
     this.keyE = kb.addKey(K.E);
     this.keyE.on('down', () => {
@@ -518,7 +519,7 @@ export class GameScene extends Phaser.Scene {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
     this.add
-      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door / hold E use | R restart | F1 debug', {
+      .text(CONFIG.view.width - 8, 8, 'WASD move | mouse aim | LMB shoot | 1/2/Q weapon | E door / hold E use | R restart | Esc menu | F1 debug', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#888888',
@@ -966,7 +967,7 @@ export class GameScene extends Phaser.Scene {
       `No-alarm bonus  ${money(pay.silentBonus)}${ok && m.alarmRaised ? '  (alarm raised)' : ''}`,
       `Payout          ${money(pay.total)}`,
       '',
-      'R replay  |  N new mission',
+      'R replay  |  N new mission  |  Esc menu',
     ];
     this.banner
       .setText(lines.join('\n'))

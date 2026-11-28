@@ -1,0 +1,134 @@
+import Phaser from 'phaser';
+import { CONFIG } from '../config';
+import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
+import { openSeedPrompt } from '../ui/seedPrompt';
+
+interface MenuItem {
+  label: string;
+  detail: string;
+  action: () => void;
+}
+
+/** Title screen: new run, continue run, or play a single map from a seed. */
+export class MenuScene extends Phaser.Scene {
+  private items: MenuItem[] = [];
+  private rows: { box: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text; detail: Phaser.GameObjects.Text }[] = [];
+  private selected = 0;
+  private notice!: Phaser.GameObjects.Text;
+  private promptOpen = false;
+
+  constructor() {
+    super('Menu');
+  }
+
+  create(): void {
+    this.input.setDefaultCursor('default');
+    this.selected = 0;
+    this.promptOpen = false;
+    const { width: W, height: H } = CONFIG.view;
+    this.drawBackdrop();
+
+    this.add
+      .text(W / 2, 110, 'OVERDUE', { fontFamily: 'monospace', fontSize: '64px', fontStyle: 'bold', color: '#e8ecf1' })
+      .setOrigin(0.5);
+    this.add
+      .text(W / 2, 162, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
+      .setOrigin(0.5);
+
+    this.items = [
+      { label: 'New game', detail: 'Start a new run', action: () => this.notYet('New runs arrive with the rent and contracts milestone.') },
+      { label: 'Continue run', detail: 'Pick up where you left off', action: () => this.notYet('There is no run to continue yet.') },
+      { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
+    ];
+    this.rows = this.items.map((item, i) => {
+      const y = 250 + i * 64;
+      const box = this.add
+        .rectangle(W / 2, y, 360, 50, 0x2a2d34)
+        .setStrokeStyle(2, 0x5a5f6b)
+        .setInteractive({ useHandCursor: true });
+      const text = this.add.text(W / 2, y - 9, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
+      const detail = this.add.text(W / 2, y + 13, item.detail, { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
+      // Only real mouse movement selects, so a resting cursor does not fight the arrow keys.
+      box.on('pointermove', () => this.selected !== i && this.select(i));
+      box.on('pointerdown', () => {
+        this.select(i);
+        item.action();
+      });
+      return { box, text, detail };
+    });
+
+    this.notice = this.add.text(W / 2, 250 + this.items.length * 64 + 6, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
+    this.add
+      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
+      .setOrigin(0.5);
+
+    const kb = this.input.keyboard!;
+    const K = Phaser.Input.Keyboard.KeyCodes;
+    const move = (d: number) => !this.promptOpen && this.select((this.selected + d + this.items.length) % this.items.length);
+    kb.addKey(K.UP).on('down', () => move(-1));
+    kb.addKey(K.W).on('down', () => move(-1));
+    kb.addKey(K.DOWN).on('down', () => move(1));
+    kb.addKey(K.S).on('down', () => move(1));
+    kb.addKey(K.ENTER).on('down', () => !this.promptOpen && this.items[this.selected].action());
+    this.select(0);
+  }
+
+  private select(i: number): void {
+    this.selected = i;
+    this.rows.forEach((r, j) => {
+      const on = j === i;
+      r.box.setFillStyle(on ? 0x353a44 : 0x2a2d34).setStrokeStyle(2, on ? 0x4fc3f7 : 0x5a5f6b);
+      r.text.setColor(on ? '#ffffff' : '#d8dde6');
+    });
+  }
+
+  private notYet(message: string): void {
+    this.notice.setText(message).setAlpha(1);
+    this.tweens.killTweensOf(this.notice);
+    this.tweens.add({ targets: this.notice, alpha: 0, delay: 2200, duration: 500 });
+  }
+
+  /** Ask for a seed. The box starts with a fresh random seed (or one from a shared link). */
+  private playMap(): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    const fromUrl = new URLSearchParams(window.location.search).get('seed');
+    const parsedUrl = fromUrl ? parseSeedString(fromUrl) : null;
+    const start = parsedUrl?.ok ? parsedUrl.seed : randomSeedInfo();
+    openSeedPrompt({
+      current: formatSeed(start),
+      submit: (text) => {
+        const parsed = parseSeedString(text);
+        if (!parsed.ok) return parsed.error;
+        this.time.delayedCall(0, () => this.scene.start('Game', { seed: parsed.seed }));
+        return null;
+      },
+      close: () => {
+        this.promptOpen = false;
+        kb.enabled = true;
+        kb.resetKeys();
+      },
+    });
+  }
+
+  /** A faint floor grid and a few wall blocks, so the title is not on a blank screen. */
+  private drawBackdrop(): void {
+    const { width: W, height: H } = CONFIG.view;
+    const ts = CONFIG.tileSize;
+    const g = this.add.graphics();
+    g.fillStyle(CONFIG.colors.floor, 1);
+    g.fillRect(0, 0, W, H);
+    g.lineStyle(1, 0xffffff, 0.03);
+    for (let x = 0; x <= W; x += ts) g.lineBetween(x, 0, x, H);
+    for (let y = 0; y <= H; y += ts) g.lineBetween(0, y, W, y);
+    g.fillStyle(CONFIG.colors.wall, 0.25);
+    for (const [x, y, w, h] of [[0, 0, 30, 1], [0, 16, 30, 1], [0, 0, 1, 17], [29, 0, 1, 17], [8, 1, 1, 4], [21, 12, 1, 4]]) {
+      g.fillRect(x * ts, y * ts, w * ts, h * ts);
+    }
+    g.fillStyle(0x000000, 0.35);
+    g.fillRect(0, 0, W, H);
+  }
+}
