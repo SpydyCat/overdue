@@ -200,6 +200,11 @@ export class GameScene extends Phaser.Scene {
 
   private enemies: EnemyView[] = [];
   private civilians: CivilianView[] = [];
+  private recon: string[] = []; // recon bought for this contract
+  private mapOpen = false;
+  private mapGfx!: Phaser.GameObjects.Graphics;
+  private bodyGfx!: Phaser.GameObjects.Graphics;
+  private objectiveRoomRect: Rect | null = null;
   private civWorld!: CivilianWorld;
   /** Fear (-100) to Professionalism (+100): your reputation, which shapes how people react. */
   private reputation = 0;
@@ -229,7 +234,9 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { seed?: SeedInfo; mode?: 'single' | 'run' }): void {
+  init(data: { seed?: SeedInfo; mode?: 'single' | 'run'; recon?: string[] }): void {
+    this.recon = data.recon ?? [];
+    this.mapOpen = false;
     this.seed = data.seed ?? this.seedFromUrl() ?? randomSeedInfo();
     this.mode = data.mode ?? 'single';
     this.escArmedAt = -Infinity;
@@ -284,6 +291,15 @@ export class GameScene extends Phaser.Scene {
       wounds: CONFIG.wounds,
     };
     const building = generateBuilding(this.seed, CONFIG.building, CONFIG.difficulty[this.seed.difficulty], PREFABS, CONFIG.civilians);
+    {
+      // Floor plans recon marks the objective room.
+      const b = CONFIG.building;
+      const r = building.rooms[building.objectiveRoom];
+      const ts = CONFIG.tileSize;
+      const x = (b.outdoorMargin + r.cx * b.cellW) * ts;
+      const y = (b.outdoorMargin + r.cy * b.cellH) * ts;
+      this.objectiveRoomRect = { x, y, w: (r.w * b.cellW + 1) * ts, h: (r.h * b.cellH + 1) * ts };
+    }
     this.room = parseRoom(building.data, CONFIG.tileSize);
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
@@ -553,6 +569,17 @@ export class GameScene extends Phaser.Scene {
     const worn = this.kit ? wornArmor(kit) : [];
     this.armorPen = armorPenalties(worn.map((a) => a.id));
     this.player = makeCharacter('player', 'player', this.room.spawn, 0, p.hitRadius, this.rng.range(0, Math.PI * 2), armorSet(worn));
+    // Wounds you carry from earlier days, until the clinic treats them.
+    const carried = this.mode === 'run' ? loadRun()?.wounds : undefined;
+    if (carried) {
+      const w = this.player.wounds;
+      w.arm = carried.arm;
+      w.leg = carried.leg;
+      w.torso = carried.torso;
+      w.bleed = carried.torso * 0.5;
+      if (carried.arm) w.zones.push('armR');
+      if (carried.leg) w.zones.push('legL');
+    }
     for (const kind of ['rifle', 'pistol'] as WeaponKind[]) {
       const build = this.kit ? kit.builds[kind] : starterBuild(kind);
       const stats = this.kit ? kitStats(kit, kind) : computeStats(build);
@@ -669,6 +696,10 @@ export class GameScene extends Phaser.Scene {
     this.keySprint = kb.addKey(K.SHIFT);
     kb.addKey(K.B).on('down', () => this.toggleFireMode());
     kb.addKey(K.V).on('down', () => this.bayonetStab());
+    kb.addKey(K.M).on('down', () => {
+      if (this.recon.includes('plans')) this.mapOpen = !this.mapOpen;
+      else this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'No floor plans (buy recon in the hub)', '#bbbbbb');
+    });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (p.leftButtonDown()) this.shotBuffer = 0.12;
     });
@@ -788,7 +819,8 @@ export class GameScene extends Phaser.Scene {
     applyUsage(run.kit, this.kitUsage());
     finishMission(
       run,
-      { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason, conduct: this.finalConduct() },
+      { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason, conduct: this.finalConduct(),
+        wounds: { arm: this.player.wounds.arm, leg: this.player.wounds.leg, torso: this.player.wounds.torso } },
       CONFIG.run,
       payMul,
       CONFIG.morality,
@@ -799,6 +831,8 @@ export class GameScene extends Phaser.Scene {
   private createHud(): void {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
+    this.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000);
+    this.mapGfx = this.add.graphics().setScrollFactor(0).setDepth(990);
     const keysHelp = this.mode === 'run' ? 'Esc x2 walk away' : 'Bksp restart | Esc menu';
     this.add
       .text(
@@ -893,6 +927,8 @@ export class GameScene extends Phaser.Scene {
     this.drawLaserAndLight();
     this.drawBullets();
     this.drawIndicators();
+    this.drawBodyDiagram();
+    this.drawMap();
     this.drawCrosshair(aim);
     this.updateHud();
     this.checkEnd();
@@ -932,7 +968,8 @@ export class GameScene extends Phaser.Scene {
     const g = this.held;
     const pointer = this.input.activePointer;
     const wasSprinting = this.sprinting;
-    this.sprinting = moving && this.keySprint.isDown && !pointer.rightButtonDown();
+    // A torso wound (bleeding) stops you sprinting until it is treated.
+    this.sprinting = moving && this.keySprint.isDown && !pointer.rightButtonDown() && this.player.wounds.torso === 0;
     if (this.sprinting) this.sneaking = false;
     if (wasSprinting && !this.sprinting && g) raise(g.gun, g.stats); // lowered while sprinting
     const aiming = !!g && pointer.rightButtonDown() && !this.sprinting;
@@ -1725,6 +1762,68 @@ export class GameScene extends Phaser.Scene {
     }
     g.fillStyle(color, 0.9);
     g.fillCircle(aim.x, aim.y, 1.5);
+  }
+
+  /**
+   * A small body diagram above the HUD: each zone coloured by its wounds (green fine, yellow hurt,
+   * red badly hurt), with a ring showing the armor on it (dark when broken).
+   */
+  private drawBodyDiagram(): void {
+    const g = this.bodyGfx;
+    g.clear();
+    const x = 30;
+    const y = CONFIG.view.height - 92;
+    const w = this.player.wounds;
+    const hurt = (pts: number) => (pts <= 0 ? 0x4caf50 : pts < 3 ? 0xffd34d : 0xff4d4d);
+    const armor = (zone: 'head' | 'chest' | 'arm' | 'leg') => {
+      const a = this.player.armor[zone];
+      return a ? (a.durability > 0 ? 0x7fd3ff : 0x555555) : null;
+    };
+    g.fillStyle(0x000000, 0.55);
+    g.fillRoundedRect(x - 22, y - 30, 44, 64, 4);
+    const part = (color: number, ring: number | null, draw: () => void, stroke: () => void) => {
+      g.fillStyle(color, 1);
+      draw();
+      if (ring !== null) {
+        g.lineStyle(2, ring, 1);
+        stroke();
+      }
+    };
+    const dead = !this.player.alive;
+    const headCol = dead ? 0xff4d4d : 0x4caf50;
+    part(headCol, armor('head'), () => g.fillCircle(x, y - 20, 6), () => g.strokeCircle(x, y - 20, 7));
+    part(hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 18), () => g.strokeRect(x - 8, y - 13, 16, 20));
+    part(hurt(w.arm), armor('arm'), () => (g.fillRect(x - 14, y - 11, 5, 16), g.fillRect(x + 9, y - 11, 5, 16)), () => (g.strokeRect(x - 15, y - 12, 7, 18), g.strokeRect(x + 8, y - 12, 7, 18)));
+    part(hurt(w.leg), armor('leg'), () => (g.fillRect(x - 7, y + 8, 6, 18), g.fillRect(x + 1, y + 8, 6, 18)), () => (g.strokeRect(x - 8, y + 7, 15, 20)));
+  }
+
+  /** Floor plans (recon): the building from above, with entrances and the objective room. */
+  private drawMap(): void {
+    const g = this.mapGfx;
+    g.clear();
+    if (!this.mapOpen) return;
+    const ts = CONFIG.tileSize;
+    const W = CONFIG.view.width;
+    const H = CONFIG.view.height;
+    const scale = Math.min((W - 80) / this.room.widthPx, (H - 80) / this.room.heightPx);
+    const ox = (W - this.room.widthPx * scale) / 2;
+    const oy = (H - this.room.heightPx * scale) / 2;
+    g.fillStyle(0x000000, 0.85);
+    g.fillRect(ox - 10, oy - 10, this.room.widthPx * scale + 20, this.room.heightPx * scale + 20);
+    g.fillStyle(0x6e7480, 1);
+    for (const r of this.room.walls) g.fillRect(ox + r.x * scale, oy + r.y * scale, r.w * scale, r.h * scale);
+    const obj = this.objectiveRoomRect;
+    if (obj) {
+      g.lineStyle(2, 0xffd34d, 1);
+      g.strokeRect(ox + obj.x * scale, oy + obj.y * scale, obj.w * scale, obj.h * scale);
+    }
+    for (const d of this.room.doors) {
+      const outside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => this.room.isOutdoors(d.col + dx, d.row + dy));
+      g.fillStyle(outside ? 0x2ecc71 : 0x8d6e63, 1);
+      g.fillRect(ox + d.rect.x * scale, oy + d.rect.y * scale, ts * scale, ts * scale);
+    }
+    g.fillStyle(0x4fc3f7, 1);
+    g.fillCircle(ox + this.player.pos.x * scale, oy + this.player.pos.y * scale, 4);
   }
 
   private updateHud(): void {

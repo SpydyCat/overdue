@@ -11,6 +11,9 @@ import {
   isRunState,
   newRun,
   rentAmount,
+  dailyUpkeep,
+  treatWounds,
+  buyRecon,
   tierForDay,
   type MissionOutcome,
   type RunState,
@@ -71,7 +74,7 @@ describe('days and rent', () => {
     const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     play(run, win(750));
     expect(run.day).toBe(2);
-    expect(run.cash).toBe(R.startingCash + 750);
+    expect(run.cash).toBe(R.startingCash + 750 - R.upkeep);
     expect(run.active).toBeNull();
     expect(run.board).toEqual(generateBoard('RUNSEED', 2, R, payMul));
   });
@@ -80,7 +83,7 @@ describe('days and rent', () => {
     const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     play(run, lose);
     expect(run.day).toBe(2);
-    expect(run.cash).toBe(R.startingCash);
+    expect(run.cash).toBe(R.startingCash - R.upkeep);
     expect(run.over).toBeNull();
   });
 
@@ -90,7 +93,7 @@ describe('days and rent', () => {
     expect(run.day).toBe(R.rentEvery);
     const before = run.cash;
     play(run, win(1000));
-    expect(run.cash).toBe(before + 1000 - rentAmount(0, R));
+    expect(run.cash).toBe(before + 1000 - R.upkeep - rentAmount(0, R));
     expect(run.rentDay).toBe(R.rentEvery * 2);
     expect(rentAmount(1, R)).toBeGreaterThan(rentAmount(0, R));
   });
@@ -116,7 +119,7 @@ describe('days and rent', () => {
     acceptContract(run, 1);
     abandonMission(run, R, payMul);
     expect(run.day).toBe(2);
-    expect(run.cash).toBe(R.startingCash);
+    expect(run.cash).toBe(R.startingCash - R.upkeep);
   });
 
   it('cannot take two contracts at once or play on after the run ends', () => {
@@ -149,5 +152,39 @@ describe('reputation', () => {
     acceptContract(run, 0);
     finishMission(run, { ...win(), conduct: { combatantKills: 0, civilianKills: 0, executions: 0, nonLethal: 2, surrenders: 3 } }, R, payMul, CONFIG.morality);
     expect(run.morality).toBeGreaterThan(-31);
+  });
+});
+
+describe('costs between missions', () => {
+  it('living costs every evening, more with untreated wounds', () => {
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
+    expect(dailyUpkeep(run, R)).toBe(R.upkeep);
+    run.wounds = { arm: 2, leg: 1, torso: 1 };
+    expect(dailyUpkeep(run, R)).toBe(R.upkeep + 4 * R.upkeepPerWound);
+  });
+
+  it('wounds come home from the mission and stay until treated', () => {
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
+    acceptContract(run, 0);
+    finishMission(run, { ...win(), wounds: { arm: 3, leg: 0, torso: 1 } }, R, payMul);
+    expect(run.wounds).toEqual({ arm: 3, leg: 0, torso: 1 });
+    run.cash = 1000;
+    expect(treatWounds(run, 'arm', 2, 70).ok).toBe(true);
+    expect(run.wounds.arm).toBe(1);
+    expect(run.cash).toBe(860);
+    expect(treatWounds(run, 'leg', 1, 70).ok).toBe(false);
+    run.cash = 10;
+    expect(treatWounds(run, 'torso', 1, 110).ok).toBe(false);
+  });
+
+  it('recon is bought per contract and resets with the new board', () => {
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
+    expect(buyRecon(run, 1, 'guards', 40).ok).toBe(true);
+    expect(buyRecon(run, 1, 'guards', 40).ok).toBe(false);
+    expect(run.cash).toBe(R.startingCash - 40);
+    expect(run.recon[1]).toEqual(['guards']);
+    acceptContract(run, 1);
+    finishMission(run, win(), R, payMul);
+    expect(run.recon).toEqual({});
   });
 });

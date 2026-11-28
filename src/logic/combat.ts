@@ -107,6 +107,11 @@ export function stepBullet(
     b.pos = impact;
     const armor = armorHit(c.armor[res.zone.kind], b.round.pv);
     if (armor.absorbed) {
+      // The plate stopped it, but the blow still bruises: a torso wound.
+      if (res.zone.kind === 'chest') {
+        c.wounds.torso = Math.min(cfg.wounds.torso.maxPoints, c.wounds.torso + 1);
+        c.wounds.bleed += 0.5;
+      }
       events.push({ type: 'blocked', point: impact, target: c, zone: res.zone, broke: armor.broke });
       return events;
     }

@@ -81,6 +81,7 @@ export const CONFIG = {
       stumbleImpulse: 140, // px/s sideways kick per stumble
       maxPoints: 6,
     },
+    torso: { maxPoints: 3 }, // armor-stopped chest hits: bleeding, and you cannot sprint
     swayFrequency: 1.6, // Hz-ish base frequency of the aim wobble
   },
 
@@ -208,6 +209,8 @@ export const CONFIG = {
     tierDays: 7,
     startTier: 1,
     logLength: 6, // recent events shown in the hub
+    upkeep: 45, // living costs every evening
+    upkeepPerWound: 8, // painkillers per untreated wound point, per day
   },
 
   /** Mission objectives (see data/objectives.ts). */

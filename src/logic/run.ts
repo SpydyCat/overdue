@@ -20,6 +20,8 @@ export interface RunConfig {
   tierDays: number;
   startTier: number;
   logLength: number;
+  upkeep: number; // living costs per day
+  upkeepPerWound: number; // painkillers per untreated wound point per day
 }
 
 export interface Contract {
@@ -48,7 +50,18 @@ export interface RunState {
   over: GameOver | null;
   kit: Kit; // weapons, ammo and armor
   morality: number; // -100 Fear .. +100 Professionalism
+  wounds: CarriedWounds; // wounds you carry between days until treated
+  recon: Record<number, string[]>; // recon bought for today's contracts (board index -> recon ids)
 }
+
+/** Wound points that last between missions. */
+export interface CarriedWounds {
+  arm: number;
+  leg: number;
+  torso: number; // bleeding
+}
+
+export const noCarriedWounds = (): CarriedWounds => ({ arm: 0, leg: 0, torso: 0 });
 
 export interface MissionOutcome {
   success: boolean;
@@ -56,6 +69,7 @@ export interface MissionOutcome {
   died: boolean;
   reason: string | null; // why it failed (death cause, hostage killed, ...)
   conduct?: Conduct; // what you did, for the Fear / Professionalism scale
+  wounds?: CarriedWounds; // the wounds you came home with
 }
 
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
@@ -122,6 +136,8 @@ export function newRun(
     over: null,
     kit: newKit(shop),
     morality: 0,
+    wounds: noCarriedWounds(),
+    recon: {},
   };
 }
 
@@ -164,6 +180,7 @@ export function finishMission(
       addLog(run, `Day ${run.day}: word gets around (${side}).`, cfg);
     }
   }
+  if (outcome.wounds) run.wounds = { ...outcome.wounds };
   if (outcome.success) {
     run.cash += outcome.payout;
     addLog(run, `Day ${run.day}: job done for ${c.client}, +${money(outcome.payout)}.`, cfg);
@@ -180,6 +197,10 @@ export function abandonMission(run: RunState, cfg: RunConfig, payMul: (d: Diffic
 
 /** Evening: pay rent if due, then move to the next day. */
 export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => number): void {
+  // Living costs come out every evening (you can go into debt; rent day is what evicts you).
+  const upkeep = dailyUpkeep(run, cfg);
+  run.cash = Math.round((run.cash - upkeep) * 100) / 100;
+  addLog(run, `Day ${run.day}: living costs ${money(upkeep)}.`, cfg);
   if (run.day === run.rentDay) {
     const rent = rentAmount(run.rentCycle, cfg);
     if (run.cash < rent) {
@@ -198,6 +219,41 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
   }
   run.day++;
   run.board = generateBoard(run.runSeed, run.day, cfg, payMul);
+  run.recon = {};
+}
+
+/** Food, transport, phone; untreated wounds add painkillers. */
+export function dailyUpkeep(run: RunState, cfg: RunConfig): number {
+  const w = run.wounds ?? noCarriedWounds();
+  return cfg.upkeep + cfg.upkeepPerWound * (w.arm + w.leg + w.torso);
+}
+
+/** Pay the clinic to treat wound points. */
+export function treatWounds(
+  run: RunState,
+  zone: keyof CarriedWounds,
+  points: number,
+  pricePerPoint: number,
+): { ok: true } | { ok: false; reason: string } {
+  const have = run.wounds[zone];
+  const n = Math.min(points, have);
+  if (n <= 0) return { ok: false, reason: 'Nothing to treat' };
+  const cost = n * pricePerPoint;
+  if (run.cash < cost) return { ok: false, reason: `Not enough cash (${money(cost)})` };
+  run.cash -= cost;
+  run.wounds = { ...run.wounds, [zone]: have - n };
+  return { ok: true };
+}
+
+/** Buy recon for one of today's contracts. */
+export function buyRecon(run: RunState, index: number, id: string, price: number): { ok: true } | { ok: false; reason: string } {
+  if (!run.board[index]) return { ok: false, reason: 'No such contract' };
+  const have = run.recon[index] ?? [];
+  if (have.includes(id)) return { ok: false, reason: 'Already bought' };
+  if (run.cash < price) return { ok: false, reason: `Not enough cash (${money(price)})` };
+  run.cash -= price;
+  run.recon = { ...run.recon, [index]: [...have, id] };
+  return { ok: true };
 }
 
 /** Check a parsed save looks like a run we can continue. */

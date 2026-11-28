@@ -49,7 +49,12 @@ export function loadRun(): RunState | null {
   if (current && !current.over) return current;
   const saved = read(RUN_KEY);
   current = isRunState(saved) && !saved.over ? saved : null;
-  if (current) current.morality ??= 0; // saves from before the scale existed
+  if (current) {
+    // Saves from before these existed.
+    current.morality ??= 0;
+    current.wounds ??= { arm: 0, leg: 0, torso: 0 };
+    current.recon ??= {};
+  }
   return current;
 }
 

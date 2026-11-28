@@ -25,17 +25,19 @@ export interface WoundConfig {
     stumbleImpulse: number;
     maxPoints: number;
   };
+  torso: { maxPoints: number }; // blunt trauma from hits your armor stopped: bleeding, no sprinting
   swayFrequency: number;
 }
 
 export interface Wounds {
   arm: number; // points
   leg: number; // points
+  torso: number; // points: bruised and bleeding (armor stopped a chest hit)
   bleed: number; // bleeding intensity, for the blood trail
   zones: string[]; // ids of every zone that has been hit, for display
 }
 
-export const noWounds = (): Wounds => ({ arm: 0, leg: 0, bleed: 0, zones: [] });
+export const noWounds = (): Wounds => ({ arm: 0, leg: 0, torso: 0, bleed: 0, zones: [] });
 
 export interface HitInfo {
   severity: number; // 1..3

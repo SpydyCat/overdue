@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, missionType } from '../data/missionTags';
-import { acceptContract, daysUntilRent, money, rentAmount, type RunState } from '../logic/run';
+import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, money, rentAmount, treatWounds, type RunState } from '../logic/run';
 import { formatSeed } from '../logic/seed';
 import { loadBest, loadRun, saveRun } from '../ui/runStore';
 import { openWorkbench } from '../ui/workbench';
@@ -9,6 +9,11 @@ import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
 import { kitStats, roundsFor, wornArmor } from '../logic/kit';
 import { scaleLabel } from '../logic/morale';
+import { RECON, MEDICAL, type MedicalZone } from '../data/services';
+import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
+import { PREFABS } from '../data/prefabs';
+import { generateBuilding } from '../logic/building';
+import type { SeedInfo } from '../logic/seed';
 
 const DIFF_COLOR: Record<string, string> = { ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', PSB: '#ff5555' };
 
@@ -39,7 +44,8 @@ export class HubScene extends Phaser.Scene {
     const text = (x: number, y: number, s: string, size: number, color = '#d8dde6') =>
       this.add.text(x, y, s, { fontFamily: 'monospace', fontSize: `${size}px`, color });
     text(32, 24, `DAY ${run.day}`, 36, '#ffffff');
-    text(34, 68, `Cash ${money(run.cash)}`, 18, '#8fe388');
+    text(34, 68, `Cash ${money(run.cash)}`, 18, run.cash < 0 ? '#ff6b6b' : '#8fe388');
+    text(34, 92, `Living costs ${money(dailyUpkeep(run, CONFIG.run))}/day`, 11, '#7c8491');
     const rent = rentAmount(run.rentCycle, CONFIG.run);
     const left = daysUntilRent(run);
     const rentLine =
@@ -81,6 +87,31 @@ export class HubScene extends Phaser.Scene {
       text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
       text(x + 14, y + 114, money(c.fee), 22, '#8fe388');
       text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
+      // Recon: buy intel on this job before taking it.
+      const bought = run.recon[i] ?? [];
+      if (bought.includes('guards')) {
+        const intel = this.guardIntel(c.seed);
+        text(x + 140, y + 86, intel[0], 11, '#d8dde6');
+        text(x + 140, y + 102, intel[1], 11, '#8b93a1');
+        text(x + 140, y + 118, intel[2], 11, '#8b93a1');
+      }
+      RECON.forEach((r, k) => {
+        const have = bought.includes(r.id);
+        const bx = x + 14 + k * 130;
+        const by = y + 152;
+        const b = this.add.rectangle(bx + 60, by + 9, 120, 20, have ? 0x1d3a2a : 0x262a32).setStrokeStyle(1, have ? 0x2ecc71 : 0x3a3f4a);
+        text(bx + 60, by + 9, have ? `${r.name} ✓` : `${r.name} ${money(r.price)}`, 11, have ? '#8fe388' : '#d8dde6').setOrigin(0.5);
+        if (!have) {
+          b.setInteractive({ useHandCursor: true });
+          b.on('pointerdown', () => {
+            const res = buyRecon(run, i, r.id, r.price);
+            if (res.ok) {
+              saveRun(run);
+              this.scene.restart();
+            }
+          });
+        }
+      });
       card.on('pointermove', () => this.selected !== i && this.select(i));
       card.on('pointerdown', () => this.take(i));
       this.cards.push(card);
@@ -99,9 +130,35 @@ export class HubScene extends Phaser.Scene {
     text(bx + bw, 424, 'Professionalism', 12, '#7fd3ff').setOrigin(1, 0);
     text(bx, 444, rep <= -20 ? 'Guards tend to run, and raise the alarm.' : rep >= 20 ? 'Guards tend to surrender; people stay calm.' : 'Nobody quite knows what to expect from you.', 12, '#7c8491');
 
+    // ---- clinic: wounds you carry until you pay to treat them
+    text(360, 380, 'CLINIC', 14, '#8b93a1');
+    const zones = Object.keys(MEDICAL) as MedicalZone[];
+    const anyWound = zones.some((z) => run.wounds[z] > 0);
+    if (!anyWound) text(360, 402, 'No wounds. Keep it that way.', 12, '#7c8491');
+    zones.forEach((z, k) => {
+      const pts = run.wounds[z];
+      if (pts <= 0) return;
+      const m = MEDICAL[z];
+      const y = 402 + k * 34;
+      text(360, y, `${m.name}: ${pts} pt${pts === 1 ? '' : 's'}`, 12, '#ffd34d');
+      text(360, y + 15, m.effect, 11, '#7c8491');
+      const price = m.perPoint * pts;
+      const b = this.add.rectangle(560, y + 10, 92, 22, 0x262a32).setStrokeStyle(1, run.cash >= price ? 0x4fc3f7 : 0x3a3f4a);
+      text(560, y + 10, `Treat ${money(price)}`, 11, run.cash >= price ? '#ffffff' : '#5f6672').setOrigin(0.5);
+      if (run.cash >= price) {
+        b.setInteractive({ useHandCursor: true });
+        b.on('pointerdown', () => {
+          if (treatWounds(run, z, pts, m.perPoint).ok) {
+            saveRun(run);
+            this.scene.restart();
+          }
+        });
+      }
+    });
+
     // ---- recent events
     text(32, 380, 'RECENTLY', 14, '#8b93a1');
-    run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line.length > 64 ? line.slice(0, 63) + '…' : line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
+    run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line.length > 40 ? line.slice(0, 39) + '…' : line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
     text(W - 32, H - 24, '1-3 or click to take a contract  |  W workbench  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
 
     const kb = this.input.keyboard!;
@@ -133,6 +190,16 @@ export class HubScene extends Phaser.Scene {
     );
   }
 
+  /** Guard count recon: how many, what they carry, what they wear. */
+  private guardIntel(seed: SeedInfo): string[] {
+    const b = generateBuilding(seed, CONFIG.building, CONFIG.difficulty[seed.difficulty], PREFABS, CONFIG.civilians);
+    const kit = ENEMY_KITS[seed.difficulty];
+    const guns = kit.weapons.map(([id]) => ENEMY_WEAPONS[id].weapon === 'rifle' ? 'rifles' : ENEMY_WEAPONS[id].parts.action ? 'SMGs' : 'pistols');
+    const armor = kit.armor.length ? kit.armor.map((id) => `${ARMOR_BY_ID[id].zone} T${ARMOR_BY_ID[id].tier}`).join(', ') : 'no armor';
+    const civs = b.data.civilians?.length ? `, ${b.data.civilians.length} civilians` : '';
+    return [`${b.data.guards.length} guards${civs}`, [...new Set(guns)].join(', '), armor];
+  }
+
   private select(i: number): void {
     this.selected = i;
     this.cards.forEach((c, j) => c.setStrokeStyle(2, j === i ? 0x4fc3f7 : 0x3a3f4a).setFillStyle(j === i ? 0x2a2e37 : 0x22252c));
@@ -142,6 +209,6 @@ export class HubScene extends Phaser.Scene {
     if (!this.run.board[i]) return;
     const c = acceptContract(this.run, i);
     saveRun(this.run); // saved with the contract active, so quitting mid-mission counts as walking away
-    this.scene.start('Game', { seed: c.seed, mode: 'run' });
+    this.scene.start('Game', { seed: c.seed, mode: 'run', recon: this.run.recon[i] ?? [] });
   }
 }

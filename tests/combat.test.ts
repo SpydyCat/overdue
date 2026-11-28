@@ -110,6 +110,18 @@ describe('armor', () => {
     expect(t.armor[z]!.durability).toBe(t.armor[z]!.max - 1);
   });
 
+  it('a chest hit the armor stops still leaves a torso wound (bleeding)', () => {
+    let torso = 0;
+    for (let seed = 0; seed < 40 && torso === 0; seed++) {
+      const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
+      const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0, armorSet(full(4)));
+      const ev = stepBullet(spawnBullet(shooter, 0, 1600, { ...DEFAULT_ROUND, pv: 1 }), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
+      const e = ev.find((x) => x.type === 'blocked');
+      if (e && e.type === 'blocked' && e.zone.kind === 'chest') torso = t.wounds.torso;
+    }
+    expect(torso).toBe(1);
+  });
+
   it('broken armor protects nothing', () => {
     const { ev } = shoot(1, full(4).map((a) => ({ ...a, durability: 0 })));
     expect(ev.type).toBe('hit');
