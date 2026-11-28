@@ -52,7 +52,7 @@ import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { Rng } from '../logic/rng';
-import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
+import { canSee, nearbyBlockers, padPolygon, visionPolygon, type VisionConfig } from '../logic/vision';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
 import { atDistance, sfx, toggleMute } from '../ui/sfx';
@@ -240,6 +240,8 @@ export class GameScene extends Phaser.Scene {
   /** Your vision: a dark layer over the map with the cone you can see cut out of it. */
   private fogRect!: Phaser.GameObjects.Rectangle;
   private fogMaskGfx!: Phaser.GameObjects.Graphics;
+  /** Walls, cover and doors only draw where you can see them (your view pushed out a tile). */
+  private wallMaskGfx!: Phaser.GameObjects.Graphics;
   private seen = new Set<Character>(); // people you can see this frame
   private revealAll = false; // the result screen shows everyone
   private lightBrush!: Phaser.GameObjects.Graphics;
@@ -376,18 +378,22 @@ export class GameScene extends Phaser.Scene {
     this.drawFloor();
     this.stainGfx = this.add.graphics().setDepth(1);
 
+    this.wallMaskGfx = this.make.graphics({}, false);
+    const wallMask = this.wallMaskGfx.createGeometryMask();
     const walls = this.physics.add.staticGroup();
     for (const w of this.room.walls) {
-      walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4));
+      walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4).setMask(wallMask));
     }
     // Outdoor cover is already in the wall bodies; paint it so it reads as cars and bins, not building.
     for (const c of this.room.cover) {
       this.add
         .rectangle(c.x + c.w / 2, c.y + c.h / 2, c.w - 2, c.h - 2, CONFIG.colors.cover)
         .setStrokeStyle(1, 0x000000, 0.5)
-        .setDepth(4);
+        .setDepth(4)
+        .setMask(wallMask);
     }
     const doorBlocks = this.createDoors();
+    for (const d of this.doors) d.gfx.setMask(wallMask);
 
     this.createPlayer(walls);
     this.physics.add.collider(this.playerProxy, doorBlocks);
@@ -1166,10 +1172,18 @@ export class GameScene extends Phaser.Scene {
     for (const d of this.drops) d.view.setVisible(all || canSee(o, f, d.pos, 4, cfg, near));
     this.fogRect.setVisible(!all);
     const g = this.fogMaskGfx;
+    const wg = this.wallMaskGfx;
     g.clear();
-    if (all) return;
+    wg.clear();
+    wg.fillStyle(0xffffff, 1);
+    if (all) {
+      wg.fillRect(0, 0, this.room.widthPx, this.room.heightPx);
+      return;
+    }
+    const poly = visionPolygon(o, f, cfg, near);
     g.fillStyle(0xffffff, 1);
-    g.fillPoints(visionPolygon(o, f, cfg, near), true);
+    g.fillPoints(poly, true);
+    wg.fillPoints(padPolygon(o, poly, CONFIG.tileSize), true);
   }
 
   /** Your aim wobble right now, in radians: the weapon's sway, wounds, armor and bipod. */

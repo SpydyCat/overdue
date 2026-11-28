@@ -79,3 +79,14 @@ export function visionPolygon(o: Vec2, facing: number, cfg: VisionConfig, blocke
   }
   return pts;
 }
+
+/**
+ * The vision polygon pushed `pad` px further out along each ray, so the walls that stopped the
+ * rays fall inside it. Used to show only the walls you can actually see.
+ */
+export function padPolygon(o: Vec2, pts: readonly Vec2[], pad: number): Vec2[] {
+  return pts.map((p) => {
+    const d = Math.hypot(p.x - o.x, p.y - o.y) || 1;
+    return { x: p.x + ((p.x - o.x) / d) * pad, y: p.y + ((p.y - o.y) / d) * pad };
+  });
+}
