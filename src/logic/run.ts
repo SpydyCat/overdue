@@ -7,6 +7,7 @@ import { CLIENTS } from '../data/clients';
 import { DIFFICULTIES, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
 import { newKit, type Kit, type ShopConfig } from './kit';
 import { contractFee } from './mission';
+import { applyShift, scaleShift, type Conduct, type MoralityConfig } from './morale';
 import { Rng } from './rng';
 import { baseCode, deriveSeed, type SeedInfo } from './seed';
 
@@ -46,6 +47,7 @@ export interface RunState {
   log: string[];
   over: GameOver | null;
   kit: Kit; // weapons, ammo and armor
+  morality: number; // -100 Fear .. +100 Professionalism
 }
 
 export interface MissionOutcome {
@@ -53,6 +55,7 @@ export interface MissionOutcome {
   payout: number; // total, including bonuses
   died: boolean;
   reason: string | null; // why it failed (death cause, hostage killed, ...)
+  conduct?: Conduct; // what you did, for the Fear / Professionalism scale
 }
 
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
@@ -118,6 +121,7 @@ export function newRun(
     log: [`Day 1. Rent of ${money(rentAmount(0, cfg))} is due at the end of day ${cfg.rentEvery}.`],
     over: null,
     kit: newKit(shop),
+    morality: 0,
   };
 }
 
@@ -142,6 +146,7 @@ export function finishMission(
   outcome: MissionOutcome,
   cfg: RunConfig,
   payMul: (d: DifficultyCode) => number,
+  morality?: MoralityConfig,
 ): void {
   const c = run.active;
   if (!c) throw new Error('no active contract');
@@ -150,6 +155,14 @@ export function finishMission(
     run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1 };
     addLog(run, `Day ${run.day}: killed on the job.`, cfg);
     return;
+  }
+  if (outcome.conduct && morality) {
+    const shift = scaleShift(outcome.conduct, outcome.success, morality);
+    run.morality = applyShift(run.morality ?? 0, shift, morality);
+    if (shift !== 0) {
+      const side = shift > 0 ? `Professionalism +${shift}` : `Fear +${-shift}`;
+      addLog(run, `Day ${run.day}: word gets around (${side}).`, cfg);
+    }
   }
   if (outcome.success) {
     run.cash += outcome.payout;

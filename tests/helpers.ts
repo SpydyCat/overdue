@@ -24,7 +24,7 @@ export function combatCfg(): CombatConfig {
 export function building(seedText: string): Building {
   const parsed = parseSeedString(seedText);
   if (!parsed.ok) throw new Error(parsed.error);
-  return generateBuilding(parsed.seed, CONFIG.building, CONFIG.difficulty[parsed.seed.difficulty], PREFABS);
+  return generateBuilding(parsed.seed, CONFIG.building, CONFIG.difficulty[parsed.seed.difficulty], PREFABS, CONFIG.civilians);
 }
 
 /** Fire `n` bullets from random directions with random lateral offsets across the hit circle. */

@@ -7,6 +7,7 @@
 // Random streams (see logic/seed.ts):
 //   layout  <- base code only:          rooms, doors, objective spot, entrances, yard, spawn, exit
 //   guards  <- base code + difficulty:  guard count, posts, patrols
+//   civilians <- base code only:        whether there are any, and where
 // so changing the difficulty or mission tag keeps the same building.
 import type { PrefabData } from '../data/prefabs';
 import type { GuardSpawn, RoomData } from '../data/rooms';
@@ -77,6 +78,7 @@ export function generateBuilding(
   p: BuildingParams,
   diff: DifficultyParams,
   prefabs: readonly PrefabData[],
+  civ: { chance: number; count: readonly [number, number] } = { chance: 0, count: [0, 0] },
 ): Building {
   const layout = new Rng(deriveSeed(seed.base, 'layout'));
   const cols = layout.int(p.cols[0], p.cols[1]);
@@ -285,11 +287,25 @@ export function generateBuilding(
     placed++;
   }
 
-  // ---- guards: one always watches the objective, the rest spread over the building
-  const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}`));
   const allDoors = [...doors, ...entrances.map((e) => e.tile)];
   const nearDoor = ([x, y]: Tile) => allDoors.some(([dx, dy]) => Math.abs(dx - x) <= 1 && Math.abs(dy - y) <= 1);
   const taken = new Set([key(objective)]);
+  // ---- civilians (before guards, so they depend on the seed code only, not the difficulty)
+  const cRng = new Rng(deriveSeed(seed.base, 'civilians'));
+  const civilians: Tile[] = [];
+  if (cRng.next() < civ.chance) {
+    const n = cRng.int(civ.count[0], civ.count[1]);
+    for (const t of cRng.shuffle(rooms.flatMap((r) => r.floor.filter((f) => !nearDoor(f))))) {
+      if (civilians.length >= n) break;
+      if (taken.has(key(t))) continue;
+      taken.add(key(t));
+      civilians.push(t);
+    }
+  }
+
+
+  // ---- guards: one always watches the objective, the rest spread over the building
+  const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}`));
   const count = Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom));
   const postsIn = (rs: PlacedRoom[]) => [
     ...gRng.shuffle(rs.flatMap((r) => r.guardSpots.map((t) => ({ t, room: r.id })))),
@@ -315,7 +331,7 @@ export function generateBuilding(
   grid[spawn[1]][spawn[0]] = 'P';
   grid[exit[1]][exit[0]] = 'X';
   return {
-    data: { id: formatSeed(seed), rows: grid.map((r) => r.join('')), guards, objective },
+    data: { id: formatSeed(seed), rows: grid.map((r) => r.join('')), guards, objective, civilians },
     cols,
     rows,
     rooms,

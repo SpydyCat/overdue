@@ -40,6 +40,7 @@ export const CONFIG = {
     weapon: 0x222222,
     target: { chest: 0x8e44ad, arm: 0xa569bd, leg: 0x4a235a, head: 0xd6b48c }, // assassination target
     hostage: { chest: 0xd5d8dc, arm: 0xe5e7e9, leg: 0x7b7d7d, head: 0xe0c09a },
+    civilian: { chest: 0x8fa36b, arm: 0xa9bb87, leg: 0x4d5a39, head: 0xe0c09a },
     equipment: 0x2c7a7b, // the thing to destroy
   },
 
@@ -103,6 +104,8 @@ export const CONFIG = {
     searchRadius: 220, // px around the last known position
     searchPause: 1.2, // s looking around at each search spot
     allyAlertRadius: 320, // px, guards that become alert warn others within this radius
+    fleeShoutEvery: 2.5, // s, a fleeing guard shouts the alarm this often
+    fleeSpeedMul: 1.1, // fleeing guards run a little faster
     friendlyFireMargin: 6, // px beyond an ally's hit radius that blocks a guard's shot
   },
 
@@ -138,6 +141,57 @@ export const CONFIG = {
     interactRadius: 44, // px from door centre for E to work
     guardOpenRadius: 30, // px, a moving guard opens a closed door this close
     blockedRadius: 20, // px, a door will not close on someone standing in it
+  },
+
+  /** Enemy morale (logic/morale.ts). Morale runs 0..100; a guard breaks below the breaking point. */
+  morale: {
+    base: 60,
+    spread: 15, // starting morale is base +- spread
+    allyDeathSeen: 25, // seeing an ally killed (within witnessRange, in sight)
+    wounded: 15, // hit in a limb
+    blocked: 5, // shot but the armor held
+    disarmed: 25,
+    knockedDown: 20,
+    alonePerSecond: 6, // while alert, seeing you, with no living ally within aloneRadius
+    aloneRadius: 8, // tiles
+    witnessRange: 9, // tiles
+    threshold: 30, // breaking point at a neutral reputation
+    thresholdPerScale: 0.25, // a stronger reputation either way breaks them sooner
+    surrenderBase: 0.5, // chance to surrender (vs flee) at a neutral reputation
+    surrenderPerScale: 1 / 150, // per point towards Professionalism
+    minChance: 0.1,
+    maxChance: 0.9,
+    tieSeconds: 1.5, // hold E to tie up a surrendered or knocked-down enemy
+  },
+
+  /** The Fear (-100) to Professionalism (+100) scale: how much each act moves it after a mission. */
+  morality: {
+    combatantKill: -4,
+    civilianKill: -15, // weighted more heavily
+    executed: -10, // killing someone who had surrendered or was tied up
+    nonLethal: 5,
+    surrender: 6,
+    cleanSuccess: 5, // job done without killing anyone
+    min: -100,
+    max: 100,
+  },
+
+  /** Civilians (logic/civilian.ts). Placed from the seed code, so the layout stays the same. */
+  civilians: {
+    chance: 0.5, // chance a building has any
+    count: [2, 5] as [number, number],
+    walkSpeed: 55,
+    fleeSpeed: 150,
+    wanderRadius: 90, // px
+    wanderPause: [1.5, 5] as [number, number],
+    screamEvery: 2, // s
+    screamRadius: 7, // tiles: guards hear a fleeing civilian's scream
+    witnessRange: 9, // tiles: seeing a body frightens them
+    cowerBase: 0.5,
+    cowerPerScale: 1 / 150,
+    minChance: 0.1,
+    maxChance: 0.9,
+    waypointReach: 6,
   },
 
   /** A run: one contract per day, rent every few days. */

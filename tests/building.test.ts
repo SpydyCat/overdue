@@ -130,6 +130,7 @@ describe('building generation over 200 seeds', () => {
         clearShot: () => true,
         findPath: () => null,
         randomFloorNear: () => null,
+        exitPoint: () => null,
         rng: new Rng(1),
       };
       const objectiveTiles = new Set(b.rooms[b.objectiveRoom].floor.map((t) => t.join(',')));

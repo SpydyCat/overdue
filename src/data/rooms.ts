@@ -21,4 +21,6 @@ export interface RoomData {
   guards: GuardSpawn[];
   /** Where the mission objective sits (intel item, target, ...). */
   objective?: [number, number];
+  /** Civilians standing about (tile coordinates). */
+  civilians?: [number, number][];
 }

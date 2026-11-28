@@ -6,7 +6,11 @@ import { turnToward, wrapAngle } from './geometry';
 import type { Vec2 } from './movement';
 import type { Rng } from './rng';
 
-export type GuardState = 'idle' | 'patrol' | 'suspicious' | 'alert' | 'search';
+export type GuardState = 'idle' | 'patrol' | 'suspicious' | 'alert' | 'search' | 'flee' | 'surrender' | 'tied';
+
+/** States in which a guard has given up fighting: they ignore noises and alarms. */
+export const BROKEN_STATES: readonly GuardState[] = ['flee', 'surrender', 'tied'];
+export const isBroken = (g: Guard) => BROKEN_STATES.includes(g.state);
 
 export interface AiConfig {
   closeSenseRadius: number;
@@ -27,6 +31,8 @@ export interface AiConfig {
   searchRadius: number;
   searchPause: number;
   allyAlertRadius: number;
+  fleeShoutEvery: number;
+  fleeSpeedMul: number;
 }
 
 export interface Noise {
@@ -40,6 +46,8 @@ export interface AiWorld {
   /** False when another guard stands in the line of fire from `shooter` to `target`. */
   clearShot(shooter: Guard, target: Vec2): boolean;
   findPath(from: Vec2, to: Vec2): Vec2[] | null;
+  /** The nearest way off the map from here, for fleeing. */
+  exitPoint(from: Vec2): Vec2 | null;
   /** A reachable floor point within `radius` of `centre`, or null. */
   randomFloorNear(centre: Vec2, radius: number): Vec2 | null;
   rng: Rng;
@@ -70,6 +78,10 @@ export interface Guard {
   seesTarget: boolean;
   /** Set when the guard becomes alert by itself; propagateAlerts() warns allies and clears it. */
   shouldWarnAllies: boolean;
+  morale: number; // 0..100; breaking point depends on the Fear / Professionalism scale
+  escaped: boolean; // fled off the map
+  fleeGoal: Vec2 | null;
+  shoutTimer: number; // fleeing guards shout the alarm every few seconds
 }
 
 export function makeGuard(
@@ -103,6 +115,10 @@ export function makeGuard(
     cooldown: 0,
     seesTarget: false,
     shouldWarnAllies: false,
+    morale: 100,
+    escaped: false,
+    fleeGoal: null,
+    shoutTimer: 0,
   };
 }
 
@@ -145,7 +161,7 @@ function setState(g: Guard, s: GuardState): void {
 
 /** Become alert with a known target position. `self` = this guard noticed it, so it warns allies. */
 export function makeAlert(g: Guard, at: Vec2, self: boolean): void {
-  if (!g.char.alive) return;
+  if (!g.char.alive || isBroken(g)) return;
   g.awareness = 1;
   g.lastKnown = { ...at };
   if (g.state !== 'alert') {
@@ -175,7 +191,7 @@ function backToCalm(g: Guard): void {
 
 /** A guard hears a noise. Alert guards only care about noises you made. */
 export function hearNoise(g: Guard, noise: Noise, cfg: AiConfig): boolean {
-  if (!g.char.alive || dist(g.char.pos, noise.pos) > noise.radius) return false;
+  if (!g.char.alive || isBroken(g) || dist(g.char.pos, noise.pos) > noise.radius) return false;
   if (g.state === 'alert') {
     if (!g.seesTarget && noise.source === 'player') g.lastKnown = { ...noise.pos };
     return true;
@@ -203,7 +219,7 @@ export function propagateAlerts(guards: readonly Guard[], radius: number): Guard
     src.shouldWarnAllies = false;
     if (!src.char.alive || !src.lastKnown) continue;
     for (const g of guards) {
-      if (g === src || !g.char.alive || g.state === 'alert') continue;
+      if (g === src || !g.char.alive || g.state === 'alert' || isBroken(g)) continue;
       if (dist(g.char.pos, src.char.pos) > radius) continue;
       makeAlert(g, src.lastKnown, false);
       warned.push(g);
@@ -240,6 +256,20 @@ function lookAround(g: Guard, cfg: AiConfig, dt: number): void {
   g.char.facing = turnToward(g.char.facing, want, cfg.calmTurnSpeed * dt);
 }
 
+/** Give up: run for it, or surrender (drops the weapon). */
+export function breakGuard(g: Guard, how: 'flee' | 'surrender', world: AiWorld): void {
+  if (!g.char.alive || isBroken(g)) return;
+  setState(g, how);
+  g.path = [];
+  g.focus = null;
+  if (how === 'flee') {
+    g.fleeGoal = world.exitPoint(g.char.pos);
+    g.shoutTimer = 0;
+  } else {
+    g.char.armed = false;
+  }
+}
+
 export interface AiOutput {
   velocity: Vec2;
   fire: boolean;
@@ -251,6 +281,25 @@ const STILL: Vec2 = { x: 0, y: 0 };
  * One frame of guard behaviour. `speedMul` comes from leg wounds.
  * Mutates the guard (state, facing, timers); the caller applies velocity and fires.
  */
+function updateBroken(g: Guard, world: AiWorld, cfg: AiConfig, dt: number): AiOutput {
+  const run = cfg.runSpeed;
+  if (g.state === 'flee') {
+    g.shoutTimer -= dt;
+    if (g.shoutTimer <= 0 && g.lastKnown) {
+      g.shoutTimer = cfg.fleeShoutEvery;
+      g.shouldWarnAllies = true;
+    }
+    const v = g.fleeGoal ? moveTo(g, g.fleeGoal, run * cfg.fleeSpeedMul, world, cfg) : null;
+    if (!v) {
+      g.escaped = true;
+      return { velocity: STILL, fire: false };
+    }
+    faceMovement(g, v, g.type.turnSpeed, dt);
+    return { velocity: v, fire: false };
+  }
+  return { velocity: STILL, fire: false };
+}
+
 export function updateGuard(
   g: Guard,
   target: { pos: Vec2; alive: boolean },
@@ -269,6 +318,7 @@ export function updateGuard(
   // ---- perception
   const sees = target.alive && guardCanSee(g, target.pos, world, cfg);
   g.seesTarget = sees;
+  if (isBroken(g)) return updateBroken(g, world, cfg, dt);
   if (sees) {
     g.sinceSeen = 0;
     g.reaction += dt;
@@ -364,6 +414,11 @@ export function updateGuard(
       g.awareness = cfg.suspiciousThreshold;
       return { velocity: STILL, fire: false };
     }
+
+    case 'flee':
+    case 'surrender':
+    case 'tied':
+      return updateBroken(g, world, cfg, dt);
 
     case 'search': {
       g.searchTimer -= dt;

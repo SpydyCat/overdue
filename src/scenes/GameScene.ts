@@ -17,6 +17,7 @@ import { continueRun, loadRun, payMul } from '../ui/runStore';
 import { abandonMission, finishMission } from '../logic/run';
 import {
   guardCanSee,
+  isBroken,
   lineOfFireClear,
   hearNoise,
   makeGuard,
@@ -52,6 +53,8 @@ import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { Rng } from '../logic/rng';
 import { aimSway, applyHit, stumble, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
+import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
+import { noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
 type WasdKeys = Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
 type Palette = { chest: number; arm: number; leg: number; head: number };
@@ -65,6 +68,9 @@ const STATE_COLOR: Record<GuardState, number> = {
   suspicious: 0xffd34d,
   search: 0xffa23d,
   alert: 0xff4040,
+  flee: 0xff9f43,
+  surrender: 0xffffff,
+  tied: 0x888888,
 };
 
 /** A guard (or the assassination target) plus its Phaser objects. */
@@ -89,6 +95,15 @@ interface PlayerGun {
   gun: GunState;
   startRounds: number;
   supShots: number; // shots fired through the suppressor this mission
+}
+
+/** A civilian and their Phaser objects. */
+interface CivilianView {
+  civ: Civilian;
+  body: Phaser.Physics.Arcade.Body;
+  view: Phaser.GameObjects.Container;
+  gfx: Phaser.GameObjects.Graphics;
+  marker: Phaser.GameObjects.Text;
 }
 
 /** Rescue missions: the hostage, tied up until freed, then following you. */
@@ -184,6 +199,14 @@ export class GameScene extends Phaser.Scene {
   private shotBuffer = 0; // s left in which a click still fires once the gun can
 
   private enemies: EnemyView[] = [];
+  private civilians: CivilianView[] = [];
+  private civWorld!: CivilianWorld;
+  /** Fear (-100) to Professionalism (+100): your reputation, which shapes how people react. */
+  private reputation = 0;
+  private conduct: Conduct = noConduct();
+  private knockedDown = new Set<Character>(); // enemies you have knocked down at some point
+  private mourned = new Set<Character>(); // deaths already witnessed
+  private tiedFrom = new Map<Character, 'surrender' | 'down'>();
   private bullets: Bullet[] = [];
   private impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
   private drops: DroppedWeapon[] = [];
@@ -231,6 +254,12 @@ export class GameScene extends Phaser.Scene {
     this.elapsed = 0;
     this.shotBuffer = 0;
     this.enemies = [];
+    this.civilians = [];
+    this.reputation = this.mode === 'run' ? (loadRun()?.morality ?? 0) : 0;
+    this.conduct = noConduct();
+    this.knockedDown = new Set();
+    this.mourned = new Set();
+    this.tiedFrom = new Map();
     this.bullets = [];
     this.drops = [];
     this.noises = [];
@@ -254,7 +283,7 @@ export class GameScene extends Phaser.Scene {
       impactScatter: CONFIG.body.impactScatter,
       wounds: CONFIG.wounds,
     };
-    const building = generateBuilding(this.seed, CONFIG.building, CONFIG.difficulty[this.seed.difficulty], PREFABS);
+    const building = generateBuilding(this.seed, CONFIG.building, CONFIG.difficulty[this.seed.difficulty], PREFABS, CONFIG.civilians);
     this.room = parseRoom(building.data, CONFIG.tileSize);
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
@@ -279,6 +308,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.playerProxy, doorBlocks);
     this.createEnemies(walls, doorBlocks);
     this.createObjective(walls, doorBlocks);
+    this.createCivilians(walls, doorBlocks);
 
     this.bulletGfx = this.add.graphics().setDepth(6);
     this.lightGfx = this.add.graphics().setDepth(3);
@@ -461,6 +491,7 @@ export class GameScene extends Phaser.Scene {
           CONFIG.enemy.hitRadius + CONFIG.ai.friendlyFireMargin,
         ),
       findPath: (from, to) => findPath(this.room, this.room.walls, ts, from, to, clearance),
+      exitPoint: (from) => this.nearestExit(from),
       randomFloorNear: (c, r) => {
         for (let i = 0; i < 20; i++) {
           const p = { x: c.x + this.rng.range(-r, r), y: c.y + this.rng.range(-r, r) };
@@ -474,6 +505,45 @@ export class GameScene extends Phaser.Scene {
       },
       rng: this.rng,
     };
+  }
+
+  /** The closest point on the edge of the map: where anyone fleeing heads. */
+  private nearestExit(from: Vec2): Vec2 | null {
+    let best: Vec2 | null = null;
+    let bestD = Infinity;
+    for (const e of this.room.exits) {
+      const d = Math.hypot(e.x - from.x, e.y - from.y);
+      if (d < bestD) (best = e), (bestD = d);
+    }
+    return best;
+  }
+
+  private createCivilians(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
+    this.civWorld = {
+      findPath: (a, b) => this.world.findPath(a, b),
+      randomFloorNear: (c, r) => this.world.randomFloorNear(c, r),
+      exitPoint: (from) => this.nearestExit(from),
+      rng: this.rng,
+    };
+    this.room.civilians.forEach((pos, i) => {
+      const char = makeCharacter(`civ${i}`, 'civilian', pos, this.rng.range(-Math.PI, Math.PI), CONFIG.enemy.hitRadius, 0);
+      char.armed = false;
+      const proxy = this.add.circle(pos.x, pos.y, CONFIG.enemy.collisionRadius, 0x000000, 0);
+      this.physics.add.existing(proxy);
+      const body = proxy.body as Phaser.Physics.Arcade.Body;
+      body.setCircle(CONFIG.enemy.collisionRadius);
+      body.setCollideWorldBounds(true);
+      this.physics.add.collider(proxy, walls);
+      this.physics.add.collider(proxy, doorBlocks);
+      const gfx = this.add.graphics();
+      const view = this.add.container(pos.x, pos.y, [gfx]).setDepth(5);
+      const marker = this.add
+        .text(pos.x, pos.y - 24, '', { fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', stroke: '#000000', strokeThickness: 3 })
+        .setOrigin(0.5)
+        .setDepth(8);
+      this.redraw(char, gfx, CONFIG.colors.civilian);
+      this.civilians.push({ civ: makeCivilian(char), body, view, gfx, marker });
+    });
   }
 
   private createPlayer(walls: Phaser.Physics.Arcade.StaticGroup): void {
@@ -535,6 +605,7 @@ export class GameScene extends Phaser.Scene {
     const weapon = this.enemyWeapon();
     const rpm = weapon.stats.mode === 'auto' ? weapon.stats.autoRate : weapon.stats.rate;
     const guard = makeGuard(char, name, type, 60 / rpm, spawn.route);
+    guard.morale = startingMorale(CONFIG.morale, this.rng);
 
     const proxy = this.add.circle(spawn.pos.x, spawn.pos.y, e.collisionRadius, 0x000000, 0);
     this.physics.add.existing(proxy);
@@ -660,6 +731,7 @@ export class GameScene extends Phaser.Scene {
     const toYou = Math.atan2(this.player.pos.y - c.pos.y, this.player.pos.x - c.pos.x);
     const behind = Math.abs(Phaser.Math.Angle.Wrap(toYou - c.facing)) > Math.PI / 2;
     if (behind) {
+      this.recordKill(c);
       c.alive = false;
       c.deathCause = 'Bayonet';
       this.floatText(c.pos, 'STAB', '#ff5555');
@@ -668,6 +740,7 @@ export class GameScene extends Phaser.Scene {
       const res = resolveHit(ZONES, AREAS, { x: 0, y: 0 }, CONFIG.body.impactRadius, this.rng);
       if (res.zone) {
         const out = applyMeleeHit(c, res.zone.kind, res.zone.id, this.rng);
+        if (out) this.recordKill(c);
         this.floatText(c.pos, out ? `${ZONE_LABEL[res.zone.kind]}!` : ZONE_LABEL[res.zone.kind], '#ff5555');
       }
       onAttacked(victim.guard, this.player.pos);
@@ -715,9 +788,10 @@ export class GameScene extends Phaser.Scene {
     applyUsage(run.kit, this.kitUsage());
     finishMission(
       run,
-      { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason },
+      { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason, conduct: this.finalConduct() },
       CONFIG.run,
       payMul,
+      CONFIG.morality,
     );
     continueRun(this, run);
   }
@@ -792,7 +866,9 @@ export class GameScene extends Phaser.Scene {
     if (this.player.alive) this.updatePlayer(dt, aim);
     else this.playerBody.setVelocity(0, 0);
 
+    for (const c of this.civilians) c.civ.char.pos = { x: c.body.center.x, y: c.body.center.y };
     for (const e of this.enemies) this.updateEnemy(e, dt);
+    for (const c of this.civilians) this.updateCivilianView(c, dt);
     propagateAlerts(
       this.enemies.map((e) => e.guard),
       CONFIG.ai.allyAlertRadius,
@@ -926,6 +1002,15 @@ export class GameScene extends Phaser.Scene {
     const out = updateGuard(g, this.player, this.world, CONFIG.ai, dt, speedMul);
     e.body.setVelocity(out.velocity.x, out.velocity.y);
     this.openDoorsInWay(g.char.pos, out.velocity);
+    // Alone against you: nerves fray.
+    if (g.state === 'alert' && g.seesTarget) {
+      const near = CONFIG.morale.aloneRadius * CONFIG.tileSize;
+      const allies = this.enemies.some(
+        (o) => o !== e && o.guard.char.alive && !isBroken(o.guard) && Math.hypot(o.guard.char.pos.x - g.char.pos.x, o.guard.char.pos.y - g.char.pos.y) <= near,
+      );
+      if (!allies) this.shake(e, CONFIG.morale.alonePerSecond * dt);
+    }
+    if (g.escaped) this.escaped(e);
     const sway = aimSway(this.elapsed, e.stats.sway, g.char.wounds, CONFIG.wounds, g.char.swayPhase);
     if (out.fire) {
       const spread = e.stats.spread * woundSpreadMul(g.char.wounds, CONFIG.wounds) + (g.type.extraSpread * 180) / Math.PI;
@@ -946,13 +1031,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   private allCharacters(): Character[] {
-    return [this.player, ...this.enemies.map((e) => e.guard.char), ...(this.hostage ? [this.hostage.char] : [])];
+    return [
+      this.player,
+      ...this.enemies.map((e) => e.guard.char),
+      ...this.civilians.map((c) => c.civ.char),
+      ...(this.hostage ? [this.hostage.char] : []),
+    ];
   }
 
   // ---------------------------------------------------------------- objectives
 
   /** What holding E would do right now, if anything. */
-  private interaction(): { kind: 'plant' | 'untie'; at: Vec2; seconds: number } | null {
+  private interaction(): { kind: 'plant' | 'untie' | 'tie'; at: Vec2; seconds: number; who?: EnemyView } | null {
     if (!this.player.alive || this.mission.status !== 'active') return null;
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     const step = currentStep(this.mission).id;
@@ -962,6 +1052,11 @@ export class GameScene extends Phaser.Scene {
     if (step === 'free' && this.hostage && this.hostage.char.alive && near(this.hostage.char.pos)) {
       return { kind: 'untie', at: this.hostage.char.pos, seconds: CONFIG.mission.untieSeconds };
     }
+    // Tie up an enemy who has surrendered or is knocked down.
+    const who = this.enemies.find(
+      (e) => e.guard.char.alive && e.guard.state !== 'tied' && (e.guard.state === 'surrender' || e.guard.char.downFor > 0) && near(e.guard.char.pos),
+    );
+    if (who) return { kind: 'tie', at: who.guard.char.pos, seconds: CONFIG.morale.tieSeconds, who };
     return null;
   }
 
@@ -979,7 +1074,8 @@ export class GameScene extends Phaser.Scene {
       if (t >= 1) {
         this.holdTime = 0;
         if (act.kind === 'plant') this.plantCharge();
-        else this.freeHostage();
+        else if (act.kind === 'untie') this.freeHostage();
+        else this.tieUp(act.who!);
       }
     } else {
       this.holdTime = 0;
@@ -1039,10 +1135,111 @@ export class GameScene extends Phaser.Scene {
       if (!hasLineOfSight(eq.pos, c.pos, this.room.walls)) continue;
       c.alive = false;
       c.deathCause = 'Caught in the blast';
+      if (c !== this.player) this.recordKill(c);
       this.afterHit(c);
     }
     this.emitNoise({ pos: eq.pos, radius: CONFIG.mission.blastNoiseRadius, source: 'impact' });
     completeStep(this.mission, 'detonate');
+  }
+
+  /** Tied up: out of the fight for good, and no blood spilled. */
+  private tieUp(e: EnemyView): void {
+    const g = e.guard;
+    this.tiedFrom.set(g.char, g.state === 'surrender' ? 'surrender' : 'down');
+    if (g.char.armed) this.dropWeapon(g.char);
+    g.char.armed = false;
+    g.state = 'tied';
+    g.char.downFor = 0;
+    g.path = [];
+    this.floatText(g.char.pos, 'TIED UP', '#cccccc');
+    this.afterHit(g.char);
+  }
+
+  // ---------------------------------------------------------------- morale and civilians
+
+  /** Lower a guard's morale; they may run or surrender. */
+  private shake(e: EnemyView, amount: number): void {
+    const g = e.guard;
+    const how = shakeMorale(g, amount, this.reputation, CONFIG.morale, this.rng, this.world);
+    if (!how) return;
+    if (how === 'flee') {
+      g.lastKnown ??= { ...this.player.pos }; // they shout about you on the way out
+      this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 16 }, 'RUNS', '#ff9f43');
+    } else {
+      this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 16 }, 'SURRENDERS', '#ffffff');
+      this.dropWeapon(g.char);
+    }
+  }
+
+  /** A fleeing enemy got off the map. */
+  private escaped(e: EnemyView): void {
+    if (!e.view.visible) return;
+    e.view.setVisible(false);
+    e.marker.setVisible(false);
+    e.body.setVelocity(0, 0);
+    e.body.enable = false;
+    e.guard.char.alive = false; // gone: out of the fight, not dead
+    e.guard.char.deathCause = 'escaped';
+    if (e.isTarget) failMission(this.mission, 'The target got away');
+  }
+
+  /** Someone died: guards who saw it lose heart, civilians who saw it panic. */
+  private witnesses(victim: Character): void {
+    const t = CONFIG.tileSize;
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      if (c === victim || !c.alive) continue;
+      if (Math.hypot(c.pos.x - victim.pos.x, c.pos.y - victim.pos.y) > CONFIG.morale.witnessRange * t) continue;
+      if (!hasLineOfSight(c.pos, victim.pos, this.blockers)) continue;
+      if (victim.team === 'enemy') this.shake(e, CONFIG.morale.allyDeathSeen);
+    }
+    for (const c of this.civilians) {
+      const ch = c.civ.char;
+      if (!ch.alive || Math.hypot(ch.pos.x - victim.pos.x, ch.pos.y - victim.pos.y) > CONFIG.civilians.witnessRange * t) continue;
+      if (hasLineOfSight(ch.pos, victim.pos, this.blockers)) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
+    }
+  }
+
+  /** You killed someone: it counts against (or for) your reputation. */
+  private recordKill(victim: Character): void {
+    if (victim.team === 'civilian') this.conduct.civilianKills++;
+    else if (victim.team === 'enemy') {
+      const e = this.enemies.find((x) => x.guard.char === victim);
+      if (e && (e.guard.state === 'surrender' || e.guard.state === 'tied') && !e.isTarget) this.conduct.executions++;
+      else this.conduct.combatantKills++;
+    }
+  }
+
+  /** At the end: surrenders you accepted and enemies you took down without killing. */
+  private finalConduct(): Conduct {
+    const c = { ...this.conduct };
+    for (const e of this.enemies) {
+      const ch = e.guard.char;
+      if (!ch.alive) continue;
+      const tied = this.tiedFrom.get(ch);
+      if (e.guard.state === 'surrender' || tied === 'surrender') c.surrenders++;
+      else if (tied === 'down' || this.knockedDown.has(ch)) c.nonLethal++;
+    }
+    return c;
+  }
+
+  private updateCivilianView(c: CivilianView, dt: number): void {
+    const ch = c.civ.char;
+    if (!ch.alive || c.civ.state === 'escaped') {
+      c.body.setVelocity(0, 0);
+      if (c.civ.state === 'escaped' && c.view.visible) {
+        c.view.setVisible(false);
+        c.marker.setVisible(false);
+        c.body.enable = false;
+      }
+      return;
+    }
+    const out = updateCivilian(c.civ, CONFIG.civilians, this.civWorld, dt);
+    c.body.setVelocity(out.velocity.x, out.velocity.y);
+    this.openDoorsInWay(ch.pos, out.velocity);
+    if (out.scream) this.emitNoise({ pos: { ...ch.pos }, radius: CONFIG.civilians.screamRadius * CONFIG.tileSize, source: 'impact' });
+    c.view.setPosition(ch.pos.x, ch.pos.y).setRotation(ch.facing);
+    c.marker.setPosition(ch.pos.x, ch.pos.y - 22).setText(c.civ.state === 'flee' ? 'SCREAMING' : c.civ.state === 'cower' ? 'cowering' : '');
   }
 
   private freeHostage(): void {
@@ -1055,6 +1252,23 @@ export class GameScene extends Phaser.Scene {
 
   /** Redraw someone who was hit (or killed) and apply the consequences of a death. */
   private afterHit(c: Character): void {
+    if (!c.alive && c.deathCause !== 'escaped' && !this.mourned.has(c)) {
+      this.mourned.add(c);
+      this.witnesses(c);
+    }
+    const civ = this.civilians.find((x) => x.civ.char === c);
+    if (civ) {
+      this.redraw(c, civ.gfx, CONFIG.colors.civilian);
+      if (!c.alive) {
+        civ.view.setDepth(2);
+        civ.body.setVelocity(0, 0);
+        civ.body.enable = false;
+        civ.marker.setVisible(false);
+      } else {
+        frighten(civ.civ, this.reputation, CONFIG.civilians, this.civWorld);
+      }
+      return;
+    }
     if (c === this.player) {
       this.redraw(c, this.playerGfx, CONFIG.colors.player);
       if (!c.alive) this.playerView.setDepth(2);
@@ -1106,6 +1320,11 @@ export class GameScene extends Phaser.Scene {
   private emitNoise(n: Noise): void {
     this.noises.push({ ...n, age: 0 });
     for (const e of this.enemies) hearNoise(e.guard, n, CONFIG.ai);
+    if (n.source !== 'impact') {
+      for (const c of this.civilians) {
+        if (Math.hypot(c.civ.char.pos.x - n.pos.x, c.civ.char.pos.y - n.pos.y) <= n.radius) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
+      }
+    }
   }
 
   private updateBullets(dt: number): void {
@@ -1132,7 +1351,9 @@ export class GameScene extends Phaser.Scene {
       const target = this.enemies.find((e) => e.guard.char === ev.target);
       if (shooter && target && ev.target.alive) onAttacked(target.guard, shooter.pos);
     }
+    const hitEnemy = ev.type !== 'expired' ? this.enemies.find((e) => e.guard.char === ev.target) : undefined;
     if (ev.type === 'blocked') {
+      if (hitEnemy) this.shake(hitEnemy, CONFIG.morale.blocked);
       // The armor took it: sparks, no wound.
       const spark = this.add.circle(ev.point.x, ev.point.y, 4, 0xffe08a, 0.9).setDepth(7);
       this.tweens.add({ targets: spark, alpha: 0, scale: 2.5, duration: 200, onComplete: () => spark.destroy() });
@@ -1143,14 +1364,19 @@ export class GameScene extends Phaser.Scene {
     if (ev.type !== 'hit') return;
     const t = ev.target;
     this.lastHit = { target: this.nameOf(t.id), res: ev.resolution };
+    if (ev.lethal && b.ownerId === this.player.id) this.recordKill(t);
+    if (hitEnemy && t.alive) {
+      this.shake(hitEnemy, ev.knockdown ? CONFIG.morale.knockedDown : ev.dropWeapon ? CONFIG.morale.disarmed : CONFIG.morale.wounded);
+    }
     if (ev.knockdown) {
+      if (b.ownerId === this.player.id && t.team === 'enemy') this.knockedDown.add(t);
       t.downFor = CONFIG.firearms.knockdown;
       this.floatText(ev.point, 'DOWN', '#7fd3ff');
     } else {
       this.splatter(ev.point, ev.lethal ? 3 : b.round.bleed > 0 ? 1 : 0);
       this.floatText(ev.point, ev.lethal ? `${ZONE_LABEL[ev.zone.kind]}!` : ZONE_LABEL[ev.zone.kind], ev.lethal ? '#ff5555' : '#ffbb55');
     }
-    if (ev.dropWeapon) this.dropWeapon(t);
+    if (ev.dropWeapon && t.armed) this.dropWeapon(t);
 
     if (t === this.player) {
       const s = CONFIG.feedback.hitShake;
@@ -1265,6 +1491,8 @@ export class GameScene extends Phaser.Scene {
       `Time            ${this.elapsed.toFixed(1)}s`,
       `Guards down     ${down}/${guards.length}`,
       `Alarm raised    ${m.alarmRaised ? 'yes' : 'no'}`,
+      `Conduct         ${this.conductLine()}`,
+      `Reputation      ${this.shiftLine()}`,
       '',
       `Contract fee    ${money(pay.fee)}`,
       `Payout          ${money(pay.total)}`,
@@ -1281,6 +1509,24 @@ export class GameScene extends Phaser.Scene {
       .setFontSize(18)
       .setColor(ok ? '#8fe388' : '#ff6b6b')
       .setVisible(true);
+  }
+
+  private conductLine(): string {
+    const c = this.finalConduct();
+    const parts = [
+      `${c.combatantKills} killed`,
+      c.civilianKills ? `${c.civilianKills} civilians killed` : '',
+      c.executions ? `${c.executions} executed` : '',
+      c.surrenders ? `${c.surrenders} surrenders` : '',
+      c.nonLethal ? `${c.nonLethal} taken down alive` : '',
+    ].filter(Boolean);
+    return parts.join(', ');
+  }
+
+  private shiftLine(): string {
+    const shift = scaleShift(this.finalConduct(), this.mission.status === 'success', CONFIG.morality);
+    if (shift === 0) return 'no change';
+    return shift > 0 ? `Professionalism +${shift}` : `Fear +${-shift}`;
   }
 
   private nameOf(id: string): string {
@@ -1401,6 +1647,11 @@ export class GameScene extends Phaser.Scene {
       const p = gd.char.pos;
       e.marker.setPosition(p.x, p.y - 26);
       if (!gd.char.alive) continue;
+      if (isBroken(gd) || gd.char.downFor > 0) {
+        const text = gd.char.downFor > 0 && gd.state !== 'tied' ? 'DOWN' : gd.state === 'flee' ? 'RUNNING' : gd.state === 'surrender' ? 'HANDS UP' : 'TIED';
+        e.marker.setText(text).setColor(gd.state === 'flee' ? '#ff9f43' : '#ffffff').setFontSize(11);
+        continue;
+      }
       const mark = gd.state === 'alert' ? '!' : gd.state === 'suspicious' || gd.state === 'search' ? '?' : '';
       if (e.isTarget && !mark) {
         // The assassination target is marked so you know who to look for.

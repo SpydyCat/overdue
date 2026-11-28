@@ -137,3 +137,17 @@ describe('days and rent', () => {
     expect(isRunState({ version: 1, day: 1, cash: 0, board: [] })).toBe(false); // old saves are not continued
   });
 });
+
+describe('reputation', () => {
+  it('each mission moves the Fear / Professionalism scale by your conduct', () => {
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
+    expect(run.morality).toBe(0);
+    acceptContract(run, 0);
+    finishMission(run, { ...win(), conduct: { combatantKills: 4, civilianKills: 1, executions: 0, nonLethal: 0, surrenders: 0 } }, R, payMul, CONFIG.morality);
+    expect(run.morality).toBe(4 * CONFIG.morality.combatantKill + CONFIG.morality.civilianKill);
+    expect(run.log.some((l) => l.includes('Fear'))).toBe(true);
+    acceptContract(run, 0);
+    finishMission(run, { ...win(), conduct: { combatantKills: 0, civilianKills: 0, executions: 0, nonLethal: 2, surrenders: 3 } }, R, payMul, CONFIG.morality);
+    expect(run.morality).toBeGreaterThan(-31);
+  });
+});

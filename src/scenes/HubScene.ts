@@ -8,6 +8,7 @@ import { openWorkbench } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
 import { kitStats, roundsFor, wornArmor } from '../logic/kit';
+import { scaleLabel } from '../logic/morale';
 
 const DIFF_COLOR: Record<string, string> = { ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', PSB: '#ff5555' };
 
@@ -85,9 +86,22 @@ export class HubScene extends Phaser.Scene {
       this.cards.push(card);
     });
 
+    // ---- reputation: Fear .. Professionalism
+    const rep = run.morality ?? 0;
+    const bx = W - 332;
+    const bw = 300;
+    text(bx, 380, `REPUTATION  ${scaleLabel(rep)}`, 14, '#8b93a1');
+    const g = this.add.graphics();
+    g.fillStyle(0x3a1f1f, 1).fillRect(bx, 406, bw / 2, 10);
+    g.fillStyle(0x1f2a3a, 1).fillRect(bx + bw / 2, 406, bw / 2, 10);
+    g.fillStyle(0xffffff, 1).fillRect(bx + bw / 2 + (rep / 100) * (bw / 2) - 2, 401, 4, 20);
+    text(bx, 424, 'Fear', 12, '#ff6b6b');
+    text(bx + bw, 424, 'Professionalism', 12, '#7fd3ff').setOrigin(1, 0);
+    text(bx, 444, rep <= -20 ? 'Guards tend to run, and raise the alarm.' : rep >= 20 ? 'Guards tend to surrender; people stay calm.' : 'Nobody quite knows what to expect from you.', 12, '#7c8491');
+
     // ---- recent events
     text(32, 380, 'RECENTLY', 14, '#8b93a1');
-    run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
+    run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line.length > 64 ? line.slice(0, 63) + '…' : line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
     text(W - 32, H - 24, '1-3 or click to take a contract  |  W workbench  |  Esc menu', 12, '#5f6672').setOrigin(1, 0);
 
     const kb = this.input.keyboard!;

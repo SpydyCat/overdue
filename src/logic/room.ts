@@ -30,6 +30,9 @@ export interface Room {
   exit: Rect | null; // extraction tile
   guards: { pos: Vec2; facing: number; route: Vec2[] }[]; // pixels and radians
   objective: Vec2 | null;
+  civilians: Vec2[];
+  /** Points on the edge of the map, where anyone fleeing leaves. */
+  exits: Vec2[];
   /** Outdoor cover tiles, which block like walls but are drawn differently. */
   cover: Rect[];
   isWall(col: number, row: number): boolean;
@@ -87,6 +90,10 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     route: (g.route ?? []).map((t) => floor(t, 'route')),
   }));
   const objective = data.objective ? floor(data.objective, 'objective') : null;
+  const civilians = (data.civilians ?? []).map((t) => floor(t, 'civilian'));
+  const exits: Vec2[] = [];
+  for (let c = 0; c < cols; c++) for (const r of [0, rows - 1]) if (!isWall(c, r)) exits.push(tileCentre(c, r));
+  for (let r = 1; r < rows - 1; r++) for (const c of [0, cols - 1]) if (!isWall(c, r)) exits.push(tileCentre(c, r));
 
   return {
     id: data.id,
@@ -105,6 +112,8 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     exit,
     guards,
     objective,
+    civilians,
+    exits,
     cover,
     isWall,
     isOutdoors,

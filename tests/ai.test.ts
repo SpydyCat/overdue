@@ -29,6 +29,7 @@ const openWorld = (rng = new Rng(1)): AiWorld => ({
   clearShot: () => true,
   findPath: (_from, to) => [to],
   randomFloorNear: (c, r) => ({ x: c.x + rng.range(-r, r), y: c.y + rng.range(-r, r) }),
+  exitPoint: (from) => ({ x: from.x + 500, y: from.y }),
   rng,
 });
 

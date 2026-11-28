@@ -49,6 +49,7 @@ export function loadRun(): RunState | null {
   if (current && !current.over) return current;
   const saved = read(RUN_KEY);
   current = isRunState(saved) && !saved.over ? saved : null;
+  if (current) current.morality ??= 0; // saves from before the scale existed
   return current;
 }
 
