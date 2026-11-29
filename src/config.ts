@@ -250,8 +250,12 @@ export const CONFIG = {
     abortSeconds: 2, // hold E on the extraction pad to abort
   },
 
-  /** Sound (ui/sfx.ts): synthesised, no files. */
-  sound: { volume: 0.35 },
+  /** Sound (ui/sfx.ts; per-sound volumes in data/sounds.ts). */
+  sound: {
+    volume: 0.35,
+    /** Heartbeat: wound score = stomach hits x stomach + torso points x torso + limb points x limb. */
+    heartbeat: { stomach: 2, torso: 1, limb: 0.5, slowAt: 2, fastAt: 4 },
+  },
 
   /** Contract modifiers (seed parameters, data/missionTags.ts): pay bonus and effects. */
   modifiers: {

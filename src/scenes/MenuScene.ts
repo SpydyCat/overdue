@@ -4,7 +4,7 @@ import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
 import { continueRun, exportRunLog, loadBest, loadRun, loadRunLog, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
-import { toggleMute } from '../ui/sfx';
+import { stopAllLoops, toggleMute } from '../ui/sfx';
 
 interface MenuItem {
   label: string;
@@ -27,6 +27,7 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     this.input.setDefaultCursor('default');
+    stopAllLoops();
     this.selected = 0;
     this.promptOpen = false;
     const { width: W, height: H } = CONFIG.view;

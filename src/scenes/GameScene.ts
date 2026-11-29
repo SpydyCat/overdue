@@ -56,7 +56,8 @@ import { Rng } from '../logic/rng';
 import { canSee, nearbyBlockers, padPolygon, visionPolygon, type VisionConfig } from '../logic/vision';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
-import { atDistance, sfx, toggleMute } from '../ui/sfx';
+import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
+import { shotSound } from '../data/sounds';
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
 import { noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
@@ -441,6 +442,8 @@ export class GameScene extends Phaser.Scene {
       this.lightBrush = this.make.graphics({}, false);
     }
     if (params.includes('RAIN')) this.rainGfx = this.add.graphics().setScrollFactor(0).setDepth(979);
+    setLoop('ambience', params.includes('RAIN') ? 'rain' : null);
+    this.events.once('shutdown', stopAllLoops);
   }
 
   private showBriefing(): void {
@@ -580,7 +583,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setDoor(d: DoorView, open: boolean): void {
-    if (d.open !== open) sfx.door(this.heard(d.door.centre));
+    if (d.open !== open) sfx.door(open, this.heard(d.door.centre));
     if (d.open === open) return;
     d.open = open;
     (d.block.body as Phaser.Physics.Arcade.StaticBody).enable = !open;
@@ -1063,6 +1066,7 @@ export class GameScene extends Phaser.Scene {
     this.pulseCooldown = Math.max(0, this.pulseCooldown - dt);
     this.pulseFor = Math.max(0, this.pulseFor - dt);
     this.slowFor = Math.max(0, this.slowFor - dt);
+    this.updateHeartbeat();
     this.worldScale = this.slowFor > 0 ? CONFIG.upgrades.slowmo.scale : 1;
     const wdt = dt * this.worldScale;
     if (this.timeLeft !== null && this.mission.status === 'active') {
@@ -1590,7 +1594,7 @@ export class GameScene extends Phaser.Scene {
     const f = CONFIG.gadgets.flash;
     const flash = this.add.circle(p.x, p.y, f.radius * ts, 0xffffff, 0.7).setDepth(7);
     this.tweens.add({ targets: flash, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
-    sfx.explosion(this.heard(p) * 0.6);
+    sfx.flashbang(this.heard(p));
     for (const e of this.enemies) {
       const c = e.guard.char;
       if (!c.alive || e.guard.state === 'tied' || !inSight(c, f.radius * ts)) continue;
@@ -1711,6 +1715,16 @@ export class GameScene extends Phaser.Scene {
         this.afterHit(this.player);
         return say('Bleeding stopped', '#8fe388');
     }
+  }
+
+  /** Your heart: slow when wounded or in slow-mo, racing when badly hurt or down. */
+  private updateHeartbeat(): void {
+    const w = this.player.wounds;
+    const hb = CONFIG.sound.heartbeat;
+    const score = w.stomach * hb.stomach + w.torso * hb.torso + (w.arm + w.leg) * hb.limb;
+    const fast = this.player.alive && (score >= hb.fastAt || this.player.downFor > 0);
+    const slow = this.player.alive && (score >= hb.slowAt || this.slowFor > 0);
+    setLoop('heart', fast ? 'heartbeat_fast' : slow ? 'heartbeat_slow' : null);
   }
 
   /** Darkness, rain, the pulse, thermal sight. */
@@ -1960,7 +1974,7 @@ export class GameScene extends Phaser.Scene {
     const ts = CONFIG.tileSize;
     const round: RoundInfo = { power: s.power, velocity: s.velocity, armorMul: s.armorMul, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, range: s.range * ts };
     const bullet = spawnBullet(shooter, angle, s.speed * ts, round);
-    sfx.shot(s.noise, shooter === this.player ? 1 : this.heard(shooter.pos));
+    sfx.shot(shotSound(s), s.noise, shooter === this.player ? 1 : this.heard(shooter.pos));
     this.bullets.push(bullet);
     this.impactNoise.set(bullet, CONFIG.firearms.impactNoise * ts);
     // Muzzle flash scales with the flash stat (suppressors and flash hiders all but hide it).
@@ -2031,6 +2045,7 @@ export class GameScene extends Phaser.Scene {
     if (ev.type !== 'hit') return;
     const t = ev.target;
     sfx.hit(this.heard(ev.point));
+    if (t.alive && !ev.sedate) sfx.hurt(t === this.player ? 0.8 : this.heard(ev.point));
     this.lastHit = { target: this.nameOf(t.id), res: ev.resolution };
     if (ev.lethal && b.ownerId === this.player.id) this.recordKill(t);
     if (ev.sedate) {
@@ -2103,6 +2118,7 @@ export class GameScene extends Phaser.Scene {
     );
     if (i < 0) return;
     const g = this.drops[i].own!;
+    sfx.pickupGun();
     this.guns[g.kind] = g;
     this.drops[i].view.destroy();
     this.drops.splice(i, 1);
@@ -2129,6 +2145,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (m.status === 'active' && !this.player.alive) {
       sfx.death();
+      setLoop('heart', null);
       failMission(m, this.player.deathCause ?? 'You died');
     }
     if (m.status !== 'active') {
@@ -2200,6 +2217,8 @@ export class GameScene extends Phaser.Scene {
     const m = this.mission;
     const ok = m.status === 'success';
     const pay = this.missionPay();
+    setLoop('heart', null);
+    if (ok && pay.total > 0) sfx.cash();
     const guards = this.enemies.filter((e) => !e.isTarget);
     const down = guards.filter((e) => !e.guard.char.alive).length;
     const money = (n: number) => `$${n}`.padStart(7);

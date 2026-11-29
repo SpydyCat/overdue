@@ -1,0 +1,164 @@
+{
+ "shot_rifle": [
+  "shot_rifle_1.wav",
+  "shot_rifle_2.wav",
+  "shot_rifle_3.wav",
+  "shot_rifle_4.wav",
+  "shot_rifle_5.wav",
+  "shot_rifle_6.wav",
+  "shot_rifle_7.wav",
+  "shot_rifle_8.wav"
+ ],
+ "shot_heavy": [
+  "shot_heavy_1.wav",
+  "shot_heavy_2.wav",
+  "shot_heavy_3.wav",
+  "shot_heavy_4.wav"
+ ],
+ "shot_pistol": [
+  "shot_pistol_1.wav",
+  "shot_pistol_2.wav",
+  "shot_pistol_3.wav",
+  "shot_pistol_4.wav",
+  "shot_pistol_5.wav",
+  "shot_pistol_6.wav",
+  "shot_pistol_7.wav",
+  "shot_pistol_8.wav",
+  "shot_pistol_9.wav"
+ ],
+ "shot_magnum": [
+  "shot_magnum_1.wav",
+  "shot_magnum_2.wav",
+  "shot_magnum_3.wav",
+  "shot_magnum_4.wav",
+  "shot_magnum_5.wav",
+  "shot_magnum_6.wav"
+ ],
+ "shot_light": [
+  "shot_light_1.wav",
+  "shot_light_2.wav",
+  "shot_light_3.wav"
+ ],
+ "shot_suppressed": [
+  "shot_suppressed_1.wav",
+  "shot_suppressed_2.wav",
+  "shot_suppressed_3.wav",
+  "shot_suppressed_4.wav",
+  "shot_suppressed_5.wav",
+  "shot_suppressed_6.wav",
+  "shot_suppressed_7.wav",
+  "shot_suppressed_8.wav",
+  "shot_suppressed_9.wav",
+  "shot_suppressed_10.wav"
+ ],
+ "hit_flesh": [
+  "hit_flesh_1.wav",
+  "hit_flesh_2.wav",
+  "hit_flesh_3.wav",
+  "hit_flesh_4.wav",
+  "hit_flesh_5.wav",
+  "hit_flesh_6.wav"
+ ],
+ "hit_armor": [
+  "hit_armor_1.wav",
+  "hit_armor_2.wav",
+  "hit_armor_3.wav"
+ ],
+ "explosion": [
+  "explosion_1.ogg",
+  "explosion_2.ogg",
+  "explosion_3.ogg",
+  "explosion_4.ogg",
+  "explosion_5.ogg"
+ ],
+ "flashbang": [
+  "flashbang_1.wav"
+ ],
+ "reload": [
+  "reload_1.wav",
+  "reload_2.ogg",
+  "reload_3.ogg"
+ ],
+ "empty": [
+  "empty_1.ogg"
+ ],
+ "door_open": [
+  "door_open_1.ogg",
+  "door_open_2.ogg"
+ ],
+ "door_close": [
+  "door_close_1.ogg",
+  "door_close_2.ogg",
+  "door_close_3.ogg",
+  "door_close_4.ogg"
+ ],
+ "step": [
+  "step_1.ogg",
+  "step_2.ogg",
+  "step_3.ogg",
+  "step_4.ogg",
+  "step_5.ogg",
+  "step_6.ogg"
+ ],
+ "hurt": [
+  "hurt_1.mp3",
+  "hurt_2.mp3",
+  "hurt_3.mp3",
+  "hurt_4.mp3",
+  "hurt_5.mp3",
+  "hurt_6.mp3"
+ ],
+ "death": [
+  "death_1.wav",
+  "death_2.wav",
+  "death_3.wav",
+  "death_4.wav",
+  "death_5.wav",
+  "death_6.wav",
+  "death_7.wav",
+  "death_8.wav",
+  "death_9.wav",
+  "death_10.wav",
+  "death_11.wav",
+  "death_12.wav",
+  "death_13.wav"
+ ],
+ "heartbeat_slow": [
+  "heartbeat_slow_1.wav"
+ ],
+ "heartbeat_fast": [
+  "heartbeat_fast_1.wav"
+ ],
+ "rain": [
+  "rain_1.ogg"
+ ],
+ "rain_window": [
+  "rain_window_1.wav"
+ ],
+ "cash": [
+  "cash_1.wav",
+  "cash_2.wav",
+  "cash_3.wav",
+  "cash_4.wav",
+  "cash_5.wav"
+ ],
+ "paper": [
+  "paper_1.wav",
+  "paper_2.wav",
+  "paper_3.wav",
+  "paper_4.wav"
+ ],
+ "latch": [
+  "latch_1.ogg"
+ ],
+ "gear": [
+  "gear_1.ogg",
+  "gear_2.ogg",
+  "gear_3.ogg",
+  "gear_4.ogg"
+ ],
+ "pickup_gun": [
+  "pickup_gun_1.ogg",
+  "pickup_gun_2.ogg"
+ ]
+}

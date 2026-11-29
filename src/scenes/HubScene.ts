@@ -5,6 +5,7 @@ import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
 import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, money, rentAmount, treatWounds, type RunState } from '../logic/run';
 import { formatSeed } from '../logic/seed';
 import { loadBest, loadRun, saveRun } from '../ui/runStore';
+import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
@@ -39,6 +40,7 @@ export class HubScene extends Phaser.Scene {
     this.cards = [];
     this.selected = 0;
     this.input.setDefaultCursor('default');
+    setLoop('ambience', 'rain_window'); // rain on the flat's window (keeps playing across restarts)
     const { width: W, height: H } = CONFIG.view;
     this.add.rectangle(W / 2, H / 2, W, H, 0x16181d);
 
@@ -134,6 +136,7 @@ export class HubScene extends Phaser.Scene {
           b.on('pointerdown', () => {
             const res = buyRecon(run, i, r.id, r.price);
             if (res.ok) {
+              sfx.cash();
               saveRun(run);
               this.scene.restart();
             }
@@ -187,6 +190,7 @@ export class HubScene extends Phaser.Scene {
         b.setInteractive({ useHandCursor: true });
         b.on('pointerdown', () => {
           if (treatWounds(run, z, pts, m.perPoint).ok) {
+            sfx.cash();
             saveRun(run);
             this.scene.restart();
           }

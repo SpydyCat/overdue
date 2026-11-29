@@ -4,6 +4,7 @@ import { DIFFICULTIES, MISSION_TYPES, type MissionCode } from '../data/missionTa
 import { scaleLabel } from '../logic/morale';
 import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
 import type { BestScore } from '../ui/runStore';
+import { stopAllLoops } from '../ui/sfx';
 
 export interface GameOverData {
   over: GameOver;
@@ -22,6 +23,7 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data: GameOverData): void {
+    stopAllLoops();
     this.input.setDefaultCursor('default');
     const { width: W, height: H } = CONFIG.view;
     const { over, previous, isRecord, summary, history = [] } = data;

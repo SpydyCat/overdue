@@ -38,6 +38,7 @@ import { GADGET, GADGETS } from '../data/gadgets';
 import { barrelRange, computeStats, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
 import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
+import { sfx } from './sfx';
 
 export type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
 
@@ -148,8 +149,9 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
   let preview: Build | null = null;
   let message = '';
 
-  const report = (r: Result) => {
+  const report = (r: Result, sound?: () => void) => {
     message = r.ok ? (r.note ?? 'Done.') : r.reason;
+    if (r.ok) sound?.();
     save();
     render();
   };
@@ -554,42 +556,42 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       preview = null;
       render();
     } else if (d.close !== undefined) done();
-    else if (d.layout) report(setLayout(kit, d.layout as RifleLayout));
-    else if (d.buy) report(buyPart(kit, run, d.buy));
-    else if (d.fit) report(installPart(kit, weapon, d.fit));
-    else if (d.sell) report(sellPart(kit, run, d.sell, CONFIG.shop));
-    else if (d.repack) report(repackSuppressor(kit, run, d.repack, CONFIG.shop));
-    else if (d.load) report(setAmmo(kit, weapon, d.load));
+    else if (d.layout) report(setLayout(kit, d.layout as RifleLayout), sfx.latch);
+    else if (d.buy) report(buyPart(kit, run, d.buy), sfx.cash);
+    else if (d.fit) report(installPart(kit, weapon, d.fit), sfx.latch);
+    else if (d.sell) report(sellPart(kit, run, d.sell, CONFIG.shop), sfx.cash);
+    else if (d.repack) report(repackSuppressor(kit, run, d.repack, CONFIG.shop), sfx.latch);
+    else if (d.load) report(setAmmo(kit, weapon, d.load), sfx.reload);
     else if (d.ammo) {
       const [cal, v, n] = d.ammo.split(':');
-      report(buyAmmo(kit, run, CALIBERS[cal].weapon, cal, v, Number(n)));
-    } else if (d.buyarmor) report(buyArmor(kit, run, d.buyarmor));
+      report(buyAmmo(kit, run, CALIBERS[cal].weapon, cal, v, Number(n)), sfx.cash);
+    } else if (d.buyarmor) report(buyArmor(kit, run, d.buyarmor), sfx.cash);
     else if (d.wear !== undefined) {
       const [zone, id] = d.wear.split(':');
-      report(equipArmor(kit, zone as ZoneKind, id || null));
-    } else if (d.repair) report(repairArmor(kit, run, d.repair));
-    else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop));
-    else if (d.buygadget) report(buyGadget(kit, run, d.buygadget));
-    else if (d.gadget !== undefined) report(equipGadget(kit, d.gadget || null));
-    else if (d.sellgadget) report(sellGadget(kit, run, d.sellgadget, CONFIG.shop));
+      report(equipArmor(kit, zone as ZoneKind, id || null), sfx.gear);
+    } else if (d.repair) report(repairArmor(kit, run, d.repair), sfx.cash);
+    else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop), sfx.cash);
+    else if (d.buygadget) report(buyGadget(kit, run, d.buygadget), sfx.cash);
+    else if (d.gadget !== undefined) report(equipGadget(kit, d.gadget || null), sfx.gear);
+    else if (d.sellgadget) report(sellGadget(kit, run, d.sellgadget, CONFIG.shop), sfx.cash);
     else if (d.sellammo) {
       const [cal, v] = d.sellammo.split(':');
-      report(sellAmmo(kit, run, CALIBERS[cal].weapon, cal, v, CONFIG.shop));
+      report(sellAmmo(kit, run, CALIBERS[cal].weapon, cal, v, CONFIG.shop), sfx.cash);
     } else if (d.borrow) {
       borrow(run, Number(d.borrow), CONFIG.loan);
-      report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` });
-    } else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)));
-    else if (d.revive !== undefined) report(buyRevive(run, CONFIG.safety.revivePrice));
+      report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` }, sfx.cash);
+    } else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)), sfx.cash);
+    else if (d.revive !== undefined) report(buyRevive(run, CONFIG.safety.revivePrice), sfx.cash);
     else if (d.upgrade) {
       const u = UPGRADES.find((x) => x.id === d.upgrade)!;
-      report(buyUpgrade(run, u.id, u.price));
+      report(buyUpgrade(run, u.id, u.price), sfx.cash);
     }
     else if (d.cos) {
       const color = root.querySelector<HTMLInputElement>(`[data-color="${d.cos}"]`)?.value;
       const text = root.querySelector<HTMLInputElement>(`[data-text="${d.cos}"]`)?.value;
       const choice = { ...(color ? { color: parseInt(color.slice(1), 16) } : {}), ...(text !== undefined ? { text } : {}) };
       const owned = kit.cosmetics.includes(d.cos);
-      report(owned ? equipCosmetic(kit, d.cos, choice) : buyCosmetic(kit, run, d.cos, choice));
+      report(owned ? equipCosmetic(kit, d.cos, choice) : buyCosmetic(kit, run, d.cos, choice), owned ? sfx.latch : sfx.cash);
     }
   });
 
