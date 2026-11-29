@@ -5,6 +5,7 @@ import { CONFIG } from '../config';
 import type { DifficultyCode } from '../data/missionTags';
 import { isRunState, newRun, runSummary, type GameOver, type RunState } from '../logic/run';
 import { baseCode } from '../logic/seed';
+import { migrateBuild, migrateOwnedParts } from '../logic/weapons';
 import { parseSeed, randomSeed } from '../logic/rng';
 
 const RUN_KEY = 'overdue.run';
@@ -103,6 +104,10 @@ export function loadRun(): RunState | null {
     current.history ??= [];
     current.daily ??= null;
     current.standing ??= { lantern: 0, halberd: 0, exchange: 0 };
+    // Fixed barrels and the magazine slider became barrel profiles, a length and a layout.
+    current.kit.builds.rifle = migrateBuild(current.kit.builds.rifle);
+    current.kit.builds.pistol = migrateBuild(current.kit.builds.pistol);
+    current.kit.owned = migrateOwnedParts(current.kit.owned);
   }
   return current;
 }

@@ -6,6 +6,7 @@ export interface EnemyWeaponPreset {
   name: string;
   weapon: 'rifle' | 'pistol';
   parts: Record<string, string>; // slots that differ from the starter build
+  barrelIn?: number; // barrel length if not the reference length
   ammo: string;
 }
 
@@ -13,7 +14,7 @@ export const ENEMY_WEAPONS: Record<string, EnemyWeaponPreset> = {
   sidearm: { name: 'Warden service pistol', weapon: 'pistol', parts: {}, ammo: 'fmj' },
   carbine: { name: 'Halberd patrol carbine', weapon: 'rifle', parts: {}, ammo: 'fmj' },
   pdw: { name: 'Cordon PDW', weapon: 'pistol', parts: { action: 'p_act_auto', magazine: 'p_mag_33', brace: 'p_br_brace' }, ammo: 'fmj' },
-  breacher: { name: 'Northline breaching rifle', weapon: 'rifle', parts: { action: 'r_act_burst', barrel: 'r_bar_12' }, ammo: 'ap' },
+  breacher: { name: 'Northline breaching rifle', weapon: 'rifle', parts: { action: 'r_act_burst' }, barrelIn: 12, ammo: 'ap' },
 };
 
 export interface EnemyKit {

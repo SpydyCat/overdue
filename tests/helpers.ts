@@ -17,6 +17,7 @@ export function combatCfg(): CombatConfig {
     impactRadius: CONFIG.body.impactRadius,
     impactScatter: CONFIG.body.impactScatter,
     wounds: CONFIG.wounds,
+    ballistics: CONFIG.ballistics,
   };
 }
 

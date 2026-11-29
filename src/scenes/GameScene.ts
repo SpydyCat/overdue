@@ -8,6 +8,7 @@ import { AMMO_VARIANTS, type WeaponKind } from '../data/calibers';
 import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
 import { COSMETIC } from '../data/weaponParts';
 import { armorHit, armorPenalties, armorSet } from '../logic/armor';
+import { ARMOR_BY_ID } from '../data/armor';
 import { firingMode, newGun, raise, startReload, totalRounds, updateGun, type GunState } from '../logic/firearm';
 import { applyUsage, cosmeticIn, gadgetUses, kitStats, newKit, roundsFor, wornArmor, type Kit, type KitUsage } from '../logic/kit';
 import { computeStats, starterBuild, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
@@ -153,9 +154,9 @@ interface DoorView {
   gfx: Phaser.GameObjects.Graphics;
 }
 
-/** A bayonet stab from the front: armor can stop it (penetration 2), otherwise a normal hit. */
+/** A bayonet stab from the front: tier 2 armor and up stops it, otherwise a normal hit. */
 function applyMeleeHit(c: Character, kind: ZoneDef['kind'], zoneId: string, rng: Rng): boolean {
-  if (armorHit(c.armor[armorZone(kind)], 2).absorbed) return false;
+  if (armorHit(c.armor[armorZone(kind)], CONFIG.ballistics.bayonetVelocity).velocity <= 0) return false;
   const out = applyHit(c.wounds, kind, zoneId, { severity: 2, bleed: 1, lessLethal: false }, CONFIG.wounds, rng);
   if (out.lethal) {
     c.alive = false;
@@ -360,6 +361,7 @@ export class GameScene extends Phaser.Scene {
       impactRadius: CONFIG.body.impactRadius,
       impactScatter: CONFIG.body.impactScatter,
       wounds: CONFIG.wounds,
+      ballistics: CONFIG.ballistics,
     };
     const building = buildingFor(this.seed);
     {
@@ -741,7 +743,7 @@ export class GameScene extends Phaser.Scene {
     const kit = ENEMY_KITS[this.seed.difficulty];
     const preset = ENEMY_WEAPONS[this.rng.weighted(kit.weapons, ([, w]) => w)[0]];
     const base = starterBuild(preset.weapon);
-    const build: Build = { ...base, parts: { ...base.parts, ...preset.parts }, ammo: preset.ammo };
+    const build: Build = { ...base, parts: { ...base.parts, ...preset.parts }, barrelIn: preset.barrelIn ?? base.barrelIn, ammo: preset.ammo };
     return { name: preset.name, stats: computeStats(build) };
   }
 
@@ -1956,7 +1958,7 @@ export class GameScene extends Phaser.Scene {
     const half = ((spreadDeg / 2) * Math.PI) / 180;
     const angle = shooter.facing + sway + this.rng.range(-half, half);
     const ts = CONFIG.tileSize;
-    const round: RoundInfo = { pv: s.pv, wound: s.wound, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, range: s.range * ts };
+    const round: RoundInfo = { power: s.power, velocity: s.velocity, armorMul: s.armorMul, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, range: s.range * ts };
     const bullet = spawnBullet(shooter, angle, s.speed * ts, round);
     sfx.shot(s.noise, shooter === this.player ? 1 : this.heard(shooter.pos));
     this.bullets.push(bullet);
@@ -2471,10 +2473,12 @@ export class GameScene extends Phaser.Scene {
         stroke();
       }
     };
+    // Dead: mark the zone that killed you. A death with no head or chest hit (a grenade, say) shows on the head.
     const dead = !this.player.alive;
-    const headCol = dead ? 0xff4d4d : 0x4caf50;
-    part(headCol, armor('head'), () => g.fillCircle(x, y - 20, 6), () => g.strokeCircle(x, y - 20, 7));
-    part(hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 9), () => g.strokeRect(x - 8, y - 13, 16, 20));
+    const chestKill = dead && w.zones.includes('chest');
+    const headKill = dead && (w.zones.includes('head') || (!chestKill && w.stomach < CONFIG.wounds.stomach.lethalHits));
+    part(headKill ? 0xff4d4d : 0x4caf50, armor('head'), () => g.fillCircle(x, y - 20, 6), () => g.strokeCircle(x, y - 20, 7));
+    part(chestKill ? 0xff4d4d : hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 9), () => g.strokeRect(x - 8, y - 13, 16, 20));
     // The gut: yellow after one hit, red when the next one would kill.
     const gutLeft = CONFIG.wounds.stomach.lethalHits - w.stomach;
     part(w.stomach <= 0 ? 0x4caf50 : gutLeft > 1 ? 0xffd34d : 0xff4d4d, null, () => g.fillRect(x - 7, y - 2, 14, 8), () => undefined);
@@ -2524,7 +2528,7 @@ export class GameScene extends Phaser.Scene {
       : `${name}: DROPPED  [walk over it]`;
     const move = this.sprinting ? 'sprint' : this.sneaking ? 'sneak' : 'walk';
     const armor = Object.entries(this.player.armor)
-      .map(([zone, a]) => `${zone[0].toUpperCase()}${a!.stops}${a!.durability > 0 ? `(${a!.durability}/${a!.max})` : '(broken)'}`)
+      .map(([zone, a]) => `${zone[0].toUpperCase()}${ARMOR_BY_ID[a!.id]?.tier ?? "?"}${a!.durability > 0 ? `(${a!.durability}/${a!.max})` : '(broken)'}`)
       .join(' ');
     // Upgrades you can use, with charges and cooldowns.
     const up = this.upgrades
@@ -2580,7 +2584,7 @@ export class GameScene extends Phaser.Scene {
         `seed  ${formatSeed(this.seed)}`,
         `map   ${this.room.cols}x${this.room.rows} tiles, ${this.room.doors.length} doors (${this.doors.filter((d) => d.open).length} open)`,
         `pos   ${b.center.x.toFixed(0)}, ${b.center.y.toFixed(0)}`,
-        `gun   ${this.held ? `${this.held.stats.noise.toFixed(1)} tiles noise, spread ${this.spreadNow().toFixed(1)} deg, range ${this.held.stats.range.toFixed(0)}, PV ${this.held.stats.pv}` : '-'}`,
+        `gun   ${this.held ? `${this.held.stats.noise.toFixed(1)} tiles noise, spread ${this.spreadNow().toFixed(1)} deg, range ${this.held.stats.range.toFixed(0)}, ${Math.round(this.held.stats.velocity)} m/s, damage ${Math.round(this.held.stats.damage)}` : '-'}`,
         `last hit candidates (visible area)`,
         `  ${hit}`,
         `guards`,

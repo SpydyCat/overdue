@@ -341,6 +341,20 @@ export const CONFIG = {
   },
 
   /** How guns handle in play. Weapon stats themselves come from data/weaponParts.ts. */
+  /**
+   * Damage. A hit does power x velocity / 100 damage, using the speed left after armor slowed it.
+   * Head, chest and stomach hits need lethalDamage to count; under it the armor held (a bruise).
+   * Every bare-skin hit from a real round clears lethalDamage, so unarmored head and chest hits kill.
+   */
+  ballistics: {
+    lethalDamage: 100,
+    woundSteps: [200, 380], // limb hit damage: under the first is severity 1, under the second 2, else 3
+    minLimbDamage: 40, // an armored limb hit under this is stopped with no wound
+    /** Muzzle velocity v(L) ~ 1 - exp(-L / k): most of the speed comes in the first few inches. */
+    barrelK: { rifle: 6, pistol: 2 },
+    bayonetVelocity: 400, // armor that takes off at least this much (tier 2 and up) stops a stab
+  },
+
   firearms: {
     recovery: 8, // degrees of recoil bloom recovered per second at 100% handling
     maxBloom: 14, // degrees

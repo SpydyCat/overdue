@@ -5,7 +5,8 @@ import { ARMOR, ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
 import { GADGET } from '../data/gadgets';
 import { COSMETIC, COSMETICS, PART, PARTS } from '../data/weaponParts';
-import { buildCaliber, computeStats, starterBuild, tryInstall, trySetMagPos, type Build, type CosmeticChoice } from './weapons';
+import { buildCaliber, computeStats, starterBuild, tryInstall, trySetBarrel, trySetLayout, type Build, type CosmeticChoice } from './weapons';
+import type { RifleLayout } from '../data/weaponParts';
 
 export interface Kit {
   owned: string[]; // part ids
@@ -91,11 +92,20 @@ export function sellPart(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Resu
   return ok();
 }
 
-export function setMagPos(kit: Kit, magPos: number): Result {
-  const check = trySetMagPos(kit.builds.rifle, magPos);
+/** Cut a weapon's barrel to a length (free: the barrel profile is what you pay for). */
+export function setBarrel(kit: Kit, weapon: WeaponKind, barrelIn: number): Result {
+  const check = trySetBarrel(kit.builds[weapon], barrelIn);
+  if (!check.ok) return no(check.reason!);
+  kit.builds[weapon] = check.build;
+  return ok();
+}
+
+/** Put the rifle's magazine in front of the trigger (conventional) or behind it (bullpup). */
+export function setLayout(kit: Kit, layout: RifleLayout): Result {
+  const check = trySetLayout(kit.builds.rifle, layout);
   if (!check.ok) return no(check.reason!);
   kit.builds.rifle = check.build;
-  return ok();
+  return ok(check.swaps.length ? `Also: ${check.swaps.join(', ')}` : undefined);
 }
 
 /** Choose which ammo variant a weapon loads. */

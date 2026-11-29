@@ -65,7 +65,7 @@ export interface PartData {
     cylinder?: { capacity: number; reload: number; perRound: number }; // revolver
   };
   caliber?: string;
-  barrelIn?: number;
+  barrel?: { minIn: number; maxIn: number }; // barrel profile: the lengths it can be cut to
   muzzleIn?: number;
   mag?: { capacity: number; reload: number; sides?: number; swap?: number; needsModes?: FireMode[] };
   suppressor?: { reduction: number; subsonic: number; shots: number };
@@ -103,12 +103,9 @@ export const PARTS: PartData[] = [
   rifle({ id: 'r_ch_300blk', slot: 'chambering', name: '.300 Blackout', cost: 240, weight: 0, caliber: '300blk', effect: 'Quiet with subsonic ammo and short barrels.' }),
   rifle({ id: 'r_ch_762x51', slot: 'chambering', name: '7.62x51mm', cost: 350, weight: 0.3, caliber: '762x51', effect: 'Needs a bolt-action or marksman action. Magazines hold two thirds as many rounds.' }),
   // ---- rifle: barrel
-  rifle({ id: 'r_bar_8', slot: 'barrel', name: '8 in stub', cost: 90, weight: -0.6, barrelIn: 8, mods: { range: -0.35, speed: -0.18, spread: 0.25, noise: 0.25 }, effect: 'Range -35%, speed -18%, spread +25%, noise +25%.' }),
-  rifle({ id: 'r_bar_12', slot: 'barrel', name: '12 in compact', cost: 140, weight: -0.3, barrelIn: 12, mods: { range: -0.18, speed: -0.09, spread: 0.1, noise: 0.12 }, effect: 'Range -18%, speed -9%, spread +10%, noise +12%.' }),
-  rifle({ id: 'r_bar_16', slot: 'barrel', name: '16 in standard', cost: 180, starter: true, weight: 0, barrelIn: 16, effect: 'The baseline.' }),
-  rifle({ id: 'r_bar_16h', slot: 'barrel', name: '16 in heavy', cost: 240, weight: 0.5, barrelIn: 16, mods: { range: 0.03, spread: -0.08, recoil: -0.05 }, effect: 'Range +3%, spread -8%, recoil -5%.' }),
-  rifle({ id: 'r_bar_20', slot: 'barrel', name: '20 in long', cost: 260, weight: 0.3, barrelIn: 20, mods: { range: 0.15, speed: 0.07, spread: -0.1, noise: -0.05 }, effect: 'Range +15%, speed +7%, spread -10%, noise -5%.' }),
-  rifle({ id: 'r_bar_26', slot: 'barrel', name: '26 in precision', cost: 520, weight: 0.8, barrelIn: 26, mods: { range: 0.35, speed: 0.13, spread: -0.25, noise: -0.08 }, effect: 'Range +35%, speed +13%, spread -25%, noise -8%.' }),
+  rifle({ id: 'r_bar_std', slot: 'barrel', name: 'Standard profile', cost: null, starter: true, weight: 0, barrel: { minIn: 8, maxIn: 20 }, effect: 'Cut to any length from 8 to 20 in.' }),
+  rifle({ id: 'r_bar_heavy', slot: 'barrel', name: 'Heavy profile', cost: 240, weight: 0.5, barrel: { minIn: 10, maxIn: 20 }, mods: { range: 0.03, spread: -0.08, recoil: -0.05 }, effect: '10 to 20 in. Range +3%, spread -8%, recoil -5%.' }),
+  rifle({ id: 'r_bar_long', slot: 'barrel', name: 'Precision profile', cost: 520, weight: 0.2, barrel: { minIn: 14, maxIn: 26 }, mods: { spread: -0.06 }, effect: '14 to 26 in: the only barrel that goes past 20 in. Spread -6%.' }),
   // ---- rifle: stock
   rifle({ id: 'r_stk_fixed', slot: 'stock', name: 'Fixed standard', cost: null, starter: true, weight: 0, effect: 'The baseline.' }),
   rifle({ id: 'r_stk_none', slot: 'stock', name: 'None', cost: 40, weight: -0.8, mods: { sway: 0.3, recoil: 0.25, handling: 0.15 }, effect: 'Sway +30%, recoil +25%, handling +15%.' }),
@@ -164,11 +161,8 @@ export const PARTS: PartData[] = [
   pistol({ id: 'p_ch_10mm', slot: 'chambering', name: '10mm Auto', cost: 200, weight: 0.1, caliber: '10mm', effect: 'Needs the heavy slide or revolver frame. Magazines hold two thirds as many rounds.' }),
   pistol({ id: 'p_ch_44', slot: 'chambering', name: '.44 Magnum', cost: 320, weight: 0.2, caliber: '44mag', effect: 'Needs the heavy slide or revolver frame. Massive recoil.' }),
   // ---- pistol: barrel
-  pistol({ id: 'p_bar_25', slot: 'barrel', name: '2.5 in snub', cost: 70, weight: -0.1, mods: { range: -0.25, spread: 0.2, noise: 0.15, handling: 0.08 }, effect: 'Range -25%, spread +20%, noise +15%, handling +8%.' }),
-  pistol({ id: 'p_bar_35', slot: 'barrel', name: '3.5 in compact', cost: 90, weight: -0.05, mods: { range: -0.1, spread: 0.08, noise: 0.07, handling: 0.04 }, effect: 'Range -10%, spread +8%, noise +7%, handling +4%.' }),
-  pistol({ id: 'p_bar_45', slot: 'barrel', name: '4.5 in standard', cost: 110, starter: true, weight: 0, effect: 'The baseline.' }),
-  pistol({ id: 'p_bar_55', slot: 'barrel', name: '5.5 in long slide', cost: 160, weight: 0.12, mods: { range: 0.12, spread: -0.1, noise: -0.03, handling: -0.03 }, effect: 'Range +12%, spread -10%, noise -3%, handling -3%.' }),
-  pistol({ id: 'p_bar_7', slot: 'barrel', name: '7 in match', cost: 260, weight: 0.25, mods: { range: 0.24, spread: -0.18, noise: -0.05, handling: -0.08 }, effect: 'Range +24%, spread -18%, noise -5%, handling -8%.' }),
+  pistol({ id: 'p_bar_std', slot: 'barrel', name: 'Standard slide', cost: null, starter: true, weight: 0, barrel: { minIn: 2.5, maxIn: 5.5 }, effect: 'Any length from 2.5 to 5.5 in.' }),
+  pistol({ id: 'p_bar_match', slot: 'barrel', name: 'Match barrel', cost: 260, weight: 0.05, barrel: { minIn: 3.5, maxIn: 7 }, mods: { spread: -0.06 }, effect: '3.5 to 7 in: the only barrel that goes past 5.5 in. Spread -6%.' }),
   // ---- pistol: grip
   pistol({ id: 'p_grip_std', slot: 'grip', name: 'Standard', cost: null, starter: true, weight: 0, effect: 'The baseline.' }),
   pistol({ id: 'p_grip_compact', slot: 'grip', name: 'Compact', cost: 60, weight: -0.08, maxMag: 10, mods: { handling: 0.06, sway: 0.06 }, effect: 'Fits magazines up to 10 rounds. Handling +6%, sway +6%.' }),
@@ -214,24 +208,66 @@ export function starterParts(weapon: WeaponKind): Record<string, string> {
   return Object.fromEntries(SLOTS[weapon].map((slot) => [slot, PARTS.find((p) => p.weapon === weapon && p.slot === slot && p.starter)!.id]));
 }
 
-// ---------------------------------------------------------------- rifle magazine placement
+// ---------------------------------------------------------------- rifle layout and length
 
-export const MAG_PLACEMENT = {
-  chamberBase: 5, // in, chamber offset at p = 0
-  chamberPerP: 16, // in, added per unit of p
+export type RifleLayout = 'conventional' | 'bullpup';
+
+/**
+ * Where the magazine sits. A bullpup puts it behind the trigger, so the chamber is further back:
+ * the same barrel makes a shorter rifle, steadier but slower to reload.
+ */
+export const RIFLE_LAYOUTS: Record<RifleLayout, { name: string; chamberIn: number; reload: number; sway: number; recoil: number }> = {
+  conventional: { name: 'Conventional', chamberIn: 13, reload: 0, sway: 0, recoil: 0 },
+  bullpup: { name: 'Bullpup', chamberIn: 5, reload: 0.2, sway: -0.2, recoil: -0.1 },
+};
+
+export const RIFLE_LENGTH = {
   maxOal: 42, // in
   handlingRefOal: 28, // in
   handlingPerInchOver: -0.015,
   handlingPerInchUnder: 0.01,
   handlingUnderCap: 0.15,
-  /** Balance at each anchor position (fractions): interpolated in between. */
-  anchors: [
-    { p: 0, name: 'Bullpup (rear)', reload: 0.2, sway: -0.2, recoil: -0.1 },
-    { p: 0.25, name: 'Rear-biased', reload: 0.1, sway: -0.1, recoil: -0.05 },
-    { p: 0.5, name: 'Conventional', reload: 0, sway: 0, recoil: 0 },
-    { p: 0.75, name: 'Forward-biased', reload: -0.05, sway: 0.1, recoil: 0 },
-    { p: 1, name: 'Front magazine', reload: -0.1, sway: 0.2, recoil: 0.05 },
-  ],
+};
+
+// ---------------------------------------------------------------- barrel length
+
+/**
+ * What barrel length does, as fractions against the reference length, interpolated between the
+ * anchors. Muzzle velocity comes from the ballistics curve in CONFIG.ballistics instead.
+ * Rifle handling comes from overall length, so rifle anchors leave it at 0.
+ */
+export interface BarrelAnchor {
+  in: number;
+  range: number;
+  spread: number;
+  noise: number;
+  handling: number;
+  weight: number; // kg against the reference
+}
+
+export const BARREL_LENGTH: Record<WeaponKind, { refIn: number; stepIn: number; anchors: BarrelAnchor[] }> = {
+  rifle: {
+    refIn: 16,
+    stepIn: 1,
+    anchors: [
+      { in: 8, range: -0.35, spread: 0.25, noise: 0.25, handling: 0, weight: -0.6 },
+      { in: 12, range: -0.18, spread: 0.1, noise: 0.12, handling: 0, weight: -0.3 },
+      { in: 16, range: 0, spread: 0, noise: 0, handling: 0, weight: 0 },
+      { in: 20, range: 0.15, spread: -0.1, noise: -0.05, handling: 0, weight: 0.3 },
+      { in: 26, range: 0.35, spread: -0.25, noise: -0.08, handling: 0, weight: 0.8 },
+    ],
+  },
+  pistol: {
+    refIn: 4.5,
+    stepIn: 0.5,
+    anchors: [
+      { in: 2.5, range: -0.25, spread: 0.2, noise: 0.15, handling: 0.08, weight: -0.1 },
+      { in: 3.5, range: -0.1, spread: 0.08, noise: 0.07, handling: 0.04, weight: -0.05 },
+      { in: 4.5, range: 0, spread: 0, noise: 0, handling: 0, weight: 0 },
+      { in: 5.5, range: 0.12, spread: -0.1, noise: -0.03, handling: -0.03, weight: 0.12 },
+      { in: 7, range: 0.24, spread: -0.18, noise: -0.05, handling: -0.08, weight: 0.25 },
+    ],
+  },
 };
 
 // ---------------------------------------------------------------- cosmetics (appearance only)

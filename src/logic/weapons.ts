@@ -1,19 +1,27 @@
 // Weapon builds and their final stats, following the rules in WEAPONS_AND_ARMOR.md. No Phaser here.
 //
-// Final stats = baseline + caliber + ammo variant + every part. Percentage modifiers on the same
-// stat add together, then apply to the baseline once. Noise is the exception: increases add, but
-// each reduction multiplies, and noise never drops below 10% of the caliber's base value.
+// Final stats = baseline + caliber + ammo variant + every part + barrel length. Percentage modifiers
+// on the same stat add together, then apply to the baseline once. Noise is the exception: increases
+// add, but each reduction multiplies, and noise never drops below 10% of the caliber's base value.
+//
+// Damage: muzzle velocity comes from the caliber and the barrel length; a hit does
+// power x velocity / 100 (see logic/combat.ts for what armor does to it).
+import { CONFIG } from '../config';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, BIG_CLASSES, BIG_CLASS_MAG_SHARE, CALIBERS, pricePerRound, type CaliberData, type WeaponKind } from '../data/calibers';
 import {
-  AMMO_AVAILABLE,
-  AMMO_VARIANTS,
-  BIG_CLASSES,
-  BIG_CLASS_MAG_SHARE,
-  CALIBERS,
-  pricePerRound,
-  type CaliberData,
-  type WeaponKind,
-} from '../data/calibers';
-import { BASELINES, MAG_PLACEMENT, PART, SLOTS, starterParts, type FireMode, type ModStat, type PartData } from '../data/weaponParts';
+  BARREL_LENGTH,
+  BASELINES,
+  PART,
+  RIFLE_LAYOUTS,
+  RIFLE_LENGTH,
+  SLOTS,
+  starterParts,
+  type BarrelAnchor,
+  type FireMode,
+  type ModStat,
+  type PartData,
+  type RifleLayout,
+} from '../data/weaponParts';
 
 export interface CosmeticChoice {
   id: string;
@@ -24,13 +32,14 @@ export interface CosmeticChoice {
 export interface Build {
   weapon: WeaponKind;
   parts: Record<string, string>; // slot -> part id
-  magPos: number; // rifle magazine position 0 (rear) .. 1 (front)
+  barrelIn: number; // barrel length, inches, within the barrel profile's range
+  layout: RifleLayout; // rifle: where the magazine sits (pistols ignore it)
   ammo: string; // loaded ammo variant
   cosmetics: Record<string, CosmeticChoice>;
 }
 
 export function starterBuild(weapon: WeaponKind): Build {
-  return { weapon, parts: starterParts(weapon), magPos: 0.5, ammo: 'fmj', cosmetics: {} };
+  return { weapon, parts: starterParts(weapon), barrelIn: BARREL_LENGTH[weapon].refIn, layout: 'conventional', ammo: 'fmj', cosmetics: {} };
 }
 
 export interface WeaponStats {
@@ -47,7 +56,11 @@ export interface WeaponStats {
   recoil: number; // degrees per shot
   sway: number; // degrees
   range: number; // tiles
-  speed: number; // tiles per second
+  speed: number; // tiles per second on screen
+  velocity: number; // m/s at the muzzle
+  power: number; // the round's power (caliber x ammo)
+  damage: number; // power x velocity / 100, before armor
+  armorMul: number; // how hard armor slows this round
   noise: number; // tiles
   flash: number; // tiles
   handling: number; // 1 = 100%
@@ -58,9 +71,8 @@ export interface WeaponStats {
   swapReload: number | null; // dual clamp: seconds to swap to the second magazine
   perRoundReload: number | null; // revolvers: seconds per round loaded by hand
   weight: number; // kg
+  barrelIn: number;
   oal: number | null; // rifle overall length, inches
-  pv: number;
-  wound: number;
   bleed: number;
   lessLethal: boolean;
   tranq: boolean;
@@ -89,40 +101,49 @@ export function buildCaliber(b: Build): CaliberData {
   return CALIBERS[slotPart(b, 'chambering').caliber!];
 }
 
-/** Rifle: chamber offset, overall length and the longest barrel that still fits. */
-export function chamberOffset(magPos: number): number {
-  return MAG_PLACEMENT.chamberBase + MAG_PLACEMENT.chamberPerP * magPos;
-}
+// ---------------------------------------------------------------- length and layout
 
-export function overallLength(magPos: number, barrelIn: number, muzzleIn: number): number {
-  return chamberOffset(magPos) + barrelIn + muzzleIn;
-}
-
-export function longestBarrel(magPos: number, muzzleIn: number): number {
-  return MAG_PLACEMENT.maxOal - chamberOffset(magPos) - muzzleIn;
+/** Rifle overall length: chamber offset (from the layout) + barrel + muzzle device. */
+export function overallLength(layout: RifleLayout, barrelIn: number, muzzleIn: number): number {
+  return RIFLE_LAYOUTS[layout].chamberIn + barrelIn + muzzleIn;
 }
 
 /** Handling change from overall length (fraction). */
 export function lengthHandling(oal: number): number {
-  const d = oal - MAG_PLACEMENT.handlingRefOal;
-  return d > 0 ? d * MAG_PLACEMENT.handlingPerInchOver : Math.min(MAG_PLACEMENT.handlingUnderCap, -d * MAG_PLACEMENT.handlingPerInchUnder);
+  const L = RIFLE_LENGTH;
+  const d = oal - L.handlingRefOal;
+  return d > 0 ? d * L.handlingPerInchOver : Math.min(L.handlingUnderCap, -d * L.handlingPerInchUnder);
 }
 
-/** Balance modifiers from the magazine position, interpolated between the anchors. */
-export function placementBalance(magPos: number): { reload: number; sway: number; recoil: number; name: string } {
-  const a = MAG_PLACEMENT.anchors;
-  const p = Math.max(0, Math.min(1, magPos));
-  for (let i = 0; i < a.length - 1; i++) {
-    if (p <= a[i + 1].p) {
-      const t = (p - a[i].p) / (a[i + 1].p - a[i].p);
-      const lerp = (k: 'reload' | 'sway' | 'recoil') => a[i][k] + (a[i + 1][k] - a[i][k]) * t;
-      const name = (t < 0.5 ? a[i] : a[i + 1]).name;
-      return { reload: lerp('reload'), sway: lerp('sway'), recoil: lerp('recoil'), name };
-    }
+/** The barrel lengths a build allows: the profile's range, and for rifles what fits under 42 in. */
+export function barrelRange(b: Build): { min: number; max: number } {
+  const profile = slotPart(b, 'barrel').barrel!;
+  let max = profile.maxIn;
+  if (b.weapon === 'rifle') {
+    max = Math.min(max, RIFLE_LENGTH.maxOal - RIFLE_LAYOUTS[b.layout].chamberIn - (slotPart(b, 'muzzle').muzzleIn ?? 0));
   }
-  const last = a[a.length - 1];
-  return { reload: last.reload, sway: last.sway, recoil: last.recoil, name: last.name };
+  return { min: profile.minIn, max };
 }
+
+/** Barrel length effects (fractions), interpolated between the anchors. */
+export function barrelEffects(weapon: WeaponKind, barrelIn: number): Omit<BarrelAnchor, 'in'> {
+  const a = BARREL_LENGTH[weapon].anchors;
+  const x = Math.max(a[0].in, Math.min(a[a.length - 1].in, barrelIn));
+  let i = 0;
+  while (i < a.length - 2 && x > a[i + 1].in) i++;
+  const t = (x - a[i].in) / (a[i + 1].in - a[i].in);
+  const lerp = (k: 'range' | 'spread' | 'noise' | 'handling' | 'weight') => a[i][k] + (a[i + 1][k] - a[i][k]) * t;
+  return { range: lerp('range'), spread: lerp('spread'), noise: lerp('noise'), handling: lerp('handling'), weight: lerp('weight') };
+}
+
+/** Muzzle velocity for a caliber from a barrel this long: v ~ 1 - exp(-L / k), equal to the caliber's at the reference length. */
+export function muzzleVelocity(cal: CaliberData, barrelIn: number): number {
+  const k = CONFIG.ballistics.barrelK[cal.weapon];
+  const f = (L: number) => 1 - Math.exp(-L / k);
+  return (cal.velocity * f(barrelIn)) / f(BARREL_LENGTH[cal.weapon].refIn);
+}
+
+// ---------------------------------------------------------------- validity
 
 /** Everything wrong with a build (empty when it can be used). */
 export function buildProblems(b: Build): string[] {
@@ -140,21 +161,29 @@ export function buildProblems(b: Build): string[] {
     const max = slotPart(b, 'grip').maxMag;
     if (max !== undefined && mag && mag.capacity > max) out.push(`${slotPart(b, 'grip').name} grip fits magazines up to ${max} rounds`);
   }
-  if (b.weapon === 'rifle') {
-    const oal = overallLength(b.magPos, slotPart(b, 'barrel').barrelIn!, slotPart(b, 'muzzle').muzzleIn ?? 0);
-    if (oal > MAG_PLACEMENT.maxOal + 1e-9) out.push(`Overall length ${oal.toFixed(1)} in is over the ${MAG_PLACEMENT.maxOal} in limit`);
+  const r = barrelRange(b);
+  if (r.max < r.min - 1e-9) {
+    out.push(`No ${slotPart(b, 'barrel').name.toLowerCase()} barrel fits: the rifle would be over ${RIFLE_LENGTH.maxOal} in`);
+  } else if (b.barrelIn < r.min - 1e-9 || b.barrelIn > r.max + 1e-9) {
+    out.push(
+      b.weapon === 'rifle' && b.barrelIn > r.max
+        ? `A ${b.barrelIn} in barrel makes the rifle over ${RIFLE_LENGTH.maxOal} in (longest that fits: ${r.max} in)`
+        : `${slotPart(b, 'barrel').name} barrels run ${r.min} to ${r.max} in`,
+    );
   }
   if (!AMMO_AVAILABLE[cal.id].includes(b.ammo)) out.push(`${AMMO_VARIANTS[b.ammo].name} is not made for ${cal.name}`);
   return out;
 }
 
+// ---------------------------------------------------------------- stats
+
 export function computeStats(b: Build, suppressorShots: Record<string, number> = {}): WeaponStats {
   const base = BASELINES[b.weapon];
   const ps = parts(b);
-  const actionPart = slotPart(b, 'action');
-  const action = actionPart.action!;
+  const action = slotPart(b, 'action').action!;
   const cal = buildCaliber(b);
   const variant = AMMO_VARIANTS[b.ammo] ?? AMMO_VARIANTS.fmj;
+  const barrel = barrelEffects(b.weapon, b.barrelIn);
 
   // ---- percentage modifiers
   const pct: Record<ModStat, number> = { range: 0, speed: 0, spread: 0, noise: 0, recoil: 0, sway: 0, handling: 0, reload: 0, flash: 0, settle: 0, zoom: 0 };
@@ -165,14 +194,15 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
   };
   for (const p of ps) for (const [k, v] of Object.entries(p.mods ?? {})) add(k as ModStat, v!);
   for (const [k, v] of Object.entries(variant.mods ?? {})) add(k as ModStat, v!);
+  for (const k of ['range', 'spread', 'noise', 'handling'] as const) if (barrel[k]) add(k, barrel[k]);
 
   let oal: number | null = null;
   if (b.weapon === 'rifle') {
-    const bal = placementBalance(b.magPos);
-    pct.reload += bal.reload;
-    pct.sway += bal.sway;
-    pct.recoil += bal.recoil;
-    oal = overallLength(b.magPos, slotPart(b, 'barrel').barrelIn!, slotPart(b, 'muzzle').muzzleIn ?? 0);
+    const lay = RIFLE_LAYOUTS[b.layout];
+    pct.reload += lay.reload;
+    pct.sway += lay.sway;
+    pct.recoil += lay.recoil;
+    oal = overallLength(b.layout, b.barrelIn, slotPart(b, 'muzzle').muzzleIn ?? 0);
     pct.handling += lengthHandling(oal);
   }
 
@@ -188,10 +218,9 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
     noiseCuts.push(-reduction);
     suppressor = { id: supPart.id, shots, limit: s.shots };
   }
-  const noiseInc = pct.noise;
   const noise = Math.max(
     cal.noise * 0.1,
-    noiseCuts.reduce((n, c) => n * (1 + c), cal.noise * (1 + noiseInc)),
+    noiseCuts.reduce((n, c) => n * (1 + c), cal.noise * (1 + pct.noise)),
   );
 
   // ---- magazine / cylinder
@@ -216,10 +245,11 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
     }
   }
 
-  const clampPv = (v: number) => Math.max(0, Math.min(5, v));
-  let pv = cal.pv + (variant.pv && !(variant.pvExempt ?? []).includes(cal.id) ? variant.pv : 0);
-  if (variant.lessLethal) pv = 0;
-  const wound = Math.max(1, Math.min(3, cal.wound + (variant.wound ?? 0)));
+  // ---- ballistics: velocity from the barrel, then the ammo; damage is power x velocity
+  let velocity = muzzleVelocity(cal, b.barrelIn) * (1 + pct.speed);
+  if (variant.maxVelocity) velocity = Math.min(velocity, variant.maxVelocity);
+  const power = cal.power * (variant.powerMulFor?.[cal.id] ?? variant.powerMul ?? 1);
+
   const flag = <K extends keyof PartData>(k: K) => ps.some((p) => !!p[k]);
   const sum = (k: 'movingSpread' | 'hipSpread' | 'notAimingMove' | 'ready') => ps.reduce((s, p) => s + (p[k] ?? 0), 0);
 
@@ -237,7 +267,11 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
     recoil: base.recoil * cal.recoil * (1 + pct.recoil),
     sway: base.sway * (1 + pct.sway),
     range: cal.range * (1 + pct.range),
-    speed: cal.speed * (1 + pct.speed),
+    speed: (cal.speed * velocity) / cal.velocity,
+    velocity,
+    power,
+    damage: (power * velocity) / 100,
+    armorMul: variant.armorMul ?? 1,
     noise,
     flash: Math.max(0, base.flash * (1 + pct.flash)),
     handling: Math.max(0.2, 1 + pct.handling),
@@ -247,10 +281,9 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
     reload,
     swapReload,
     perRoundReload,
-    weight: base.weight + ps.reduce((s, p) => s + p.weight, 0),
+    weight: base.weight + barrel.weight + ps.reduce((s, p) => s + p.weight, 0),
+    barrelIn: b.barrelIn,
     oal,
-    pv: clampPv(pv),
-    wound,
     bleed: variant.bleed ?? 1,
     lessLethal: !!variant.lessLethal,
     tranq: !!variant.tranq,
@@ -278,6 +311,8 @@ export function weightSpeedMul(weightKg: number, freeKg = 3.0, perKg = 0.015): n
   return 1 - Math.max(0, weightKg - freeKg) * perKg;
 }
 
+// ---------------------------------------------------------------- changing a build
+
 export interface InstallCheck {
   ok: boolean;
   reason: string | null;
@@ -285,10 +320,21 @@ export interface InstallCheck {
   swaps: string[]; // parts swapped automatically to keep the build valid
 }
 
+/** Bring the barrel length back inside what the build allows, noting any change. */
+function fitBarrel(next: Build, swaps: string[]): void {
+  const r = barrelRange(next);
+  if (r.max < r.min) return; // nothing fits; buildProblems reports it
+  const fitted = Math.max(r.min, Math.min(r.max, next.barrelIn));
+  if (fitted !== next.barrelIn) {
+    swaps.push(`barrel ${fitted < next.barrelIn ? 'cut' : 'lengthened'} to ${fitted} in`);
+    next.barrelIn = fitted;
+  }
+}
+
 /**
  * Try installing a part. Where a swap keeps the build valid using parts you own (e.g. a new action
- * that needs another chambering kit, or ammo not made for a new caliber), it is done automatically.
- * Otherwise the part is refused with the reason.
+ * that needs another chambering kit, ammo not made for a new caliber, or a barrel that has to be
+ * cut to fit), it is done automatically. Otherwise the part is refused with the reason.
  */
 export function tryInstall(b: Build, partId: string, owned: ReadonlySet<string>): InstallCheck {
   const part = PART[partId];
@@ -322,6 +368,7 @@ export function tryInstall(b: Build, partId: string, owned: ReadonlySet<string>)
     next.ammo = 'fmj';
     swaps.push('FMJ ammo');
   }
+  fitBarrel(next, swaps);
   const problems = buildProblems(next);
   if (problems.length) return refuse(b, problems[0]);
   return { ok: true, reason: null, build: next, swaps };
@@ -338,9 +385,54 @@ function PARTS_ACCEPTING(weapon: WeaponKind, cls: string): string {
   return `a ${names.join(' or ')} action`;
 }
 
-/** Set the rifle magazine position, refusing positions that make the rifle too long. */
-export function trySetMagPos(b: Build, magPos: number): InstallCheck {
-  const next = { ...b, magPos: Math.max(0, Math.min(1, magPos)) };
+/** Cut the barrel to a length (snapped to the slider step), refusing lengths the build cannot take. */
+export function trySetBarrel(b: Build, barrelIn: number): InstallCheck {
+  const step = BARREL_LENGTH[b.weapon].stepIn;
+  const next = { ...b, barrelIn: Math.round(barrelIn / step) * step };
   const problems = buildProblems(next);
   return problems.length ? refuse(b, problems[0]) : { ok: true, reason: null, build: next, swaps: [] };
+}
+
+/** Switch the rifle between a conventional and a bullpup layout, cutting the barrel if it no longer fits. */
+export function trySetLayout(b: Build, layout: RifleLayout): InstallCheck {
+  const next = { ...b, layout };
+  const swaps: string[] = [];
+  fitBarrel(next, swaps);
+  const problems = buildProblems(next);
+  return problems.length ? refuse(b, problems[0]) : { ok: true, reason: null, build: next, swaps };
+}
+
+// ---------------------------------------------------------------- old saves
+
+const OLD_BARRELS: Record<string, [string, number]> = {
+  r_bar_8: ['r_bar_std', 8],
+  r_bar_12: ['r_bar_std', 12],
+  r_bar_16: ['r_bar_std', 16],
+  r_bar_16h: ['r_bar_heavy', 16],
+  r_bar_20: ['r_bar_std', 20],
+  r_bar_26: ['r_bar_long', 26],
+  p_bar_25: ['p_bar_std', 2.5],
+  p_bar_35: ['p_bar_std', 3.5],
+  p_bar_45: ['p_bar_std', 4.5],
+  p_bar_55: ['p_bar_std', 5.5],
+  p_bar_7: ['p_bar_match', 7],
+};
+
+/** Saves from before barrel lengths and layouts: fixed barrels become a profile and a length. */
+export function migrateBuild(b: Build & { magPos?: number }): Build {
+  const out: Build & { magPos?: number } = { ...b, parts: { ...b.parts } };
+  const old = OLD_BARRELS[out.parts.barrel];
+  if (old) {
+    out.parts.barrel = old[0];
+    out.barrelIn ??= old[1];
+  }
+  out.barrelIn ??= BARREL_LENGTH[b.weapon].refIn;
+  out.layout ??= (out.magPos ?? 0.5) < 0.25 ? 'bullpup' : 'conventional';
+  delete out.magPos;
+  return out;
+}
+
+/** Old fixed-barrel part ids in an owned list, as the profile ids that replaced them. */
+export function migrateOwnedParts(owned: string[]): string[] {
+  return [...new Set(owned.map((id) => OLD_BARRELS[id]?.[0] ?? id))];
 }

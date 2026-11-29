@@ -76,7 +76,7 @@ The same rules apply to enemies, so a guard hit in the legs can be slowed rather
 
 Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Professionalism). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
 
-**Weapons and armor.** The player owns a rifle and a pistol and builds everything else from parts at the workbench in the hub. Armor is one piece per body zone in four tiers, with a Stops value compared against each round's penetration and a durability that wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.
+**Weapons and armor.** The player owns a rifle and a pistol and builds everything else from parts at the workbench in the hub, clicking parts on a picture of the weapon, cutting the barrel to length and choosing a normal or bullpup magazine layout. A hit does damage from the bullet's power and velocity (set by caliber, ammo and barrel length). Armor is one piece per body zone in four tiers; it slows bullets by a fixed amount, so the same round that kills an unarmored target can be stopped by heavy armor, and its durability wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.
 
 **Non-lethal play.** A Professionalism run never has to kill. Rubber rounds are sold for every caliber (head, chest and stomach hits knock down for 4 s). Tranquilizer darts (most calibers) do no wound: any hit armor does not stop puts the target to sleep 3 s later for 90 s. Downed, stunned and sleeping enemies can be tied up.
 

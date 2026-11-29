@@ -4,7 +4,7 @@ import { ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
 
 export interface ArmorPiece {
   id: string;
-  stops: number;
+  slows: number; // m/s taken off a bullet
   durability: number;
   max: number;
 }
@@ -16,19 +16,27 @@ export function armorSet(pieces: { id: string; durability?: number }[]): ArmorSe
   const set: ArmorSet = {};
   for (const p of pieces) {
     const a = ARMOR_BY_ID[p.id];
-    set[a.zone] = { id: a.id, stops: a.stops, durability: p.durability ?? a.durability, max: a.durability };
+    set[a.zone] = { id: a.id, slows: a.slows, durability: p.durability ?? a.durability, max: a.durability };
   }
   return set;
 }
 
+export interface ArmorResult {
+  velocity: number; // m/s left after the armor (0 = stopped dead)
+  armored: boolean; // an intact piece was in the way
+  broke: boolean; // this hit used up its last durability
+}
+
 /**
- * A bullet hits an armored zone. Penetration at or below Stops is absorbed; above it pierces.
- * Either way the piece loses one durability. A broken piece (0) protects nothing.
+ * A bullet hits a zone. Intact armor takes `slows x armorMul` m/s off its speed and loses one
+ * durability; `stoppedByAny` rounds (rubber, darts) are stopped by any intact piece.
+ * A broken piece (0 durability) protects nothing.
  */
-export function armorHit(piece: ArmorPiece | undefined, pv: number): { absorbed: boolean; broke: boolean } {
-  if (!piece || piece.durability <= 0) return { absorbed: false, broke: false };
+export function armorHit(piece: ArmorPiece | undefined, velocity: number, armorMul = 1, stoppedByAny = false): ArmorResult {
+  if (!piece || piece.durability <= 0) return { velocity, armored: false, broke: false };
   piece.durability--;
-  return { absorbed: pv <= piece.stops, broke: piece.durability === 0 };
+  const left = stoppedByAny ? 0 : Math.max(0, velocity - piece.slows * armorMul);
+  return { velocity: left, armored: true, broke: piece.durability === 0 };
 }
 
 /** Speed and footstep-noise multipliers, and aim sway multiplier, for the pieces worn. */

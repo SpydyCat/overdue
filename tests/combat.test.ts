@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { armorZone, CONFIG } from '../src/config';
 import { makeCharacter } from '../src/logic/character';
-import { DEFAULT_ROUND, spawnBullet, stepBullet } from '../src/logic/combat';
+import { DEFAULT_ROUND, hitDamage, spawnBullet, stepBullet, vitalOutcomes, woundSeverity, type RoundInfo } from '../src/logic/combat';
 import { armorHit, armorPenalties, armorSet } from '../src/logic/armor';
-import { ARMOR } from '../src/data/armor';
+import { ARMOR, ARMOR_SLOWS } from '../src/data/armor';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, CALIBERS } from '../src/data/calibers';
+import { PARTS } from '../src/data/weaponParts';
 import { segmentRectT } from '../src/logic/geometry';
 import { Rng } from '../src/logic/rng';
 import { applyHit, canSprint, FMJ_HIT, noWounds, stumble, useMedkit, woundedMoveParams } from '../src/logic/wounds';
@@ -123,7 +125,7 @@ describe('stomach and darts', () => {
     for (let seed = 0; seed < 200; seed++) {
       const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
       const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0, armorSet([{ id: 'chest_4' }]));
-      const ev = stepBullet(spawnBullet(shooter, 0, 1600, { ...DEFAULT_ROUND, pv: 1 }), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
+      const ev = stepBullet(spawnBullet(shooter, 0, 1600, DEFAULT_ROUND), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
       const e = ev.find((x) => x.type === 'blocked' || x.type === 'hit');
       if (e && 'zone' in e && e.zone.kind === 'stomach') {
         expect(e.type).toBe('blocked');
@@ -141,9 +143,8 @@ describe('stomach and darts', () => {
     expect(w.zones).toEqual([]);
     const stats = computeStats({ ...starterBuild('pistol'), ammo: 'tranq' });
     expect(stats.tranq).toBe(true);
-    expect(stats.pv).toBe(0);
     expect(stats.noise).toBeLessThan(computeStats(starterBuild('pistol')).noise);
-    expect(armorHit({ id: 'x', stops: 1, durability: 2, max: 2 }, stats.pv).absorbed).toBe(true);
+    expect(armorHit({ id: 'x', slows: 180, durability: 2, max: 2 }, stats.velocity, stats.armorMul, true).velocity).toBe(0);
   });
 
   it('a medkit stops bleeding and heals gut shots first', () => {
@@ -156,28 +157,67 @@ describe('stomach and darts', () => {
 });
 
 describe('armor', () => {
-  const shoot = (pv: number, armorIds: { id: string; durability?: number }[]) => {
+  const RIFLE = { ...DEFAULT_ROUND, power: 40, velocity: 900 }; // 5.56 FMJ from a 16 in barrel: 360 damage
+  const shoot = (round: RoundInfo, armorIds: { id: string; durability?: number }[], seed = 4) => {
     const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
     const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0, armorSet(armorIds));
     // Every zone armored, so whichever zone is hit has a piece.
-    const ev = stepBullet(spawnBullet(shooter, 0, 1600, { ...DEFAULT_ROUND, pv }), 0.5, [], [t], combatCfg(), new Rng(4), () => 's');
+    const ev = stepBullet(spawnBullet(shooter, 0, 1600, round), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
     return { ev: ev.find((e) => e.type === 'hit' || e.type === 'blocked')!, t };
   };
   const full = (tier: number) => ['head', 'chest', 'arm', 'leg'].map((z) => ({ id: `${z}_${tier}` }));
+  const B = CONFIG.ballistics;
 
-  it('penetration at or below Stops is absorbed and costs durability', () => {
-    const { ev, t } = shoot(2, full(2));
+  it('armor slows the bullet; too slow to do harm and it holds, still costing durability', () => {
+    const { ev, t } = shoot(DEFAULT_ROUND, full(2)); // 9mm against steel plates
     expect(ev.type).toBe('blocked');
     expect(t.alive).toBe(true);
     const z = armorZone(ev.type === 'blocked' ? ev.zone.kind : 'head');
     expect(t.armor[z]!.durability).toBe(t.armor[z]!.max - 1);
   });
 
-  it('penetration above Stops pierces, and still costs durability', () => {
-    const { ev, t } = shoot(3, full(2));
+  it('a fast enough bullet gets through with less damage, and still costs durability', () => {
+    const { ev, t } = shoot(RIFLE, full(2));
     expect(ev.type).toBe('hit');
+    expect(ev.type === 'hit' && ev.damage).toBeCloseTo(hitDamage(40, 900 - 520));
     const z = armorZone(ev.type === 'hit' ? ev.zone.kind : 'head');
     expect(t.armor[z]!.durability).toBe(t.armor[z]!.max - 1);
+  });
+
+  it('a chest shot that kills a bare target is held by heavy armor', () => {
+    const out = vitalOutcomes(RIFLE, [1, 2, 3, 4].map((t) => ARMOR_SLOWS[t]), B.lethalDamage);
+    expect(out.map((o) => o.lethal)).toEqual([true, true, true, false, false]);
+    for (let seed = 0; seed < 40; seed++) {
+      const { ev, t } = shoot(RIFLE, full(4), seed);
+      expect(ev.type).toBe('blocked');
+      expect(t.alive).toBe(true);
+    }
+  });
+
+  it('armor piercing loses less speed to armor; hollow points lose more', () => {
+    const slows = [ARMOR_SLOWS[3]];
+    expect(vitalOutcomes(RIFLE, slows, B.lethalDamage)[1].lethal).toBe(false);
+    expect(vitalOutcomes({ ...RIFLE, power: 32, armorMul: 0.6 }, slows, B.lethalDamage)[1].lethal).toBe(true);
+    expect(vitalOutcomes({ ...RIFLE, power: 48, armorMul: 1.5 }, [ARMOR_SLOWS[2]], B.lethalDamage)[1].lethal).toBe(false);
+  });
+
+  it('every bare-skin hit from a real round clears the lethal damage, so head and chest hits always kill', () => {
+    for (const [weapon, short] of [['rifle', 8], ['pistol', 2.5]] as const) {
+      for (const p of PARTS.filter((x) => x.weapon === weapon && x.slot === 'chambering')) {
+        const base = starterBuild(weapon);
+        const action = PARTS.find((a) => a.weapon === weapon && a.slot === 'action' && a.action!.accepts.includes(CALIBERS[p.caliber!].class))!.id;
+        for (const ammo of AMMO_AVAILABLE[p.caliber!].filter((v) => !AMMO_VARIANTS[v].lessLethal && v !== 'ap')) {
+          const s = computeStats({ ...base, parts: { ...base.parts, chambering: p.id, action }, barrelIn: short, ammo });
+          expect(s.damage, `${p.caliber} ${ammo}`).toBeGreaterThanOrEqual(B.lethalDamage);
+        }
+      }
+    }
+  });
+
+  it('limb wound severity follows the damage that got through', () => {
+    expect([woundSeverity(150, B.woundSteps), woundSeverity(250, B.woundSteps), woundSeverity(450, B.woundSteps)]).toEqual([1, 2, 3]);
+    expect(woundSeverity(computeStats(starterBuild('pistol')).damage, B.woundSteps)).toBe(1); // 9mm
+    expect(woundSeverity(computeStats(starterBuild('rifle')).damage, B.woundSteps)).toBe(2); // 5.56
   });
 
   it('a chest hit the armor stops still leaves a torso wound (bleeding)', () => {
@@ -185,7 +225,7 @@ describe('armor', () => {
     for (let seed = 0; seed < 40 && torso === 0; seed++) {
       const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
       const t = makeCharacter('t', 'enemy', { x: 150, y: 0 }, Math.PI, 14, 0, armorSet(full(4)));
-      const ev = stepBullet(spawnBullet(shooter, 0, 1600, { ...DEFAULT_ROUND, pv: 1 }), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
+      const ev = stepBullet(spawnBullet(shooter, 0, 1600, DEFAULT_ROUND), 0.5, [], [t], combatCfg(), new Rng(seed), () => 's');
       const e = ev.find((x) => x.type === 'blocked');
       if (e && e.type === 'blocked' && (e.zone.kind === 'chest' || e.zone.kind === 'stomach')) torso = t.wounds.torso;
     }
@@ -193,12 +233,14 @@ describe('armor', () => {
   });
 
   it('broken armor protects nothing', () => {
-    const { ev } = shoot(1, full(4).map((a) => ({ ...a, durability: 0 })));
+    const { ev } = shoot(DEFAULT_ROUND, full(4).map((a) => ({ ...a, durability: 0 })));
     expect(ev.type).toBe('hit');
   });
 
-  it('less-lethal (penetration 0) is stopped by any armor', () => {
-    expect(armorHit({ id: 'x', stops: 1, durability: 1, max: 1 }, 0).absorbed).toBe(true);
+  it('less-lethal rounds are stopped by any armor', () => {
+    expect(armorHit({ id: 'x', slows: 180, durability: 1, max: 1 }, 300, 1, true).velocity).toBe(0);
+    const { ev } = shoot({ ...DEFAULT_ROUND, lessLethal: true, bleed: 0 }, full(1));
+    expect(ev.type).toBe('blocked');
   });
 
   it('speed and noise penalties add up and are capped', () => {

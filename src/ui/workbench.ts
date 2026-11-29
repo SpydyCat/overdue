@@ -2,9 +2,9 @@
 // ammo, buy and look after armor, and pick cosmetics. An HTML overlay, so tables, sliders and
 // text inputs behave like a normal page. All rules live in logic/kit.ts and logic/weapons.ts.
 import { CONFIG, type ZoneKind } from '../config';
-import { ARMOR, ARMOR_RULES, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
+import { ARMOR, ARMOR_RULES, ARMOR_SLOWS, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
-import { COSMETICS, COSMETIC_SLOTS, MAG_PLACEMENT, PART, PARTS, SLOTS, SLOT_NAMES } from '../data/weaponParts';
+import { BARREL_LENGTH, COSMETICS, COSMETIC_SLOTS, PART, PARTS, RIFLE_LAYOUTS, RIFLE_LENGTH, SLOT_NAMES, type RifleLayout } from '../data/weaponParts';
 import { armorPenalties } from '../logic/armor';
 import {
   ammoBoxPrice,
@@ -28,13 +28,16 @@ import {
   sellPrice,
   sellAmmo,
   setAmmo,
-  setMagPos,
+  setBarrel,
+  setLayout,
   type Result,
 } from '../logic/kit';
 import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
-import { computeStats, longestBarrel, placementBalance, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
+import { barrelRange, computeStats, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
+import { vitalOutcomes } from '../logic/combat';
+import { weaponPicture } from './weaponPicture';
 
 export type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
 
@@ -49,7 +52,7 @@ const STAT_ROWS: [string, (s: WeaponStats) => number | null, string, boolean, nu
   ['Recoil', (s) => s.recoil, 'deg/shot', true, 2],
   ['Sway', (s) => s.sway, 'deg', true, 2],
   ['Range', (s) => s.range, 'tiles', false, 1],
-  ['Speed', (s) => s.speed, 'tiles/s', false, 0],
+  ['Velocity', (s) => s.velocity, 'm/s', false, 0],
   ['Noise', (s) => s.noise, 'tiles', true, 1],
   ['Flash', (s) => s.flash, 'tiles', true, 1],
   ['Handling', (s) => s.handling * 100, '%', false, 0],
@@ -59,8 +62,8 @@ const STAT_ROWS: [string, (s: WeaponStats) => number | null, string, boolean, nu
   ['Mag', (s) => s.capacity * s.sides, 'rounds', false, 0],
   ['Reload', (s) => s.reload, 's', true, 2],
   ['Weight', (s) => s.weight, 'kg', true, 2],
-  ['Penetration', (s) => s.pv, 'PV', false, 0],
-  ['Wound', (s) => s.wound, '1-3', false, 0],
+  ['Damage', (s) => s.damage, 'per hit', false, 0],
+  ['Barrel', (s) => s.barrelIn, 'in', false, 1],
   ['Length', (s) => s.oal, 'in', true, 1],
   ['Ammo cost', (s) => s.pricePerRound, '$/round', true, 2],
 ];
@@ -104,6 +107,28 @@ function addStyle(): void {
   .wb h2 { font-size: 14px; color: #fff; margin: 14px 0 6px; }
   .wb input[type=range] { width: 100%; }
   .wb .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid #000; vertical-align: middle; margin-right: 6px; }
+  .wb .pic { max-width: 1000px; }
+  .wb svg.wp { width: 100%; height: auto; display: block; border: 1px solid #2c3038; }
+  .wb .wp-part { cursor: pointer; }
+  .wb .wp-part:hover > * { filter: brightness(1.5); }
+  .wb .wp-part.on > * { stroke: #4fc3f7; stroke-width: 2; }
+  .wb .wp-label { cursor: pointer; }
+  .wb .wp-label rect { fill: #20242b; stroke: #3a3f4a; }
+  .wb .wp-label:hover rect { stroke: #8b93a1; }
+  .wb .wp-label.on rect { stroke: #4fc3f7; fill: #263040; }
+  .wb .wp-t { fill: #8b93a1; font: 10px monospace; }
+  .wb .wp-v { fill: #e8ecf2; font: 12px monospace; }
+  .wb .wp-label.on .wp-t { fill: #4fc3f7; }
+  .wb .wp-lead { stroke: #5a616d; stroke-width: 1; }
+  .wb .wp-label.on .wp-lead { stroke: #4fc3f7; }
+  .wb .wp-dot { fill: #8b93a1; }
+  .wb .geo { max-width: 1000px; margin: 8px 0 4px; }
+  .wb .geo-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .wb .geo-l { width: 70px; color: #fff; }
+  .wb .geo input[type=range] { width: 260px; flex: none; }
+  .wb .geo p { margin: 4px 0; }
+  .wb .partlist { max-width: 1000px; }
+  .wb table.vs td { text-align: center; font-size: 11px; }
   `;
   document.head.append(css);
 }
@@ -173,38 +198,65 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       s.bayonet ? 'Bayonet (V)' : null,
       s.lessLethal ? 'Less-lethal rounds' : null,
     ].filter(Boolean);
+    // What a head or chest hit does against each armor tier.
+    const vs = vitalOutcomes(s, [1, 2, 3, 4].map((t) => ARMOR_SLOWS[t]), CONFIG.ballistics.lethalDamage);
+    const armorRow = vs
+      .map((o, i) => `<td class="${o.lethal ? 'up' : 'down'}" title="${Math.round(o.damage)} damage gets through">${i ? `T${i}` : 'bare'}<br>${o.lethal ? 'kills' : 'held'}</td>`)
+      .join('');
     return `<h2>${weapon === 'rifle' ? 'Rifle' : 'Pistol'}: ${esc(cur.caliber.name)} ${AMMO_VARIANTS[cur.ammo].short}</h2>
       <table>${rows}</table>
+      <h2>Chest or head hit vs armor${next ? ' (highlighted)' : ''}</h2>
+      <table class="vs"><tr>${armorRow}</tr></table>
+      <p class="muted">Armor slows a bullet; a hit kills if ${CONFIG.ballistics.lethalDamage}+ damage gets through (damage = power x velocity / 100). Under that the armor holds and leaves a bruise.</p>
       <p class="muted">Move speed in hand: ${pct(move - 1)}${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
       ${preview ? '<p class="muted">Green / red: what the highlighted part would change.</p>' : ''}`;
   }
 
-  function slotList(weapon: WeaponKind): string {
+  /** The picture of the weapon (the hovered option previewed on it), with clickable part labels. */
+  function picture(weapon: WeaponKind): string {
+    return weaponPicture(preview ?? kit.builds[weapon], slot);
+  }
+
+  /** The live readout next to the barrel slider. */
+  function geometryReadout(weapon: WeaponKind): string {
     const b = kit.builds[weapon];
-    const rows = SLOTS[weapon].map(
-      (sl) => `<div class="slot ${slot === sl ? 'on' : ''}" data-slot="${sl}">${SLOT_NAMES[sl]}<small>${esc(PART[b.parts[sl]].name)}</small></div>`,
-    );
-    rows.push(`<div class="slot ${slot === 'ammo' ? 'on' : ''}" data-slot="ammo">Loaded ammo<small>${AMMO_VARIANTS[b.ammo].name}</small></div>`);
-    rows.push(`<div class="slot ${slot === 'cosmetics' ? 'on' : ''}" data-slot="cosmetics">Cosmetics<small>Looks only</small></div>`);
-    return rows.join('');
+    const s = kitStats(kit, weapon);
+    const r = barrelRange(b);
+    const len = s.oal !== null ? ` · length <b>${s.oal.toFixed(0)}</b> / ${RIFLE_LENGTH.maxOal} in` : '';
+    return `<b>${b.barrelIn} in</b> <span class="muted">(${r.min}-${r.max})</span> · ${Math.round(s.velocity)} m/s · damage <b>${Math.round(s.damage)}</b>${len} · handling ${Math.round(s.handling * 100)}%`;
+  }
+
+  /** Barrel length slider, and for the rifle the magazine layout: always under the picture. */
+  function geometry(weapon: WeaponKind): string {
+    const b = kit.builds[weapon];
+    const r = barrelRange(b);
+    const step = BARREL_LENGTH[weapon].stepIn;
+    const bp = RIFLE_LAYOUTS.bullpup;
+    const layout =
+      weapon === 'rifle'
+        ? `<div class="geo-row"><span class="geo-l">Magazine</span>${(Object.keys(RIFLE_LAYOUTS) as RifleLayout[])
+            .map((l) => `<button data-layout="${l}" class="${b.layout === l ? 'on' : ''}">${l === 'conventional' ? 'Normal' : 'Bullpup'}</button>`)
+            .join(' ')}
+            <span class="muted">${
+              b.layout === 'bullpup'
+                ? `Behind the trigger: ${RIFLE_LAYOUTS.conventional.chamberIn - bp.chamberIn} in shorter, sway ${pct(bp.sway)}, recoil ${pct(bp.recoil)}, reload ${pct(bp.reload)}.`
+                : 'In front of the trigger. Bullpup puts it behind: shorter and steadier, slower to reload.'
+            }</span></div>`
+        : '';
+    return `<div class="geo">
+      <div class="geo-row"><span class="geo-l">Barrel</span>
+        <input type="range" min="${r.min}" max="${Math.max(r.min, r.max)}" step="${step}" value="${b.barrelIn}" data-barrel>
+        <span class="geo-read">${geometryReadout(weapon)}</span></div>
+      ${layout}
+      <p class="muted">Longer barrels fire faster bullets (more damage, and more of it gets through armor), reach further and are quieter, but are heavier and ${weapon === 'rifle' ? 'make the rifle longer and slower to handle' : 'slower to handle'}. Cutting the barrel is free; the barrel profile sets the lengths you can choose.</p></div>`;
   }
 
   function partOptions(weapon: WeaponKind): string {
     const b = kit.builds[weapon];
     const owned = new Set(kit.owned);
     let html = '';
-    if (weapon === 'rifle' && (slot === 'magazine' || slot === 'barrel' || slot === 'muzzle')) {
-      const bal = placementBalance(b.magPos);
-      const muzzleIn = PART[b.parts.muzzle].muzzleIn ?? 0;
-      const s = kitStats(kit, 'rifle');
-      html += `<h2>Magazine position: ${bal.name} (p = ${b.magPos.toFixed(2)})</h2>
-        <input type="range" min="0" max="1" step="0.05" value="${b.magPos}" data-magpos>
-        <p class="muted">Length ${s.oal?.toFixed(1)} in (max ${MAG_PLACEMENT.maxOal}) · Handling ${Math.round(s.handling * 100)}% ·
-        Longest barrel that fits: ${longestBarrel(b.magPos, muzzleIn).toFixed(1)} in ·
-        Reload ${pct(bal.reload)}, sway ${pct(bal.sway)}, recoil ${pct(bal.recoil)}</p>`;
-    }
     const parts = PARTS.filter((p) => p.weapon === weapon && p.slot === slot);
-    html += `<h2>${SLOT_NAMES[slot]}</h2>`;
+    html += `<h2>${SLOT_NAMES[slot]} <span class="muted">(click another part on the picture to change it)</span></h2>`;
     html += parts
       .map((p) => {
         const isOwned = owned.has(p.id);
@@ -289,11 +341,12 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
   function armorTab(): string {
     const worn = Object.values(kit.armor.equipped).filter((x): x is string => !!x);
     const pen = armorPenalties(worn);
-    let html = `<div class="col opts"><p class="muted">One piece per zone. A round with penetration at or below the piece's Stops is absorbed;
-      above it pierces. Every hit costs a point of durability; at 0 the piece is broken until repaired (35% of the price).
-      Heavier tiers are louder and slower.</p>`;
+    let html = `<div class="col opts"><p class="muted">One piece per zone. Armor slows every bullet that hits it by its Slows value (AP rounds 40% less,
+      hollow points 50% more); what is left decides the damage. A head or chest hit kills only if ${CONFIG.ballistics.lethalDamage}+ damage gets through,
+      otherwise the armor holds and you are bruised. Every hit costs a point of durability; at 0 the piece is broken until repaired (35% of the price).
+      Heavier tiers are louder and slower. The weapon tabs show which tiers your rounds get through.</p>`;
     for (const zone of ARMOR_ZONES) {
-      html += `<h2>${ZONE_NAMES[zone]}</h2><table><tr><th>Piece</th><th>Stops</th><th>Durability</th><th>Speed</th><th>Noise</th>${zone === 'arm' ? '<th>Sway</th>' : ''}<th>Cost</th><th></th></tr>`;
+      html += `<h2>${ZONE_NAMES[zone]}</h2><table><tr><th>Piece</th><th>Slows</th><th>Durability</th><th>Speed</th><th>Noise</th>${zone === 'arm' ? '<th>Sway</th>' : ''}<th>Cost</th><th></th></tr>`;
       html += ARMOR.filter((a) => a.zone === zone)
         .map((a) => {
           const owned = a.id in kit.armor.owned;
@@ -307,7 +360,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
             buttons.push(`<button data-repair="${a.id}" ${run.cash < repairPrice(a.id) ? 'disabled' : ''}>Repair ${money(repairPrice(a.id))}</button>`);
           }
           if (owned) buttons.push(`<button data-sellarmor="${a.id}">Sell ${money(sellPrice(a.cost, CONFIG.shop))}</button>`);
-          return `<tr class="${wearing ? 'up' : ''}"><td>${wearing ? '> ' : ''}${esc(a.name)} (T${a.tier})</td><td>${a.stops}</td>
+          return `<tr class="${wearing ? 'up' : ''}"><td>${wearing ? '> ' : ''}${esc(a.name)} (T${a.tier})</td><td>${a.slows} m/s</td>
             <td>${owned ? `${dur}/${a.durability}${dur === 0 ? ' broken' : ''}` : a.durability}</td><td>${pct(a.speed)}</td><td>${pct(a.noise)}</td>
             ${zone === 'arm' ? `<td>${pct(a.sway)}</td>` : ''}<td>${money(a.cost)}</td><td>${buttons.join(' ')}</td></tr>`;
         })
@@ -416,7 +469,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     for (const cal of Object.values(CALIBERS)) {
       if (!ownedCalibers.has(cal.id)) continue;
       const weapon = cal.weapon;
-      html += `<h2>${esc(cal.name)} <span class="muted">${cal.weapon} · ${cal.class} · PV ${cal.pv} · wound ${cal.wound} · ${cal.range} tiles · noise ${cal.noise}</span></h2><table>`;
+      html += `<h2>${esc(cal.name)} <span class="muted">${cal.weapon} · ${cal.class} · power ${cal.power} · ${cal.velocity} m/s · damage ${Math.round((cal.power * cal.velocity) / 100)} · ${cal.range} tiles · noise ${cal.noise}</span></h2><table>`;
       html += AMMO_AVAILABLE[cal.id]
         .map((v) => {
           const box = ammoBoxPrice(weapon, cal.id, v);
@@ -447,7 +500,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     let body: string;
     if (tab === 'rifle' || tab === 'pistol') {
       const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
-      body = `<div class="col slots">${slotList(tab)}</div><div class="col opts">${opts}</div><div class="col stats">${statsTable(tab)}</div>`;
+      body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats">${statsTable(tab)}</div>`;
     } else {
       body =
         tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
@@ -471,10 +524,19 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     }
     if (JSON.stringify(next) !== JSON.stringify(preview)) {
       preview = next;
-      const stats = root.querySelector('.stats');
-      if (stats) stats.innerHTML = statsTable(tab);
+      refreshLive(tab);
     }
   });
+
+  /** Redraw the picture, slider readout and stats without touching the slider (so a drag keeps going). */
+  function refreshLive(weapon: WeaponKind): void {
+    const pic = root.querySelector('.pic');
+    if (pic) pic.innerHTML = picture(weapon);
+    const read = root.querySelector('.geo-read');
+    if (read) read.innerHTML = geometryReadout(weapon);
+    const stats = root.querySelector('.stats');
+    if (stats) stats.innerHTML = statsTable(weapon);
+  }
 
   root.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab],[data-slot],button');
@@ -492,6 +554,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       preview = null;
       render();
     } else if (d.close !== undefined) done();
+    else if (d.layout) report(setLayout(kit, d.layout as RifleLayout));
     else if (d.buy) report(buyPart(kit, run, d.buy));
     else if (d.fit) report(installPart(kit, weapon, d.fit));
     else if (d.sell) report(sellPart(kit, run, d.sell, CONFIG.shop));
@@ -530,13 +593,18 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     }
   });
 
+  // The barrel slider: live while dragging, saved when let go.
   root.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
-    if (el.dataset.magpos === undefined) return;
-    const r = setMagPos(kit, Number(el.value));
-    message = r.ok ? '' : r.reason;
-    if (r.ok) save();
-    render();
+    if (el.dataset.barrel === undefined || (tab !== 'rifle' && tab !== 'pistol')) return;
+    const r = setBarrel(kit, tab, Number(el.value));
+    preview = null;
+    const msg = root.querySelector('.msg');
+    if (msg) msg.textContent = r.ok ? '' : r.reason;
+    refreshLive(tab);
+  });
+  root.addEventListener('change', (e) => {
+    if ((e.target as HTMLInputElement).dataset.barrel !== undefined) save();
   });
 
   render();

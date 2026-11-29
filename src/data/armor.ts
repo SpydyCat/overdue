@@ -1,5 +1,5 @@
 // Armor pieces, from WEAPONS_AND_ARMOR.md. One piece per body zone, four tiers each.
-// Head and chest armor stops lethal hits; arm and leg armor stops wounds.
+// Armor slows a bullet by a fixed number of m/s; what is left decides the damage (logic/combat.ts).
 import type { ZoneKind } from '../config';
 
 export interface ArmorData {
@@ -7,7 +7,7 @@ export interface ArmorData {
   zone: ZoneKind;
   tier: number;
   name: string;
-  stops: number; // highest penetration it absorbs
+  slows: number; // m/s it takes off a bullet's speed (times the round's armorMul)
   durability: number; // hits before it breaks
   weight: number; // kg, for reference
   speed: number; // move speed change, fraction
@@ -16,12 +16,15 @@ export interface ArmorData {
   cost: number;
 }
 
+/** m/s each tier takes off a bullet. Tunable: see scripts/simulate-armor.ts for what each one stops. */
+export const ARMOR_SLOWS: Record<number, number> = { 1: 180, 2: 520, 3: 680, 4: 1000 };
+
 const piece = (zone: ZoneKind, tier: number, name: string, durability: number, weight: number, speed: number, noise: number, cost: number, sway = 0): ArmorData => ({
   id: `${zone}_${tier}`,
   zone,
   tier,
   name,
-  stops: tier,
+  slows: ARMOR_SLOWS[tier],
   durability,
   weight,
   speed,

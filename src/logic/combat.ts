@@ -8,18 +8,50 @@ import type { Rect } from './room';
 import type { Rng } from './rng';
 import { applyHit, type WoundConfig } from './wounds';
 import { armorZone } from '../config';
+import { ARMOR_BY_ID } from '../data/armor';
 
 /** What a round does when it lands. */
 export interface RoundInfo {
-  pv: number; // penetration, against armor Stops
-  wound: number; // limb wound severity 1..3
+  power: number; // damage = power x velocity / 100
+  velocity: number; // m/s at the muzzle
+  armorMul: number; // how hard armor slows it (AP < 1, hollow point > 1)
   bleed: number;
   lessLethal: boolean;
   tranq?: boolean; // a dart: sedates instead of wounding
   range: number; // px before it stops being effective
 }
 
-export const DEFAULT_ROUND: RoundInfo = { pv: 1, wound: 1, bleed: 1, lessLethal: false, range: 1400 };
+/** A 9mm FMJ from the standard pistol. */
+export const DEFAULT_ROUND: RoundInfo = { power: 50, velocity: 360, armorMul: 1, bleed: 1, lessLethal: false, range: 1400 };
+
+export interface BallisticsConfig {
+  lethalDamage: number; // a head, chest or stomach hit needs this much to count
+  woundSteps: readonly number[]; // limb damage thresholds for severity 2 and 3
+  minLimbDamage: number; // an armored limb hit under this is stopped
+}
+
+export const hitDamage = (power: number, velocity: number): number => (power * velocity) / 100;
+
+/**
+ * A head or chest hit from this round against bare skin and each armor tier (by the m/s each takes
+ * off): the damage that gets through and whether it kills.
+ */
+export function vitalOutcomes(
+  round: Pick<RoundInfo, 'power' | 'velocity' | 'armorMul' | 'lessLethal'>,
+  slows: readonly number[],
+  lethalDamage: number,
+): { damage: number; lethal: boolean }[] {
+  return [0, ...slows].map((s) => {
+    const left = s === 0 ? round.velocity : round.lessLethal ? 0 : Math.max(0, round.velocity - s * round.armorMul);
+    const damage = hitDamage(round.power, left);
+    return { damage, lethal: !round.lessLethal && (s === 0 || damage >= lethalDamage) };
+  });
+}
+
+/** Limb wound severity (1..3) from the damage that got through. */
+export function woundSeverity(damage: number, steps: readonly number[]): number {
+  return 1 + steps.filter((s) => damage >= s).length;
+}
 
 export interface Bullet {
   pos: Vec2;
@@ -37,18 +69,20 @@ export interface CombatConfig {
   impactRadius: number;
   impactScatter: number;
   wounds: WoundConfig;
+  ballistics: BallisticsConfig;
 }
 
 export type BulletEvent =
   | { type: 'wall'; point: Vec2 }
   | { type: 'graze'; point: Vec2; target: Character }
-  | { type: 'blocked'; point: Vec2; target: Character; zone: ZoneDef; broke: boolean }
+  | { type: 'blocked'; point: Vec2; target: Character; zone: ZoneDef; broke: boolean; damage: number }
   | {
       type: 'hit';
       point: Vec2;
       target: Character;
       zone: ZoneDef;
       resolution: HitResolution;
+      damage: number; // what got through the armor
       lethal: boolean;
       dropWeapon: boolean;
       knockdown: boolean;
@@ -108,35 +142,46 @@ export function stepBullet(
     }
     b.alive = false;
     b.pos = impact;
-    const piece = c.armor[armorZone(res.zone.kind)];
-    const hadArmor = !!piece && piece.durability > 0;
-    const armor = armorHit(piece, b.round.pv);
-    if (armor.absorbed) {
-      // The plate stopped it, but the blow still bruises: a torso wound.
-      if (res.zone.kind === 'chest' || res.zone.kind === 'stomach') {
+    const r = b.round;
+    const kind = res.zone.kind;
+    const piece = c.armor[armorZone(kind)];
+    const armor = armorHit(piece, r.velocity, r.armorMul, r.lessLethal || !!r.tranq);
+    const damage = hitDamage(r.power, armor.velocity);
+    const vital = kind === 'head' || kind === 'chest' || kind === 'stomach';
+    // Armor slowed it too much to do real harm: a vital hit that would not count, or a limb hit too weak to wound.
+    const held =
+      armor.armored &&
+      (armor.velocity <= 0 || (vital && !r.lessLethal && damage < cfg.ballistics.lethalDamage) || (!vital && damage < cfg.ballistics.minLimbDamage));
+    if (held) {
+      // The plate held, but the blow still bruises: a torso wound.
+      if (kind === 'chest' || kind === 'stomach') {
         c.wounds.torso = Math.min(cfg.wounds.torso.maxPoints, c.wounds.torso + 1);
         c.wounds.bleed += 0.5;
       }
-      events.push({ type: 'blocked', point: impact, target: c, zone: res.zone, broke: armor.broke });
+      events.push({ type: 'blocked', point: impact, target: c, zone: res.zone, broke: armor.broke, damage });
       return events;
     }
     const outcome = applyHit(
       c.wounds,
-      res.zone.kind,
+      kind,
       res.zone.id,
-      { severity: b.round.wound, bleed: b.round.bleed, lessLethal: b.round.lessLethal, tranq: b.round.tranq },
+      { severity: woundSeverity(damage, cfg.ballistics.woundSteps), bleed: r.bleed, lessLethal: r.lessLethal, tranq: r.tranq },
       cfg.wounds,
       rng,
     );
     if (outcome.lethal) {
       c.alive = false;
       // Say why, so a death reads as something you could have done differently.
-      const why = hadArmor ? ` (penetration ${b.round.pv} went through armor that stops ${piece!.stops})` : piece ? ' (your armor there was already broken)' : '';
-      const what = res.zone.kind === 'head' ? 'Head shot' : res.zone.kind === 'stomach' ? `Gut shot (${c.wounds.stomach} of ${cfg.wounds.stomach.lethalHits})` : 'Chest shot';
+      const why = armor.armored
+        ? ` (through ${ARMOR_BY_ID[piece!.id]?.name.toLowerCase() ?? 'armor'}: slowed from ${Math.round(r.velocity)} to ${Math.round(armor.velocity)} m/s, still ${Math.round(damage)} damage)`
+        : piece
+          ? ' (your armor there was already broken)'
+          : '';
+      const what = kind === 'head' ? 'Head shot' : kind === 'stomach' ? `Gut shot (${c.wounds.stomach} of ${cfg.wounds.stomach.lethalHits})` : 'Chest shot';
       c.deathCause = `${what} by ${shooterName(b.ownerId)}${why}`;
     }
     if (outcome.dropWeapon) c.armed = false;
-    events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, ...outcome });
+    events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, damage, ...outcome });
     return events;
   }
 

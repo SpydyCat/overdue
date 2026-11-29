@@ -17,7 +17,8 @@ import {
   sellArmor,
   sellPart,
   setAmmo,
-  setMagPos,
+  setBarrel,
+  setLayout,
   wornArmor,
   type Wallet,
 } from '../src/logic/kit';
@@ -66,18 +67,25 @@ describe('workbench', () => {
     expect(sellPart(k, w, 'r_op_dot', S).ok).toBe(true);
     expect(w.cash).toBe(910 + 36);
     expect(sellPart(k, w, 'r_act_semi', S).ok).toBe(false); // no price
-    // The starter barrel has a rebuy price, so it can be sold once swapped out.
-    buyPart(k, w, 'r_bar_20');
-    expect(sellPart(k, w, 'r_bar_16', S).ok).toBe(true);
+    expect(sellPart(k, w, 'r_bar_std', S).ok).toBe(false); // the starter barrel cannot be sold
   });
 
-  it('magazine position refuses lengths over 42 in', () => {
+  it('barrel length is free to change within the profile and the 42 in limit', () => {
     const k = newKit(S);
-    const w = wallet();
-    buyPart(k, w, 'r_bar_26');
-    expect(k.builds.rifle.parts.barrel).toBe('r_bar_26'); // fits at p = 0.5 (OAL 39)
-    expect(setMagPos(k, 1).ok).toBe(false);
-    expect(setMagPos(k, 0).ok).toBe(true);
+    const w = wallet(2000);
+    expect(setBarrel(k, 'rifle', 26).ok).toBe(false); // the standard profile stops at 20 in
+    expect(setBarrel(k, 'rifle', 12).ok).toBe(true);
+    expect(k.builds.rifle.barrelIn).toBe(12);
+    buyPart(k, w, 'r_bar_long'); // 14 to 26 in: the 12 in barrel is lengthened to fit
+    expect(k.builds.rifle).toMatchObject({ parts: { barrel: 'r_bar_long' }, barrelIn: 14 });
+    expect(setBarrel(k, 'rifle', 26).ok).toBe(true); // conventional: 13 + 26 = 39 in
+    buyPart(k, w, 'r_mz_sup'); // 5 in more would be 44 in: the barrel is cut to 24 in
+    expect(k.builds.rifle.barrelIn).toBe(24);
+    expect(setLayout(k, 'bullpup').ok).toBe(true);
+    expect(setBarrel(k, 'rifle', 26).ok).toBe(true); // 5 + 26 + 5 = 36 in as a bullpup
+    expect(setLayout(k, 'conventional').ok).toBe(true);
+    expect(k.builds.rifle.barrelIn).toBe(24);
+    expect(w.cash).toBe(2000 - 520 - 450); // only the parts cost money
   });
 
   it('ammo: boxes of 30 (rifle) and 50 (pistol), only variants sold for the caliber', () => {

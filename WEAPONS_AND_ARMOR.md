@@ -42,19 +42,21 @@ The player owns two base weapons, a rifle and a pistol, and builds everything el
 
 Each caliber belongs to a class. A weapon's action decides which class it accepts, and a chambering kit picks the caliber within that class. Rifles have an intermediate class and a full-power class; pistols have a standard class and a heavy class. Cartridge names here are generic designations; use original names for enemy weapon presets in the shipped game.
 
-**Penetration (PV)** is compared with an armor piece's Stops value (see the armor section). **Wound** is the severity of a limb hit, from 1 (light bleeding, small penalty) to 3 (heavy bleeding, large penalty). Reference values assume the starter barrel length.
+**Damage.** A hit does **power x velocity / 100** damage. **Power** is the bullet's weight and build; **velocity** is its muzzle speed in m/s, which grows with barrel length (see barrel length). Armor slows the bullet before the damage is worked out (see the armor rules). Velocity and damage here assume the reference barrel (16 in rifle, 4.5 in pistol). Speed is how fast the bullet crosses the screen, scaled by velocity.
 
-| Caliber | Weapon | Class | PV | Wound | Speed (tiles/s) | Range | Noise | Recoil | Price per round |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 5.56x45mm | Rifle | Intermediate | 3 | 2 | 95 | 24 | 16 | 1.00 | $1.20 |
-| 7.62x39mm | Rifle | Intermediate | 3 | 3 | 78 | 22 | 17 | 1.25 | $1.40 |
-| .300 Blackout | Rifle | Intermediate | 2 | 2 | 85 | 20 | 14 | 0.95 | $1.80 |
-| 7.62x51mm | Rifle | Full-power | 4 | 3 | 105 | 34 | 20 | 1.70 | $2.60 |
-| 9mm Luger | Pistol | Standard | 1 | 1 | 55 | 14 | 9 | 1.00 | $0.80 |
-| .45 ACP | Pistol | Standard | 1 | 2 | 40 | 12 | 8 | 1.20 | $1.20 |
-| 5.7x28mm | Pistol | Standard | 2 | 1 | 85 | 16 | 10 | 0.70 | $1.80 |
-| 10mm Auto | Pistol | Heavy | 2 | 2 | 60 | 15 | 11 | 1.50 | $1.50 |
-| .44 Magnum | Pistol | Heavy | 3 | 3 | 70 | 17 | 14 | 2.20 | $2.50 |
+| Caliber | Weapon | Class | Power | Velocity (m/s) | Damage | Speed (tiles/s) | Range | Noise | Recoil | Price per round |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5.56x45mm | Rifle | Intermediate | 40 | 900 | 360 | 95 | 24 | 16 | 1.00 | $1.20 |
+| 7.62x39mm | Rifle | Intermediate | 60 | 730 | 438 | 78 | 22 | 17 | 1.25 | $1.40 |
+| .300 Blackout | Rifle | Intermediate | 50 | 670 | 335 | 85 | 20 | 14 | 0.95 | $1.80 |
+| 7.62x51mm | Rifle | Full-power | 75 | 830 | 623 | 105 | 34 | 20 | 1.70 | $2.60 |
+| 9mm Luger | Pistol | Standard | 50 | 360 | 180 | 55 | 14 | 9 | 1.00 | $0.80 |
+| .45 ACP | Pistol | Standard | 80 | 255 | 204 | 40 | 12 | 8 | 1.20 | $1.20 |
+| 5.7x28mm | Pistol | Standard | 25 | 600 | 150 | 85 | 16 | 10 | 0.70 | $1.80 |
+| 10mm Auto | Pistol | Heavy | 60 | 400 | 240 | 60 | 15 | 11 | 1.50 | $1.50 |
+| .44 Magnum | Pistol | Heavy | 100 | 420 | 420 | 70 | 17 | 14 | 2.20 | $2.50 |
+
+**What damage does.** A head, chest or stomach hit needs 100 damage to count (to kill, or to count as a gut shot). Every real round clears that against bare skin, so an unarmored head or chest hit always kills; only armor can bring a hit under it, and then the armor holds and leaves a bruise. A limb hit's wound severity comes from its damage: under 200 is 1 (light bleeding, small penalty), under 380 is 2, and 380 or more is 3 (heavy bleeding, large penalty). An armored limb hit under 40 damage is stopped with no wound.
 
 The .45 ACP is natively subsonic and has no separate subsonic variant. Magazine capacity listed for each magazine assumes the intermediate or standard class; full-power and heavy class magazines hold two thirds as many rounds, rounded down.
 
@@ -65,12 +67,12 @@ Every caliber can be bought in several variants. Price per round is the caliber'
 | Variant | Price multiplier | Effect |
 | --- | --- | --- |
 | Full metal jacket (FMJ) | x1.0 | The baseline. No changes. |
-| Hollow point (HP) | x1.3 | Penetration -1 (minimum 0, stopped by any armor). Limb bleeding +50%. |
-| Armor piercing (AP) | x2.2 | Penetration +1 (maximum 5). Wound -1 (minimum 1). |
-| Subsonic | x1.4 | Noise -35%. A suppressor works twice as well with it (see muzzle devices). Range -25%. Penetration -1, except .300 Blackout which loses nothing. |
-| Overpressure (+P) | x1.5 | Speed +12%, Range +10%, Noise +10%, Recoil +15%. Parts wear 50% faster. |
-| Rubber (less-lethal) | x1.8 | Penetration 0, no lethal damage and no bleeding. A head, chest or stomach hit knocks the target down for 4 seconds. Range -50%. Counts toward Professionalism. |
-| Tranquilizer dart | x2.5 | Penetration 0 (any armor stops it), no wound. A hit puts the target to sleep 3 seconds later, for 90 seconds. Noise -60%, Speed -55%, Range -45%. Counts toward Professionalism. |
+| Hollow point (HP) | x1.3 | Power +20%. Armor slows it 50% more. Limb bleeding +50%. |
+| Armor piercing (AP) | x2.2 | Armor slows it 40% less. Power -20%. |
+| Subsonic | x1.4 | Noise -35%. A suppressor works twice as well with it (see muzzle devices). Range -25%. Velocity capped at 320 m/s; .300 Blackout fires a heavier bullet (power x1.8) to make up for it. |
+| Overpressure (+P) | x1.5 | Velocity +12%, Range +10%, Noise +10%, Recoil +15%. Parts wear 50% faster. |
+| Rubber (less-lethal) | x1.8 | Any armor stops it; no lethal damage and no bleeding. A head, chest or stomach hit knocks the target down for 4 seconds. Range -50%. Counts toward Professionalism. |
+| Tranquilizer dart | x2.5 | Any armor stops it; no wound. A hit puts the target to sleep 3 seconds later, for 90 seconds. Noise -60%, Speed -55%, Range -45%. Counts toward Professionalism. |
 
 **Availability** (No means the variant is not sold for that caliber):
 
@@ -94,12 +96,12 @@ The rifle is one fixed receiver with nine part slots and a set of cosmetic slots
 
 | Slot | What it is | What it controls |
 | --- | --- | --- |
-| Receiver | The fixed core of the rifle. 1.8 kg. Carries the magazine slider. Cannot be swapped. | Overall length reference point (see magazine placement) |
+| Receiver | The fixed core of the rifle. 1.8 kg. Takes the magazine in a normal or bullpup layout. Cannot be swapped. | Overall length reference point (see layout) |
 | Action | The mechanism that cycles the rifle | Rate, fire mode, recoil pattern, and which caliber class it accepts |
-| Chambering | A conversion kit that picks the caliber within the action's class | Caliber, and therefore penetration, noise, range and ammo cost |
-| Barrel | The barrel's length and profile | Range, bullet speed, spread, noise and weight |
+| Chambering | A conversion kit that picks the caliber within the action's class | Caliber, and therefore power, velocity, noise, range and ammo cost |
+| Barrel | The barrel profile, cut to any length it allows | Velocity (and so damage), range, spread, noise and weight |
 | Stock | The part against the shoulder | Sway, recoil and handling |
-| Magazine | What feeds the rifle, plus where on the receiver it sits | Capacity, reload time, balance and overall length |
+| Magazine | What feeds the rifle | Capacity, reload time and balance |
 | Muzzle | A device on the end of the barrel | Noise, flash, recoil and overall length |
 | Optic | The sight | Aim zoom (how far the camera looks along your aim) and settle time |
 | Underbarrel | A grip or accessory under the front | Sway, recoil, bipod stability, laser or light |
@@ -129,16 +131,13 @@ Stat changes are relative to the starter rifle. Weight is the change from the st
 | .300 Blackout | Intermediate | Quiet with subsonic ammo and short barrels. | 0 | $240 |
 | 7.62x51mm | Full-power | Needs a bolt-action or marksman action. Magazines hold two thirds as many rounds. | +0.3 | $350 |
 
-**Barrel** (starter is 16 in; Handling changes come from overall length, see magazine placement)
+**Barrel** (a profile you buy, cut to any length in its range with the workbench slider for free; starter is 16 in. Length effects are in the barrel length section; Handling changes come from overall length)
 
-| Barrel | Effects | Weight | Cost |
-| --- | --- | --- | --- |
-| 8 in stub | Range -35%, Speed -18%, Spread +25%, Noise +25% | -0.6 | $90 |
-| 12 in compact | Range -18%, Speed -9%, Spread +10%, Noise +12% | -0.3 | $140 |
-| 16 in standard (starter) | The baseline. | 0 | Owned ($180 to rebuy) |
-| 16 in heavy | Range +3%, Spread -8%, Recoil -5% | +0.5 | $240 |
-| 20 in long | Range +15%, Speed +7%, Spread -10%, Noise -5% | +0.3 | $260 |
-| 26 in precision | Range +35%, Speed +13%, Spread -25%, Noise -8% | +0.8 | $520 |
+| Barrel profile | Lengths | Effects | Weight | Cost |
+| --- | --- | --- | --- | --- |
+| Standard (starter) | 8 to 20 in | The baseline. | 0 | Owned |
+| Heavy | 10 to 20 in | Range +3%, Spread -8%, Recoil -5% | +0.5 | $240 |
+| Precision | 14 to 26 in | Spread -6%. The only barrel past 20 in. | +0.2 | $520 |
 
 **Stock**
 
@@ -205,40 +204,57 @@ With subsonic ammo, suppressors work better: the compact one cuts noise by 65%, 
 | Flashlight | Lights a cone ahead. Enemies spot you from 8 tiles in the dark. | +0.15 | $60 |
 | Laser and light module | Both effects above. | +0.2 | $160 |
 
-## Rifle: magazine placement and barrel length
+## Rifle: layout and barrel length
 
-The magazine can slide along the receiver from the stock to the front of the rifle. The position **p** runs from 0 (rearmost, behind the trigger, a bullpup) to 1 (frontmost). Moving it moves the chamber with it, which changes how much barrel fits and how long the rifle is.
+The magazine sits either in front of the trigger (**normal**, the starter) or behind it (**bullpup**). A bullpup moves the chamber back, so the same barrel makes a shorter rifle.
 
 **The rules**
 
-- **Chamber offset** (distance from the rear of the rifle to the chamber) = 5 + 16 x p inches.
+- **Chamber offset** (distance from the rear of the rifle to the chamber): 13 in normal, 5 in bullpup.
 - **Overall length (OAL)** = chamber offset + barrel length + muzzle device length.
-- **Ballistics use barrel length alone.** Range, bullet speed, spread and noise come from the barrel, so a bullpup keeps a long barrel in a short rifle.
+- **Ballistics use barrel length alone.** Velocity, range, spread and noise come from the barrel, so a bullpup keeps a long barrel in a short rifle.
 - **Handling from length:** Handling is 100%, minus 1.5% per inch of OAL over 28 in, or plus 1% per inch under 28 in (up to +15%).
-- **Maximum OAL is 42 in.** A part that would push the rifle past it is greyed out in the workbench with the reason shown. The longest barrel that fits is 42 minus chamber offset minus muzzle length.
-- **Position also changes balance.** Values between the anchors are interpolated.
+- **Maximum OAL is 42 in.** The barrel slider stops at the longest barrel that fits (42 minus chamber offset minus muzzle length). Fitting a longer muzzle device or switching to the normal layout cuts the barrel to fit, and says so.
 
-| Position | Name | Chamber offset | OAL (16 in barrel, no muzzle) | Reload | Sway | Recoil |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0.00 | Bullpup (rear) | 5 in | 21 in | +20% | -20% | -10% |
-| 0.25 | Rear-biased | 9 in | 25 in | +10% | -10% | -5% |
-| 0.50 | Conventional (starter) | 13 in | 29 in | Baseline | Baseline | Baseline |
-| 0.75 | Forward-biased | 17 in | 33 in | -5% | +10% | 0% |
-| 1.00 | Front magazine | 21 in | 37 in | -10% | +20% | +5% |
+| Layout | Chamber offset | OAL (16 in barrel, no muzzle) | Reload | Sway | Recoil |
+| --- | --- | --- | --- | --- | --- |
+| Normal (starter) | 13 in | 29 in | Baseline | Baseline | Baseline |
+| Bullpup | 5 in | 21 in | +20% | -20% | -10% |
 
-**Longest barrel that fits** (inches; the available barrels are 8, 12, 16, 20 and 26)
+**Longest barrel that fits** (inches, before the profile's own limit)
 
-| Position | No muzzle | Standard suppressor (5 in) | Heavy suppressor (8 in) |
+| Layout | No muzzle | Standard suppressor (5 in) | Heavy suppressor (8 in) |
 | --- | --- | --- | --- |
-| 0.00 | 37 | 32 | 29 |
-| 0.50 | 29 | 24 | 21 |
-| 1.00 | 21 | 16 | 13 |
+| Normal | 29 | 24 | 21 |
+| Bullpup | 37 | 32 | 29 |
 
-So at the front position a 26 in precision barrel will not fit at all, and a heavy suppressor limits you to the 12 in barrel.
+**Worked example:** the same 20 in barrel with no muzzle. As a bullpup the OAL is 25 in, Handling +3%, with the bullpup's slower reload and steadier aim. In the normal layout the OAL is 33 in and Handling is -7.5%. The ballistics are identical; the bullpup is simply shorter and steadier but slower to reload.
 
-**Worked example:** the same 20 in barrel with no muzzle. As a bullpup (p = 0) the OAL is 25 in, Handling +3%, with the bullpup's slower reload and steadier aim. In the conventional position the OAL is 33 in and Handling is -7.5%. The ballistics are identical; the bullpup is simply shorter and steadier but slower to reload.
+## Barrel length (both weapons)
 
-The workbench shows a slider with live readouts for OAL, Handling, the longest barrel that fits, and every stat change.
+**Velocity.** Muzzle velocity follows v ~ 1 - e^(-L/k), scaled so the reference barrel gives the caliber's listed velocity (k = 6 in for rifles, 2 in for pistols). Most of the speed comes in the first few inches, so cutting a long barrel costs little and cutting a short one costs a lot. A 5.56 gives about 710 m/s from 8 in, 900 from 16 in and 955 from 26 in. Velocity sets damage, so it decides what armor a round gets through.
+
+**Other effects** (against the reference length, interpolated between these lengths; rifle handling comes from overall length instead)
+
+| Rifle | Range | Spread | Noise | Weight |
+| --- | --- | --- | --- | --- |
+| 8 in | -35% | +25% | +25% | -0.6 kg |
+| 12 in | -18% | +10% | +12% | -0.3 kg |
+| 16 in | Baseline | Baseline | Baseline | 0 |
+| 20 in | +15% | -10% | -5% | +0.3 kg |
+| 26 in | +35% | -25% | -8% | +0.8 kg |
+
+| Pistol | Range | Spread | Noise | Handling | Weight |
+| --- | --- | --- | --- | --- | --- |
+| 2.5 in | -25% | +20% | +15% | +8% | -0.1 kg |
+| 3.5 in | -10% | +8% | +7% | +4% | -0.05 kg |
+| 4.5 in | Baseline | Baseline | Baseline | Baseline | 0 |
+| 5.5 in | +12% | -10% | -3% | -3% | +0.12 kg |
+| 7 in | +24% | -18% | -5% | -8% | +0.25 kg |
+
+**Distance** does not slow bullets: fights are close-quarters, so a round hits as hard at the end of its range as at the muzzle. Range is still where it stops being effective.
+
+The workbench shows the weapon as a picture with a label on every part (click one to see its options), the barrel slider with live readouts for velocity, damage, OAL and Handling, and for the rifle a Normal / Bullpup choice.
 
 ## Rifle: cosmetics
 
@@ -264,8 +280,8 @@ The pistol is one fixed frame core with nine part slots and a set of cosmetic sl
 | --- | --- | --- |
 | Frame core | The fixed core of the pistol. 0.5 kg. Cannot be swapped. | Reference point for all parts |
 | Action | The mechanism that cycles the pistol (slide or revolver frame) | Rate, fire mode, recoil pattern, and which caliber class it accepts |
-| Chambering | A conversion kit that picks the caliber within the action's class | Caliber, and therefore penetration, noise, range and ammo cost |
-| Barrel | The barrel's length | Range, spread, noise, handling and weight |
+| Chambering | A conversion kit that picks the caliber within the action's class | Caliber, and therefore power, velocity, noise, range and ammo cost |
+| Barrel | The barrel profile, cut to any length it allows | Velocity (and so damage), range, spread, noise, handling and weight |
 | Grip | The grip module | Sway, recoil, handling, reload speed, and the largest magazine it fits |
 | Magazine | What feeds the pistol (a cylinder on a revolver) | Capacity and reload time |
 | Muzzle | A device on the end of the barrel | Noise, flash, recoil and sway |
@@ -298,15 +314,12 @@ Stat changes are relative to the starter pistol. Weight is the change from the s
 | 10mm Auto | Heavy | Needs the heavy slide or revolver frame. Magazines hold two thirds as many rounds. | +0.1 | $200 |
 | .44 Magnum | Heavy | Needs the heavy slide or revolver frame. Massive recoil. | +0.2 | $320 |
 
-**Barrel** (starter is 4.5 in)
+**Barrel** (a profile cut to any length in its range for free; starter is 4.5 in; length effects are in the barrel length section)
 
-| Barrel | Effects | Weight | Cost |
-| --- | --- | --- | --- |
-| 2.5 in snub | Range -25%, Spread +20%, Noise +15%, Handling +8% | -0.1 | $70 |
-| 3.5 in compact | Range -10%, Spread +8%, Noise +7%, Handling +4% | -0.05 | $90 |
-| 4.5 in standard (starter) | The baseline. | 0 | Owned ($110 to rebuy) |
-| 5.5 in long slide | Range +12%, Spread -10%, Noise -3%, Handling -3% | +0.12 | $160 |
-| 7 in match | Range +24%, Spread -18%, Noise -5%, Handling -8% | +0.25 | $260 |
+| Barrel profile | Lengths | Effects | Weight | Cost |
+| --- | --- | --- | --- | --- |
+| Standard slide (starter) | 2.5 to 5.5 in | The baseline. | 0 | Owned |
+| Match barrel | 3.5 to 7 in | Spread -6%. The only barrel past 5.5 in. | +0.05 | $260 |
 
 **Grip**
 
@@ -390,14 +403,15 @@ Cosmetics change appearance only and never affect stats. Some are locked until t
 
 ## Armor rules
 
-There is one armor piece per body zone: head, chest, arms and legs. Each piece comes in four tiers. Head and chest armor stops lethal hits (chest armor also covers the stomach); arm and leg armor stops wounds. **Higher tiers always make the player louder and slower**, in every zone.
+There is one armor piece per body zone: head, chest, arms and legs. Each piece comes in four tiers. Chest armor also covers the stomach. **Higher tiers always make the player louder and slower**, in every zone.
 
 **How a hit works**
 
-- Each piece has a **Stops** value equal to its tier, and a **Durability** (hits before it breaks).
-- If the bullet's penetration (PV) is **at or below** the piece's Stops value, the hit is absorbed, the zone is unharmed, and durability drops by 1.
-- If the PV is **above** Stops, the bullet pierces: the hit applies to the zone normally, and durability still drops by 1.
-- At 0 durability the piece breaks and gives no protection until repaired at the workbench for 35% of its price.
+- Each piece has a **Slows** value (m/s it takes off a bullet) and a **Durability** (hits before it breaks).
+- A bullet that hits an armored zone loses Slows x the ammo's armor multiplier of its velocity (AP x0.6, hollow point x1.5), down to zero. Rubber rounds and darts are stopped by any intact piece.
+- The damage is then power x remaining velocity / 100. A head, chest or stomach hit under 100 damage is held: the zone is unharmed, but a chest or stomach hit leaves a bruise (bleeding, no sprinting). An arm or leg hit under 40 damage is stopped; above that it wounds with a severity from the damage.
+- Durability drops by 1 on every hit, held or not. At 0 the piece breaks and gives no protection until repaired at the workbench for 35% of its price.
+- So the same round that kills an unarmored target can be held by heavy armor: a 5.56 FMJ from a 16 in barrel (900 m/s, 360 damage) keeps 380 m/s through a tier 2 plate (152 damage, a kill) but only 220 m/s through tier 3 (88 damage, held). `scripts/simulate-armor.ts` prints this for every round and barrel.
 
 **Speed and noise**
 
@@ -406,14 +420,14 @@ There is one armor piece per body zone: head, chest, arms and legs. Each piece c
 - Weapon weight slows the player separately (see the rules section).
 - Tier 3 and 4 arm armor also adds aim sway, shown in the arms table.
 
-**What each tier stops** (examples of ammo at or below the tier's Stops value)
+**What each tier holds** against a chest hit (reference barrels unless noted)
 
-| Tier | Stops (PV) | Stopped | Pierced |
+| Tier | Slows | Held | Gets through |
 | --- | --- | --- | --- |
-| 1 | 1 | 9mm and .45 ACP (most variants), hollow point 5.7 and 10mm, all less-lethal rounds | Almost everything else |
-| 2 | 2 | Tier 1, plus 10mm, 5.7mm and .300 Blackout FMJ, 9mm AP, hollow point rifle rounds | 5.56 and 7.62x39 FMJ |
-| 3 | 3 | Tier 2, plus 5.56, 7.62x39 and .44 Magnum FMJ, 7.62x51 hollow point, 5.7mm, 10mm and .300 AP | 5.56 and 7.62x39 AP, 7.62x51 FMJ |
-| 4 | 4 | Tier 3, plus 7.62x51 FMJ, 5.56, 7.62x39 and .44 Magnum AP | Only 7.62x51 AP |
+| 1 | 180 m/s | 9mm, .45 ACP and subsonic pistol rounds, pistol hollow points, all less-lethal rounds | 5.7mm, 10mm, .44 Magnum and every rifle round; 9mm +P or AP |
+| 2 | 520 m/s | Tier 1, plus every pistol round except .44 Magnum AP from a 7 in barrel, .300 Blackout FMJ, rifle hollow points, 5.56 and 7.62x39 from an 8 in barrel | 5.56 and 7.62x39 FMJ, every rifle AP, 7.62x51 FMJ |
+| 3 | 680 m/s | Tier 2, plus 5.56 and 7.62x39 FMJ | 5.56 FMJ from a 26 in barrel, 7.62x51 FMJ, 5.56, 7.62x39 and .300 AP |
+| 4 | 1000 m/s | Tier 3, plus 7.62x51 FMJ and most AP | 7.62x51 AP; 5.56 and 7.62x39 AP from a 26 in barrel |
 
 ## Armor tiers by body zone
 
@@ -421,43 +435,43 @@ Speed is the move speed change and Noise is the footstep noise change for wearin
 
 **Head**
 
-| Tier | Piece | Stops | Durability | Weight | Speed | Noise | Cost |
+| Tier | Piece | Slows | Durability | Weight | Speed | Noise | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | None | 0 | 0 | 0 | 0% | 0% | Free |
-| 1 | Padded cap | 1 | 1 | 0.4 kg | 0% | +2% | $90 |
-| 2 | Combat helmet | 2 | 2 | 1.4 kg | -1% | +5% | $320 |
-| 3 | Ballistic helmet | 3 | 2 | 2.2 kg | -2% | +8% | $800 |
-| 4 | Heavy helm with visor | 4 | 3 | 3.5 kg | -4% | +12% | $1,700 |
+| 1 | Padded cap | 180 m/s | 1 | 0.4 kg | 0% | +2% | $90 |
+| 2 | Combat helmet | 520 m/s | 2 | 1.4 kg | -1% | +5% | $320 |
+| 3 | Ballistic helmet | 680 m/s | 2 | 2.2 kg | -2% | +8% | $800 |
+| 4 | Heavy helm with visor | 1000 m/s | 3 | 3.5 kg | -4% | +12% | $1,700 |
 
 **Chest**
 
-| Tier | Piece | Stops | Durability | Weight | Speed | Noise | Cost |
+| Tier | Piece | Slows | Durability | Weight | Speed | Noise | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | None | 0 | 0 | 0 | 0% | 0% | Free |
-| 1 | Soft vest | 1 | 1 | 1.5 kg | -2% | +5% | $180 |
-| 2 | Steel plate carrier | 2 | 2 | 4.0 kg | -6% | +15% | $520 |
-| 3 | Ceramic plate carrier | 3 | 2 | 6.5 kg | -10% | +25% | $1,300 |
-| 4 | Heavy assault rig | 4 | 3 | 10.0 kg | -16% | +40% | $2,800 |
+| 1 | Soft vest | 180 m/s | 1 | 1.5 kg | -2% | +5% | $180 |
+| 2 | Steel plate carrier | 520 m/s | 2 | 4.0 kg | -6% | +15% | $520 |
+| 3 | Ceramic plate carrier | 680 m/s | 2 | 6.5 kg | -10% | +25% | $1,300 |
+| 4 | Heavy assault rig | 1000 m/s | 3 | 10.0 kg | -16% | +40% | $2,800 |
 
 **Arms**
 
-| Tier | Piece | Stops | Durability | Weight | Speed | Noise | Aim sway | Cost |
+| Tier | Piece | Slows | Durability | Weight | Speed | Noise | Aim sway | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | None | 0 | 0 | 0 | 0% | 0% | 0% | Free |
-| 1 | Elbow pads | 1 | 1 | 0.5 kg | 0% | +2% | 0% | $70 |
-| 2 | Padded sleeves | 2 | 2 | 1.2 kg | -1% | +5% | 0% | $240 |
-| 3 | Ballistic sleeves | 3 | 2 | 2.4 kg | -3% | +9% | +5% | $600 |
-| 4 | Heavy arm guards | 4 | 3 | 4.0 kg | -5% | +14% | +10% | $1,300 |
+| 1 | Elbow pads | 180 m/s | 1 | 0.5 kg | 0% | +2% | 0% | $70 |
+| 2 | Padded sleeves | 520 m/s | 2 | 1.2 kg | -1% | +5% | 0% | $240 |
+| 3 | Ballistic sleeves | 680 m/s | 2 | 2.4 kg | -3% | +9% | +5% | $600 |
+| 4 | Heavy arm guards | 1000 m/s | 3 | 4.0 kg | -5% | +14% | +10% | $1,300 |
 
 **Legs**
 
-| Tier | Piece | Stops | Durability | Weight | Speed | Noise | Cost |
+| Tier | Piece | Slows | Durability | Weight | Speed | Noise | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | None | 0 | 0 | 0 | 0% | 0% | Free |
-| 1 | Knee pads | 1 | 1 | 0.6 kg | -1% | +3% | $80 |
-| 2 | Padded leg guards | 2 | 2 | 1.8 kg | -3% | +8% | $280 |
-| 3 | Ballistic leg guards | 3 | 2 | 3.6 kg | -6% | +15% | $700 |
-| 4 | Heavy greaves | 4 | 3 | 6.0 kg | -10% | +24% | $1,500 |
+| 1 | Knee pads | 180 m/s | 1 | 0.6 kg | -1% | +3% | $80 |
+| 2 | Padded leg guards | 520 m/s | 2 | 1.8 kg | -3% | +8% | $280 |
+| 3 | Ballistic leg guards | 680 m/s | 2 | 3.6 kg | -6% | +15% | $700 |
+| 4 | Heavy greaves | 1000 m/s | 3 | 6.0 kg | -10% | +24% | $1,500 |
 
 **Full sets** (the same tier on all four zones)
 
@@ -476,11 +490,11 @@ Costs are for parts bought on top of the owned starter weapon, not including amm
 
 | Build | Parts bought | Result | Cost |
 | --- | --- | --- | --- |
-| Sniper rifle | Bolt-action, 7.62x51mm kit, 26 in barrel, heavy precision stock, 8x scope, bipod, heavy suppressor | About 50 tiles of range and about 4 tiles of noise, one shot every 1.2 s, and Handling about half of normal. The 26 in barrel plus heavy suppressor fits only with the magazine near the rear (p up to about 0.19), where the OAL is between 39 and 42 in. | $3,600 |
-| Quiet bullpup carbine | .300 Blackout kit, quick-pull magazine, holographic sight, angled grip, suppressor, magazine at p = 0 | OAL 26 in with a 16 in barrel, Handling above normal. With subsonic ammo the noise is about 1.4 tiles. Subsonic ammo costs about $2.52 per round. | $1,010 |
-| Kalashnikov-style rifle | Full-auto gas action, 7.62x39mm kit, everything else starter, magazine at p = 0.5 | 600 RPM, hard-hitting intermediate rounds, loud, simple and robust. Shows that a recognizable rifle falls out of the same parts system. | $1,100 |
-| Handcannon | Heavy slide, .44 Magnum kit, 7 in match barrel, competition frame, reflex sight, compensator | 140 RPM, ten rounds, about 25 tiles of range, PV 3 and wound severity 3 on every hit, ammo at $2.50 per round. | $1,660 |
-| Machine pistol | Auto slide, 3.5 in barrel, stick 33 magazine, folding shoulder stock, compensator | 900 RPM, empties 33 rounds in 2.2 s, about 12 tiles of range, noise about 10 tiles. A box of 33 rounds costs about $26. | $1,270 |
+| Sniper rifle | Bolt-action, 7.62x51mm kit, 26 in barrel, heavy precision stock, 8x scope, bipod, heavy suppressor | About 50 tiles of range and about 4 tiles of noise, one shot every 1.2 s, and Handling about half of normal. The 26 in barrel plus heavy suppressor fits only as a bullpup (OAL 39 in; in the normal layout the barrel is cut to 21 in). | $3,600 |
+| Quiet bullpup carbine | .300 Blackout kit, quick-pull magazine, holographic sight, angled grip, suppressor, bullpup layout | OAL 26 in with a 16 in barrel, Handling above normal. With subsonic ammo the noise is about 1.4 tiles. Subsonic ammo costs about $2.52 per round. | $1,010 |
+| Kalashnikov-style rifle | Full-auto gas action, 7.62x39mm kit, everything else starter, normal layout | 600 RPM, hard-hitting intermediate rounds, loud, simple and robust. Shows that a recognizable rifle falls out of the same parts system. | $1,100 |
+| Handcannon | Heavy slide, .44 Magnum kit, 7 in match barrel, competition frame, reflex sight, compensator | 140 RPM, ten rounds, about 25 tiles of range, 455 m/s and 455 damage (severity 3 limb wounds), held by steel plates (tier 2) unless loaded with AP, ammo at $2.50 per round. | $1,660 |
+| Machine pistol | Auto slide, barrel cut to 3.5 in, stick 33 magazine, folding shoulder stock, compensator | 900 RPM, empties 33 rounds in 2.2 s, about 12 tiles of range, noise about 10 tiles. A box of 33 rounds costs about $26. | $1,180 |
 
 The sniper build costs more than a full week of early income, the machine pistol burns ammo fast, and the quiet carbine's ammo is expensive. That is the intent: the strongest options cost real money, so the rent clock keeps pushing back.
 
