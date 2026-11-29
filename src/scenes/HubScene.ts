@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { applyGrade } from '../ui/look';
 import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
@@ -41,6 +42,7 @@ export class HubScene extends Phaser.Scene {
     this.selected = 0;
     this.input.setDefaultCursor('default');
     setLoop('ambience', 'rain_window'); // rain on the flat's window (keeps playing across restarts)
+    applyGrade(this.cameras.main, CONFIG.look.menuGrade);
     const { width: W, height: H } = CONFIG.view;
     this.add.rectangle(W / 2, H / 2, W, H, 0x16181d);
 

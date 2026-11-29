@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { applyGrade } from '../ui/look';
 import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
@@ -28,6 +29,7 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     this.input.setDefaultCursor('default');
     stopAllLoops();
+    applyGrade(this.cameras.main, CONFIG.look.menuGrade);
     this.selected = 0;
     this.promptOpen = false;
     const { width: W, height: H } = CONFIG.view;

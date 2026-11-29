@@ -29,7 +29,7 @@ export const CONFIG = {
     range: 16, // tiles
     nearRadius: 1.6, // tiles: you sense anyone this close, even behind you
     rayStepDeg: 1,
-    fog: 0.55, // how dark what you cannot see is
+    fog: 0.35, // how dark what you cannot see is (the light map darkens it further)
   },
   enemy: {
     hitRadius: 14,
@@ -37,12 +37,13 @@ export const CONFIG = {
     type: 'guard',
   },
   colors: {
-    wall: 0x5a5f6b,
+    wall: 0x5a5f6b, // fallbacks when the art sheets are missing
     floor: 0x2a2d34,
     outdoor: 0x1f2a22, // ground outside the building
     cover: 0x4b5a4e, // cars, bins and other outdoor cover
-    player: { chest: 0x4fc3f7, stomach: 0x3a9cc8, arm: 0x81d4fa, leg: 0x1e5f7a, head: 0xe0c09a },
-    enemy: { chest: 0xd9534f, stomach: 0xb0403c, arm: 0xe57f7b, leg: 0x6e2624, head: 0xd6b48c },
+    // People: muted, but the player (steel blue) and guards (rust) still read apart under the grade.
+    player: { chest: 0x5b8fa8, stomach: 0x4a7790, arm: 0x7aa5ba, leg: 0x2c4654, head: 0xc9ad8c },
+    enemy: { chest: 0xa8544a, stomach: 0x8c453d, arm: 0xb9746b, leg: 0x4f2a26, head: 0xc2a483 },
     wounded: 0xff2a2a,
     dead: 0x55433f,
     bullet: 0xfff3b0,
@@ -53,6 +54,42 @@ export const CONFIG = {
     hostage: { chest: 0xd5d8dc, stomach: 0xb5b8bc, arm: 0xe5e7e9, leg: 0x7b7d7d, head: 0xe0c09a },
     civilian: { chest: 0x8fa36b, stomach: 0x748655, arm: 0xa9bb87, leg: 0x4d5a39, head: 0xe0c09a },
     equipment: 0x2c7a7b, // the thing to destroy
+  },
+
+  /** The look (ui/look.ts): how the art sheets are graded, the lighting and the screen filters. */
+  look: {
+    /** Applied once to the bright tile sheets when they load. */
+    sheets: { saturation: 0.38, brightness: 0.8, contrast: 0.9 },
+    /** Screen filters over the world (not the HUD). */
+    grade: {
+      saturation: 0.55, // 1 = untouched, 0 = black and white
+      contrast: 1.12,
+      brightness: 1.0,
+      shadowTint: [0.9, 0.97, 1.06], // cold shadows
+      highlightTint: [1.05, 1.0, 0.92], // warm, dirty highlights
+      grain: 0.075, // film grain strength
+      vignette: 0.45, // how dark the corners get
+    },
+    /** Hub and menus: same filters, gentler, colours kept for the UI. */
+    menuGrade: { saturation: 0.9, contrast: 1.04, brightness: 1, grain: 0.05, vignette: 0.4 },
+    lighting: {
+      ambient: 0x555b68, // unlit rooms: the light map's base (multiplied over the world)
+      outdoorAmbient: 0x5c6680, // moonlight in the yard
+      lamp: 0xffe6bf, // ceiling lights
+      streetLamp: 0xc8d4ff,
+      lampRadius: 1.1, // x the room cell's half-diagonal
+      lampIntensity: 0.75, // added over the ambient at the middle of a light
+      streetLampRadius: 8, // tiles
+      darkRoomChance: 0.35, // rooms whose lights are off (fixed by the building code)
+      resolution: 0.5, // light map pixels per world pixel (it is blurred anyway)
+      blur: 6, // px of softening on the shadows, at light map resolution
+      playerGlow: 2.2, // tiles of faint light around you, so you can always see your feet
+      playerGlowAlpha: 0.35,
+      visionLight: 0.12, // your eyes adjusting: what you look at is a little brighter than the rest
+      flashlight: { range: 9, fov: 0.7, alpha: 0.8 }, // tiles, radians
+      muzzle: { radius: 4, alpha: 0.9, ms: 70 }, // tiles: a shot lights the room for a moment
+      blast: { radius: 9, alpha: 1, ms: 350 },
+    },
   },
 
   /**

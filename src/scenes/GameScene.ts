@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { buildingFor } from '../buildingFor';
+import type { Building } from '../logic/building';
 import { armorZone, CONFIG } from '../config';
 import { GADGET } from '../data/gadgets';
 import { ENEMY_TYPES, type EnemyTypeData } from '../data/enemies';
@@ -53,11 +54,17 @@ import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { Rng } from '../logic/rng';
-import { canSee, nearbyBlockers, padPolygon, visionPolygon, type VisionConfig } from '../logic/vision';
+import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
+import { WEAPON_ICON, WEAPON_SHEET } from '../data/art';
+import { applyGrade, artReady, gradeSheets, LightMap, preloadArt } from '../ui/look';
+import { buildWorldArt, staticLights } from '../ui/worldArt';
+
+/** Objects at or above this depth are HUD: drawn by a second camera, without the screen filters. */
+const HUD_DEPTH = 986;
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
 import { noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
@@ -141,7 +148,7 @@ interface EquipmentView {
 interface DroppedWeapon {
   pos: Vec2;
   own: PlayerGun | null; // yours can be picked up again; enemy guns just lie there
-  view: Phaser.GameObjects.Rectangle;
+  view: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image;
 }
 
 interface NoiseRing extends Noise {
@@ -205,6 +212,11 @@ export class GameScene extends Phaser.Scene {
   private meleeCooldown = 0;
   private armorPen = { speedMul: 1, noiseMul: 1, swayMul: 1 };
   private lightGfx!: Phaser.GameObjects.Graphics;
+  private lightMap: LightMap | null = null;
+  private beamPoly: Vec2[] | null = null;
+  private visionPoly: Vec2[] | null = null;
+  /** Shots and blasts in a blackout: they punch through the darkness for a moment. */
+  private darkFlashes: { pos: Vec2; radius: number; ms: number; left: number }[] = [];
   private playerProxy!: Phaser.GameObjects.Arc;
   private playerBody!: Phaser.Physics.Arcade.Body;
   private playerView!: Phaser.GameObjects.Container;
@@ -355,7 +367,15 @@ export class GameScene extends Phaser.Scene {
     this.lastHit = null;
   }
 
+  preload(): void {
+    preloadArt(this);
+  }
+
   create(): void {
+    gradeSheets(this);
+    this.lightMap = null;
+    this.beamPoly = null;
+    this.darkFlashes = [];
     this.combat = {
       zones: ZONES,
       areas: AREAS,
@@ -378,17 +398,21 @@ export class GameScene extends Phaser.Scene {
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
 
-    this.drawFloor();
+    const art = artReady(this);
+    this.drawFloor(art);
     this.stainGfx = this.add.graphics().setDepth(1);
 
     this.wallMaskGfx = this.make.graphics({}, false);
     const wallMask = this.wallMaskGfx.createGeometryMask();
+    // With the art sheets, floors, walls, furniture and cover are tiles; the rectangles below are
+    // only the physics bodies. Without them (files missing) the rectangles are the art.
+    if (art) buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6);
     const walls = this.physics.add.staticGroup();
     for (const w of this.room.walls) {
-      walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4).setMask(wallMask));
+      walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4).setMask(wallMask).setVisible(!art));
     }
     // Outdoor cover is already in the wall bodies; paint it so it reads as cars and bins, not building.
-    for (const c of this.room.cover) {
+    for (const c of art ? [] : this.room.cover) {
       this.add
         .rectangle(c.x + c.w / 2, c.y + c.h / 2, c.w - 2, c.h - 2, CONFIG.colors.cover)
         .setStrokeStyle(1, 0x000000, 0.5)
@@ -426,6 +450,7 @@ export class GameScene extends Phaser.Scene {
     this.setupInput();
     this.createHud();
     this.setupModifiers(building.rooms.length);
+    this.setupLook(building);
     this.setDebug(this.debugVisible);
     this.showBriefing();
   }
@@ -1111,6 +1136,7 @@ export class GameScene extends Phaser.Scene {
     this.updateVision();
     this.drawBleeding(dt);
     this.drawLaserAndLight();
+    this.lightMap?.update(this.cameras.main, dt * 1000, this.player.alive ? this.player.pos : null, this.beamPoly, this.player.alive ? this.visionPoly : null);
     this.drawBullets();
     this.drawIndicators();
     this.drawBodyDiagram();
@@ -1183,13 +1209,28 @@ export class GameScene extends Phaser.Scene {
     wg.clear();
     wg.fillStyle(0xffffff, 1);
     if (all) {
+      this.visionPoly = null;
       wg.fillRect(0, 0, this.room.widthPx, this.room.heightPx);
       return;
     }
     const poly = visionPolygon(o, f, cfg, near);
+    this.visionPoly = poly;
     g.fillStyle(0xffffff, 1);
     g.fillPoints(poly, true);
-    wg.fillPoints(padPolygon(o, poly, CONFIG.tileSize), true);
+    // Walls: every wall tile a sight line ends on is shown whole (plus what lies inside the view,
+    // such as open doors), so walls never show up half drawn.
+    wg.fillPoints(poly, true);
+    const ts = CONFIG.tileSize;
+    const shown = new Set<number>();
+    for (const p of poly) {
+      const d = Math.hypot(p.x - o.x, p.y - o.y) || 1;
+      const c = Math.floor((p.x + ((p.x - o.x) / d) * 2) / ts);
+      const r = Math.floor((p.y + ((p.y - o.y) / d) * 2) / ts);
+      const k = r * this.room.cols + c;
+      if (shown.has(k) || !this.room.isWall(c, r)) continue;
+      shown.add(k);
+      wg.fillRect(c * ts, r * ts, ts, ts);
+    }
   }
 
   /** Your aim wobble right now, in radians: the weapon's sway, wounds, armor and bipod. */
@@ -1449,6 +1490,7 @@ export class GameScene extends Phaser.Scene {
     const flash = this.add.circle(eq.pos.x, eq.pos.y, r, 0xffc04d, 0.8).setDepth(7);
     this.tweens.add({ targets: flash, alpha: 0, scale: 1.4, duration: 450, onComplete: () => flash.destroy() });
     this.cameras.main.shake(350, 0.02);
+    this.blastLight(eq.pos);
     sfx.explosion(this.heard(eq.pos));
     this.stainGfx.fillStyle(0x111111, 0.7);
     this.stainGfx.fillCircle(eq.pos.x, eq.pos.y, r * 0.6);
@@ -1561,6 +1603,7 @@ export class GameScene extends Phaser.Scene {
       const flash = this.add.circle(p.x, p.y, f.lethalRadius * ts, 0xffc04d, 0.8).setDepth(7);
       this.tweens.add({ targets: flash, alpha: 0, scale: 1.6, duration: 400, onComplete: () => flash.destroy() });
       this.cameras.main.shake(260, 0.014);
+      this.blastLight(p);
       sfx.explosion(this.heard(p));
       this.stainGfx.fillStyle(0x111111, 0.6);
       this.stainGfx.fillCircle(p.x, p.y, f.lethalRadius * ts * 0.5);
@@ -1594,6 +1637,7 @@ export class GameScene extends Phaser.Scene {
     const f = CONFIG.gadgets.flash;
     const flash = this.add.circle(p.x, p.y, f.radius * ts, 0xffffff, 0.7).setDepth(7);
     this.tweens.add({ targets: flash, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
+    this.blastLight(p, 0xffffff);
     sfx.flashbang(this.heard(p));
     for (const e of this.enemies) {
       const c = e.guard.char;
@@ -1758,6 +1802,11 @@ export class GameScene extends Phaser.Scene {
         }
         g.fillPoints(pts, true);
       }
+      for (const f of this.darkFlashes) {
+        g.fillStyle(0xffffff, f.left / f.ms);
+        g.fillCircle(sx(f.pos.x), sy(f.pos.y), f.radius);
+      }
+      this.darkFlashes = this.darkFlashes.filter((f) => (f.left -= dt * 1000) > 0);
       rt.erase(g);
       // Thermal sight shows everyone through the dark.
       if (held?.stats.thermal) {
@@ -1981,6 +2030,8 @@ export class GameScene extends Phaser.Scene {
     const m = toWorld({ x: CONFIG.bullets.muzzleOffset, y: 0 }, angle);
     const size = 2 + Math.min(1, s.flash / 12) * 5;
     const flash = this.add.circle(shooter.pos.x + m.x, shooter.pos.y + m.y, size, 0xfff1a8, 0.9).setDepth(7);
+    const ml = CONFIG.look.lighting.muzzle;
+    this.flashLight({ x: shooter.pos.x + m.x, y: shooter.pos.y + m.y }, ml.radius * ts * Math.max(0.15, Math.min(1.2, s.flash / 10)), ml.alpha, ml.ms);
     this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
     this.emitNoise({ pos: { ...shooter.pos }, radius: s.noise * ts, source: shooter === this.player ? 'player' : 'guard' });
     if (shooter === this.player) {
@@ -2090,11 +2141,11 @@ export class GameScene extends Phaser.Scene {
     let pos = { x: owner.pos.x + Math.cos(a) * d, y: owner.pos.y + Math.sin(a) * d };
     const ts = CONFIG.tileSize;
     if (this.room.isWall(Math.floor(pos.x / ts), Math.floor(pos.y / ts))) pos = { ...owner.pos };
-    const view = this.add
-      .rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon)
-      .setStrokeStyle(1, 0xaaaaaa)
-      .setRotation(this.rng.range(0, Math.PI))
-      .setDepth(3);
+    const kind = own?.kind ?? this.enemies.find((x) => x.guard.char === owner)?.stats.weapon ?? 'pistol';
+    const angle = this.rng.range(0, Math.PI);
+    const view = this.textures.exists(WEAPON_SHEET.key)
+      ? this.add.image(pos.x, pos.y, WEAPON_SHEET.key, String(WEAPON_ICON[kind])).setRotation(angle).setDepth(3)
+      : this.add.rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon).setStrokeStyle(1, 0xaaaaaa).setRotation(angle).setDepth(3);
     this.drops.push({ pos, own, view });
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
     this.afterHit(owner);
@@ -2282,6 +2333,8 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     const sorted = [...ZONES].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
+    g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
+    g.fillCircle(1, 1, 14);
     for (const z of sorted) {
       if (z.kind === 'head' && c.armed && !dead) this.drawGun(g, c);
       const hurt = c.wounds.zones.includes(z.id);
@@ -2344,11 +2397,19 @@ export class GameScene extends Phaser.Scene {
   private drawLaserAndLight(): void {
     const g = this.lightGfx;
     g.clear();
+    this.beamPoly = null;
     const held = this.held;
     if (!held || !this.player.alive) return;
     const o = this.player.pos;
     const a = this.player.facing + this.swayNow();
-    if (held.stats.flashlight) {
+    if (held.stats.flashlight && this.lightMap) {
+      const fl = CONFIG.look.lighting.flashlight;
+      const ts = CONFIG.tileSize;
+      // The cone's edge (rays behind you have zero reach and collapse onto you), with you first.
+      const cone = visionPolygon(o, a, { fov: fl.fov, range: fl.range * ts, nearRadius: 0, rayStep: 0.03 }, nearbyBlockers(o, fl.range * ts, this.blockers));
+      this.beamPoly = [{ ...o }, ...cone.filter((p) => Math.hypot(p.x - o.x, p.y - o.y) > 1)];
+    }
+    if (held.stats.flashlight && !this.lightMap) {
       const pts: Vec2[] = [o];
       for (let i = 0; i <= 12; i++) {
         const ang = a - 0.35 + (0.7 * i) / 12;
@@ -2680,9 +2741,71 @@ export class GameScene extends Phaser.Scene {
     g.strokePoints(pts, true);
   }
 
-  private drawFloor(): void {
+  /**
+   * Lighting and screen filters. The light map is skipped in a blackout (the darkness overlay does
+   * that job). The HUD gets its own camera so the grade, grain and vignette leave it readable.
+   */
+  private setupLook(building: Building): void {
     const ts = CONFIG.tileSize;
-    const g = this.add.graphics();
+    if (!this.darkRT) {
+      const isFloor = (x: number, y: number) => {
+        const c = Math.floor(x / ts);
+        const r = Math.floor(y / ts);
+        return c >= 0 && r >= 0 && c < this.room.cols && r < this.room.rows && !this.room.isWall(c, r);
+      };
+      // Furniture does not block the ceiling lights: its shadows would show through the fog and
+      // give away furniture you have not seen. Building walls and outdoor cover do.
+      const owner = (x: number, y: number) => building.rooms.some((r) => {
+        const { cellW, cellH, outdoorMargin: m } = CONFIG.building;
+        const c = Math.floor(x / ts);
+        const rr = Math.floor(y / ts);
+        return c > m + r.cx * cellW && c < m + (r.cx + r.w) * cellW && rr > m + r.cy * cellH && rr < m + (r.cy + r.h) * cellH;
+      });
+      const occluders = this.room.walls.filter((w) => !owner(w.x + w.w / 2, w.y + w.h / 2));
+      const lights = staticLights(building, this.seed.base, occluders, isFloor);
+      this.lightMap = new LightMap(
+        this,
+        { width: this.room.widthPx, height: this.room.heightPx },
+        (x, y) => this.room.isOutdoors(Math.floor(x / ts), Math.floor(y / ts)),
+        ts,
+        lights,
+        5.9,
+      );
+    }
+    const main = this.cameras.main;
+    applyGrade(main, CONFIG.look.grade);
+    const hud = this.cameras.add(0, 0, CONFIG.view.width, CONFIG.view.height);
+    const split = () => {
+      for (const o of this.children.list) o.cameraFilter = (o as unknown as { depth: number }).depth >= HUD_DEPTH ? main.id : hud.id;
+    };
+    split();
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, split);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.PRE_RENDER, split));
+  }
+
+  /** A blast lights up the area for a moment. */
+  private blastLight(p: Vec2, color = 0xffc070): void {
+    const b = CONFIG.look.lighting.blast;
+    this.flashLight(p, b.radius * CONFIG.tileSize, b.alpha, b.ms, color);
+  }
+
+  /** A short-lived light: into the light map, or through the blackout darkness. */
+  private flashLight(p: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
+    if (this.lightMap) this.lightMap.flash(p, radius, alpha, ms, color);
+    else if (this.darkRT) this.darkFlashes.push({ pos: { ...p }, radius: radius * 0.8, ms, left: ms });
+  }
+
+  private drawFloor(art: boolean): void {
+    const ts = CONFIG.tileSize;
+    const g = this.add.graphics().setDepth(0.2);
+    if (art) {
+      // Faint seams so distances read on the plain tiles.
+      g.lineStyle(1, 0x000000, 0.18);
+      for (let c = 0; c <= this.room.cols; c++) g.lineBetween(c * ts, 0, c * ts, this.room.heightPx);
+      for (let r = 0; r <= this.room.rows; r++) g.lineBetween(0, r * ts, this.room.widthPx, r * ts);
+      this.drawPads(g);
+      return;
+    }
     g.fillStyle(CONFIG.colors.outdoor, 1);
     g.fillRect(0, 0, this.room.widthPx, this.room.heightPx);
     g.fillStyle(CONFIG.colors.floor, 1);
@@ -2692,7 +2815,11 @@ export class GameScene extends Phaser.Scene {
     g.lineStyle(1, 0xffffff, 0.04);
     for (let c = 0; c <= this.room.cols; c++) g.lineBetween(c * ts, 0, c * ts, this.room.heightPx);
     for (let r = 0; r <= this.room.rows; r++) g.lineBetween(0, r * ts, this.room.widthPx, r * ts);
+    this.drawPads(g);
+  }
 
+  private drawPads(g: Phaser.GameObjects.Graphics): void {
+    const ts = CONFIG.tileSize;
     // Start: a faint blue square. Extraction: a green pad, dim until you have been inside.
     const s = this.room.spawn;
     g.fillStyle(CONFIG.colors.player.chest, 0.15);
@@ -2725,8 +2852,8 @@ export class GameScene extends Phaser.Scene {
     const thick = 6;
     g.clear();
     if (!d.open) {
-      g.fillStyle(0x8d6e63, 1);
-      g.lineStyle(1, 0x3e2723, 1);
+      g.fillStyle(0x5a4a40, 1);
+      g.lineStyle(1, 0x1a1410, 1);
       if (d.door.inVerticalWall) {
         g.fillRect(r.x + (ts - thick) / 2, r.y, thick, ts);
         g.strokeRect(r.x + (ts - thick) / 2, r.y, thick, ts);
@@ -2735,7 +2862,7 @@ export class GameScene extends Phaser.Scene {
         g.strokeRect(r.x, r.y + (ts - thick) / 2, ts, thick);
       }
     } else {
-      g.fillStyle(0x8d6e63, 0.5);
+      g.fillStyle(0x5a4a40, 0.6);
       if (d.door.inVerticalWall) g.fillRect(r.x + ts - thick / 2, r.y - ts + 4, thick / 2, ts - 4);
       else g.fillRect(r.x - ts + 4, r.y + ts - thick / 2, ts - 4, thick / 2);
     }

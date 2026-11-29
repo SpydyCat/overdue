@@ -15,3 +15,12 @@ Sound effects in `public/audio` are processed copies of files from these packs (
 | `heartbeat_*.wav` | heartbeat when wounded | not recorded |
 | `Rain OGG.zip`, `rain_on_window_loop.wav` | rain on missions, rain in the flat | not recorded |
 | `MoreSounds.zip` (Money, Paper & Stationery) | cash, picking up intel | not recorded |
+
+## Art
+
+Tilesheets in `public/art` are copied from these packs by `node scripts/import-art.mjs`. The game drains most of their colour and darkens them when it loads them (`look.sheets` in `src/config.ts`); which tile goes where is in `src/data/art.ts`.
+
+| Pack (file in Assets/) | Used for | License |
+| --- | --- | --- |
+| Kenney Tiny City (`kenney_tiny-city.zip`), kenney.nl | brick walls, concrete, wood and tile floors, cars, bins, planters | CC0 |
+| Kenney Desert Shooter Pack (`kenney_desert-shooter-pack_1.0.zip`), kenney.nl | carpet, dirt yard, desks, crates, barrels, shelves, cabinets, dropped guns | CC0 |

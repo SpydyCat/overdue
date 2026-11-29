@@ -5,6 +5,7 @@ import { GameOverScene } from './scenes/GameOverScene';
 import { HubScene } from './scenes/HubScene';
 import { MenuScene } from './scenes/MenuScene';
 import { unlockAudio } from './ui/sfx';
+import { GradePipeline } from './ui/look';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -13,6 +14,7 @@ const game = new Phaser.Game({
   height: CONFIG.view.height,
   backgroundColor: CONFIG.view.background,
   pixelArt: true,
+  pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   scene: [MenuScene, HubScene, GameScene, GameOverScene], // the first one starts
