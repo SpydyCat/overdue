@@ -25,28 +25,36 @@ export const artReady = (scene: Phaser.Scene) => Object.values(SHEETS).every((s)
  * Make the graded copies of the sheets: most of the colour drained, darker, flatter. Done once with
  * a canvas so it costs nothing per frame. Also makes the soft light disc.
  */
+/** The desert sheet graded for raids: the sand keeps its colour (config extraction.look.sheet). */
+export const RAID_DESERT_KEY = 'art-desert-raid';
+
+function gradeImage(img: HTMLImageElement, g: { saturation: number; contrast: number; brightness: number }): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, img.width, img.height);
+  const p = data.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const l = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    for (let k = 0; k < 3; k++) {
+      let v = l + (p[i + k] - l) * g.saturation;
+      v = (v - 128) * g.contrast + 128;
+      p[i + k] = Math.max(0, Math.min(255, v * g.brightness));
+    }
+  }
+  ctx.putImageData(data, 0, 0);
+  return canvas;
+}
+
 export function gradeSheets(scene: Phaser.Scene): void {
   const g = CONFIG.look.sheets;
   for (const s of [...Object.values(SHEETS), WEAPON_SHEET]) {
     if (scene.textures.exists(s.key) || !scene.textures.exists(RAW(s.key))) continue;
     const img = scene.textures.get(RAW(s.key)).getSourceImage() as HTMLImageElement;
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(img, 0, 0);
-    const data = ctx.getImageData(0, 0, img.width, img.height);
-    const p = data.data;
-    for (let i = 0; i < p.length; i += 4) {
-      const l = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-      for (let k = 0; k < 3; k++) {
-        let v = l + (p[i + k] - l) * g.saturation;
-        v = (v - 128) * g.contrast + 128;
-        p[i + k] = Math.max(0, Math.min(255, v * g.brightness));
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-    const tex = scene.textures.addCanvas(s.key, canvas)!;
+    if (s === SHEETS.d && !scene.textures.exists(RAID_DESERT_KEY)) scene.textures.addCanvas(RAID_DESERT_KEY, gradeImage(img, CONFIG.extraction.look.sheet));
+    const tex = scene.textures.addCanvas(s.key, gradeImage(img, g))!;
     scene.textures.remove(RAW(s.key));
     if (s === WEAPON_SHEET) {
       // One frame per gun, named by its index on the sheet.

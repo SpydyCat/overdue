@@ -7,7 +7,7 @@ import { UI_CURSOR, UI_FONT } from '../data/art';
 import { LOOT_BY_ID } from '../data/extraction/loot';
 import { POIS, RUMORS } from '../data/extraction/world';
 import { PART } from '../data/weaponParts';
-import { fenceBuys, insuranceAvailable, insurancePremium, nextUpgrade, rentFor, sellQuote, shopStock, type ShopEntry } from '../logic/extraction/economy';
+import { fenceBuys, insuranceAvailable, insurancePremium, nextUpgrade, sellQuote, shopStock, type ShopEntry } from '../logic/extraction/economy';
 import { itemName, itemSlots, itemValue, slotsUsed, type Item } from '../logic/extraction/items';
 import {
   backpackCapacity,
@@ -139,13 +139,11 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
     const h = el('header');
     const level = traderLevelOf(run);
     const next = CONFIG.extraction.traderLevels[level];
-    const rent = rentFor(run.rentCycle, CONFIG.extraction);
     h.append(
       el('h1', 'REDWELL'),
       el('span', `Day ${run.day}${isEvening(run) ? ' (evening)' : ''}`),
       el('span', $(run.cash), 'cash'),
       ...(run.debt > 0 ? [el('span', `debt ${$(run.debt)}`, 'debt')] : []),
-      el('span', `rent ${$(rent)} due day ${run.rentDay} (${run.rentDay - run.day === 0 ? 'tonight' : `in ${run.rentDay - run.day} days`})`, 'rent'),
       el('span', `trader L${level}${next !== undefined ? ` (${$(run.soldTotal)}/${$(next)})` : ''}`, 'muted'),
       el('span', scaleLabel(run.morality), 'muted'),
     );
@@ -175,18 +173,13 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
   function apartment(body: HTMLElement): void {
     const c1 = el('div', '', 'col');
     const X = CONFIG.extraction;
-    c1.append(el('h2', 'Rent calendar'));
-    const t = el('table');
-    t.append(el('tr', '<th>Payment</th><th>Day</th><th>Rent</th>'));
-    for (let i = 0; i < 6; i++) {
-      const cycle = run.rentCycle + i;
-      t.append(el('tr', `<td>${cycle + 1}</td><td>${run.rentDay + i * X.rentCycleDays}</td><td>${$(rentFor(cycle, X))}${rentFor(cycle, X) >= X.rentCap ? ' (ceiling)' : ''}</td>`));
-    }
-    c1.append(t);
-    if (run.ceilingDay) c1.append(el('p', `Rent reached the ${$(X.rentCap)} ceiling on day ${run.ceilingDay}.`, 'muted'));
+    c1.append(
+      el('h2', 'Your place in Redwell'),
+      el('p', 'No landlord out here. Raid, sell, gear up. Dying costs the kit you took in and a clinic bill, never the run.', 'muted'),
+    );
     c1.append(el('h2', 'Debt'));
     if (run.debt > 0) {
-      c1.append(el('p', `You owe the clinic ${$(run.debt)}. It grows ${Math.round(X.debtInterestPerCycle * 100)}% each rent cycle, and the trader pays 10% less until it is cleared.`, 'warn'));
+      c1.append(el('p', `You owe the clinic ${$(run.debt)}. ${Math.round(X.debtGarnish * 100)}% of everything you sell goes to it until it is paid. It does not grow.`, 'warn'));
       c1.append(btn('Pay what I can', () => doIt(payDebt(run, run.cash), 'Paid toward the debt')));
     } else c1.append(el('p', 'No debt.', 'muted'));
     const c2 = el('div', '', 'col');
@@ -203,7 +196,7 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
     up('canteen', 'Canteen sips', canteenCapacity(run));
     c2.append(btn('Refill canteens at the town pump (free)', () => (refillCanteens(run), save(), (msg = 'Canteens filled'), render())));
     const s = xRunSummary(run);
-    c2.append(el('h2', 'This run'), el('p', `Deaths ${s.deaths} · sold ${$(s.soldTotal)} · richest raid ${$(s.richestRaid)}`, 'muted'));
+    c2.append(el('h2', 'This run'), el('p', `Day ${run.day} · deaths ${s.deaths} · sold ${$(s.soldTotal)} · richest raid ${$(s.richestRaid)}`, 'muted'));
     c2.append(el('h2', 'Recent'), el('p', run.log.slice(-8).join('<br>'), 'muted'));
     body.append(c1, c2);
   }
@@ -330,7 +323,7 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
     group('Parts', stock.filter((e) => e.kind === 'part'));
     const c2 = el('div', '', 'col');
     const ctx = tradeContext(run);
-    c2.append(el('h2', `Sell (${Math.round((ctx.inDebt ? 0.9 : 1) * (CONFIG.extraction.traderBuyRate + CONFIG.extraction.traderBuyPerLevel * (level - 1)) * 100)}% of value${ctx.inDebt ? ', 10% less while in debt' : ''})`));
+    c2.append(el('h2', `Sell (${Math.round((CONFIG.extraction.traderBuyRate + CONFIG.extraction.traderBuyPerLevel * (level - 1)) * 100)}% of value${run.debt > 0 ? `, ${Math.round(CONFIG.extraction.debtGarnish * 100)}% of it to the clinic debt` : ''})`));
     const t = el('table');
     for (const it of run.stash) {
       const q = sellQuote(it, 'trader', ctx, CONFIG.extraction);
@@ -435,21 +428,6 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
   }
 
   function showModals(): void {
-    if (run.over) {
-      const s = xRunSummary(run);
-      const d = el('div');
-      d.append(
-        el('p', run.over.cause, 'bad'),
-        el('p', `Days survived: <b>${s.days}</b>  ·  deaths: ${s.deaths}`),
-        el('p', `Sold ${$(s.soldTotal)} · richest raid ${$(s.richestRaid)}${s.ceilingDay ? ` · rent ceiling reached on day ${s.ceilingDay}` : ''}`, 'muted'),
-      );
-      const m = el('div', '', 'modal');
-      const card = el('div', '', 'card');
-      card.append(el('h3', 'EVICTED'), d, btn('New run', act.newRun, false, 'go'), document.createTextNode(' '), btn('Menu', act.menu));
-      m.append(card);
-      root.append(m);
-      return;
-    }
     const b = run.lastBill;
     if (b && b.day === run.day - 1 && seen.bill !== b.day && !isEvening(run)) {
       seen.bill = b.day;
@@ -465,7 +443,7 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
         el('p', `Loot brought home: <b>${$(r.lootValue)}</b> (now in your stash)`),
         el('p', `POIs cleared ${r.poisCleared} · kills ${r.kills} · ${scaleLabel(r.morality)} · ${Math.floor(r.seconds / 60)} min`, 'muted'),
         ...(r.banked ? [el('p', `Banked at the smugglers' stall: ${$(r.banked)}`, 'good')] : []),
-        el('p', 'Sell, repair, treat wounds and restock, then sleep. Rent is taken when you sleep on a due day.', 'muted'),
+        el('p', 'Sell, repair, treat wounds and restock, then sleep.', 'muted'),
       );
       modal('BACK IN REDWELL', d);
       return;
@@ -475,9 +453,7 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
       const rep = morningReport(run);
       const d = el('div');
       d.append(
-        el('p', `Rent ${$(rep.rent)} is due ${rep.rentDueIn === 0 ? 'tonight' : `in ${rep.rentDueIn} day${rep.rentDueIn > 1 ? 's' : ''}`} (day ${run.rentDay}).`),
-        ...(rep.covered ? [] : [el('p', `Your cash (${$(run.cash)}) will not cover it.`, 'bad')]),
-        ...(rep.debt ? [el('p', `Debt: ${$(rep.debt)}`, 'warn')] : []),
+        ...(rep.debt ? [el('p', `Clinic debt: ${$(rep.debt)} (half of what you sell pays it off)`, 'warn')] : []),
         el('p', `Forecast: ${rep.forecast.weather.name}, ${rep.forecast.time}, storm risk ${Math.round(rep.forecast.stormRisk * 100)}%.`),
         el('p', rep.fence ? 'The fence is in town today.' : 'The fence is not in town.', 'muted'),
       );
@@ -499,8 +475,7 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
     foot.append(el('span', msg, 'msg'));
     const can = canRaid(run);
     if (isEvening(run)) {
-      const rentTonight = run.rentDay === run.day ? ` (rent ${$(rentFor(run.rentCycle, CONFIG.extraction))} tonight)` : '';
-      foot.append(btn(`Sleep${rentTonight}`, () => (sleep(run), save(), (msg = ''), render(), showModals()), false, 'go'));
+      foot.append(btn('Sleep', () => (sleep(run), save(), (msg = ''), render(), showModals()), false, 'go'));
     } else {
       foot.append(
         btn('Rest today (no raid)', () => (restDay(run), save(), render(), showModals())),
@@ -514,7 +489,7 @@ export function openExtractionHub(run: XRun, act: HubActions): () => void {
           insure = [];
           save();
           act.raid();
-        }, !can.ok || !!run.over, 'go'),
+        }, !can.ok, 'go'),
       );
     }
     foot.append(btn('Menu', act.menu));

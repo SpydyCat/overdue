@@ -233,6 +233,7 @@ export const WEATHER: WeatherData[] = [
   { id: 'hot', name: 'Hot', weight: 3, heat: 1.2, stormRisk: 0.1 },
   { id: 'scorching', name: 'Scorching', weight: 2, heat: 1.4, scorching: true, stormRisk: 0.15 },
   { id: 'windy', name: 'Windy', weight: 2, heat: 0.9, stormRisk: 0.55 },
+  { id: 'dusty', name: 'Dust haze', weight: 2, heat: 1.1, stormRisk: 0.3 },
 ];
 
 export const TIMES: { id: TimeOfDay; name: string; weight: number }[] = [

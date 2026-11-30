@@ -10,7 +10,7 @@ import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { finishRaid } from '../logic/extraction/run';
-import { loadXBest, loadXRun, saveXRun } from '../ui/extractionStore';
+import { loadXRun, saveXRun } from '../ui/extractionStore';
 
 interface MenuItem {
   label: string;
@@ -65,9 +65,8 @@ export class MenuScene extends Phaser.Scene {
         label: 'Desert extraction',
         detail: (() => {
           const x = loadXRun();
-          const best = loadXBest();
-          if (x && !x.over) return `Continue: day ${x.day} in Redwell  ·  $${Math.floor(x.cash).toLocaleString('en-US')}`;
-          return best ? `Scavenge the wasteland, pay the rent  ·  best ${best.days} days` : 'Scavenge the wasteland, pay the rent';
+          if (x) return `Continue: day ${x.day} in Redwell  ·  $${Math.floor(x.cash).toLocaleString('en-US')}  ·  ${x.deaths} deaths`;
+          return 'Scavenge the wasteland, sell what you find, gear up'
         })(),
         action: () => this.extraction(),
       },

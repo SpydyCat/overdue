@@ -62,14 +62,28 @@ export interface WorldArt {
  * Build the floor, wall and prop tile layers. Walls, props and their drop shadows take the given
  * mask (only what you can see is drawn). `wallDepth` puts the building walls above fog and light.
  */
-export function buildWorldArt(scene: Phaser.Scene, b: Building, code: string, mask: Phaser.Display.Masks.GeometryMask, walls: Rect[], wallDepth: number): WorldArt {
+/** Raids swap in their own desert sheet and sand tiles. */
+export interface ArtOptions {
+  desertKey?: string;
+  ground?: TileRef[];
+}
+
+export function buildWorldArt(
+  scene: Phaser.Scene,
+  b: Building,
+  code: string,
+  mask: Phaser.Display.Masks.GeometryMask,
+  walls: Rect[],
+  wallDepth: number,
+  opts: ArtOptions = {},
+): WorldArt {
   const rows = b.data.rows;
   const H = rows.length;
   const W = rows[0].length;
   const ts = CONFIG.tileSize;
   const map = scene.make.tilemap({ tileWidth: SRC, tileHeight: SRC, width: W, height: H });
   const dCount = SHEETS.d.cols * SHEETS.d.rows;
-  const tsD = map.addTilesetImage('d', SHEETS.d.key, SRC, SRC, 0, 0, 1)!;
+  const tsD = map.addTilesetImage('d', opts.desertKey && scene.textures.exists(opts.desertKey) ? opts.desertKey : SHEETS.d.key, SRC, SRC, 0, 0, 1)!;
   const tsC = map.addTilesetImage('c', SHEETS.c.key, SRC, SRC, 0, 0, 1 + dCount)!;
   const gid = (ref: TileRef) => (ref[0] === 'd' ? 1 : 1 + dCount) + Number(ref.slice(2));
   const floor = map.createBlankLayer('floor', [tsD, tsC])!.setScale(ts / SRC).setDepth(0);
@@ -93,7 +107,7 @@ export function buildWorldArt(scene: Phaser.Scene, b: Building, code: string, ma
       const r = hash(code, x, y);
       const prefab = prefabAt(x, y);
       // Floor under everything (furniture and cover are drawn over it with transparency).
-      const floorRefs = outdoor(c) ? GROUND : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
+      const floorRefs = outdoor(c) ? (opts.ground ?? GROUND) : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
       floor.putTileAt(gid(pick(floorRefs, r)), x, y);
 
       if (c === '#') {

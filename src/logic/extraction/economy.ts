@@ -1,4 +1,4 @@
-// Desert extraction economy as pure functions: rent, the medical bill, trader and fence rates,
+// Desert extraction economy as pure functions: the medical bill, trader and fence rates,
 // trader levels, the shop, upgrades and insurance. Numbers come from config (extraction).
 // No Phaser here.
 import { ARMOR } from '../../data/armor';
@@ -9,9 +9,6 @@ import { itemTier, itemValue, type Item } from './items';
 
 /** The economy numbers this file needs (config.extraction). */
 export interface EconomyConfig {
-  rentBase: number;
-  rentGrowthPerCycle: number;
-  rentCap: number;
   billBase: number;
   billPerWoundedZone: number;
   billKitPercent: number;
@@ -20,7 +17,6 @@ export interface EconomyConfig {
   traderBuyRate: number;
   traderBuyPerLevel: number;
   traderSellMarkup: number;
-  debtBuyPenalty: number;
   fenceBuyRate: number;
   smugglerBuyRate: number;
   reputationAt: number;
@@ -29,20 +25,6 @@ export interface EconomyConfig {
   fearClinicMul: number;
   traderLevels: readonly number[];
   insurance: { level: number; maxItems: number; premium: number };
-}
-
-// ---------------------------------------------------------------- rent
-
-/** Rent for payment number `cycle + 1`: grows each cycle, never past the cap. */
-export function rentFor(cycle: number, cfg: Pick<EconomyConfig, 'rentBase' | 'rentGrowthPerCycle' | 'rentCap'>): number {
-  return Math.min(cfg.rentCap, Math.round(cfg.rentBase * (1 + cfg.rentGrowthPerCycle) ** cycle));
-}
-
-/** The first payment number (1-based) that hits the cap. */
-export function ceilingPayment(cfg: Pick<EconomyConfig, 'rentBase' | 'rentGrowthPerCycle' | 'rentCap'>): number {
-  let c = 0;
-  while (rentFor(c, cfg) < cfg.rentCap) c++;
-  return c + 1;
 }
 
 // ---------------------------------------------------------------- the medical bill
@@ -76,7 +58,6 @@ export function traderLevel(soldTotal: number, cfg: Pick<EconomyConfig, 'traderL
 
 export interface TradeContext {
   level: number;
-  inDebt: boolean;
   morality: number;
 }
 
@@ -84,7 +65,6 @@ export interface TradeContext {
 export function traderRate(ctx: TradeContext, cfg: EconomyConfig): number {
   let r = cfg.traderBuyRate + cfg.traderBuyPerLevel * (ctx.level - 1);
   if (ctx.morality >= cfg.reputationAt) r += cfg.profTraderBonus;
-  if (ctx.inDebt) r *= 1 - cfg.debtBuyPenalty;
   return r;
 }
 

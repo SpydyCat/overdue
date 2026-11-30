@@ -498,15 +498,19 @@ Built: X1 to X9 in full, X10 as rules only. Play it from the menu: **Desert extr
 
 **Raid keys.** E search / call the pickup (hold), arrows and Space to move loot, Enter take all, H drink, U bandage, F fast pickup, M map, Esc twice to abandon (counts as dying).
 
-**Scripts.** `npx tsx scripts/extraction-harness.ts 1000` runs the X9 balance checks (all four pass at 1,000 runs per bot). `npx tsx scripts/harness-trace.ts careful` prints one bot run day by day. `npx tsx scripts/raid-stats.ts` checks map generation and loot per POI against the ranges above.
+**Scripts.** `npx tsx scripts/extraction-harness.ts 1000` runs the balance checks (all four pass). `npx tsx scripts/harness-trace.ts careful` prints one bot run day by day. `npx tsx scripts/raid-stats.ts` checks map generation and loot per POI against the ranges above.
 
 **Where it differs from this document.**
+
+- **No rent (after playtesting).** A new player should be able to die a lot without losing the run, so the landlord is gone: the run never ends. Dying still costs the kit you took in and a clinic bill; what you cannot pay becomes a debt that does not grow, and half of every sale goes to it until it is paid. Everything in Day cycle and the hub, Death and the X2 checks about rent, eviction and the rent ceiling no longer applies, and neither does squad rent in Co-op. The balance harness now measures progress (trader level by day 30, net worth, deaths) instead of survival.
+- **You see the whole screen**, all round you, not a vision cone: out in the open there is little to hide behind, and walls still block sight. The weather decides how far: clear days reach past the screen, heat shimmer, wind and dust haze cut it (a new **Dust haze** weather), dust gusts roll in on windy, dusty and scorching days, and a sandstorm drops it to 6 tiles. Guards see less in the same proportion. Night still uses the flashlight rules. Numbers: `extraction.visibility` in the config.
+- The sand uses the desert pack's light sand tiles from its own lightly graded copy of the sheet, tinted by the time of day.
 
 - The map is bigger than designed: 9 by 9 chunks of 64 tiles (576 tiles across, about 50 s walking from the centre to the edge). Only the chunks around you exist in the game at a time: the 3 by 3 around you are built (art, walls, crates, squads) and anything more than two chunks away is released. Calm, unhurt guards go back into the map data and come back when you return; the dead leave their body. The first 3 raids are still 5 by 5. Sizes are `raid.grid`, `raid.chunkTiles`, `raid.loadChunks` and `raid.unloadChunks` in the config.
 - Loot out in the open is in **outposts**, not crates in the sand: a shack or two behind sandbags with 2 to 3 crates and a few guards from the ring's factions (chance per chunk rises with the ring, `outposts` in the config). The landing site has a supply shed with a few common crates.
 - Raids have their own look: no city light map, a warm grade, and the sand tinted by the time of day (`look` under `extraction` in the config).
-- Selling happens in the evening before rent. Extracting leaves you in the hub for the evening and rent is taken when you sleep, as in the day cycle above; dying ends the day at once.
+- Extracting leaves you in the hub for the evening (sell, treat, restock) until you sleep; dying ends the day at once.
 - Heat at 50 reduces the sprint bonus (there is no stamina meter in the game).
-- The balance harness plays raids in the abstract: its death risk per POI is a model in `CONFIG.extraction.harness`, with reckless play at 2.5 times the careful risk. Everything else it uses (loot tables, trader, rent, bills, debt) is the real code.
-- Co-op (X10) is the server-side rules only: squad rent, the downed timer, the gear bag and an item ledger that refuses duplicates. Networked play waits for MULTIPLAYER.md's MP3.
+- The balance harness plays raids in the abstract: its death risk per POI is a model in `CONFIG.extraction.harness`, with reckless play at 2.5 times the careful risk. Everything else it uses (loot tables, trader, bills, debt) is the real code. Its checks: careful bots reach trader level 3 by day 30 in at least half the runs, careful play ends richest, reckless bots die at least twice as often, and even reckless bots keep climbing the trader levels.
+- Co-op (X10) is the server-side rules only: the downed timer, the gear bag and an item ledger that refuses duplicates. Networked play waits for MULTIPLAYER.md's MP3.
 - The heat warning, wind, sandstorm, clinic and flare sounds have no recordings yet. They log a warning when played (listed in `PENDING_RECORDINGS` in `src/data/sounds.ts`).

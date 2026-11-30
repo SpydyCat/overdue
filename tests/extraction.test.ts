@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { POIS, POI_BY_ID, POI_VALUE, SITES } from '../src/data/extraction/world';
-import { ceilingPayment, medicalBill, rentFor, sellQuote, shopStock, traderLevel, traderRate } from '../src/logic/extraction/economy';
+import { medicalBill, sellQuote, shopStock, traderLevel, traderRate } from '../src/logic/extraction/economy';
 import { ammoItem, armorItem, itemValue, loadSpeedMul, lootItem, slotsUsed, weaponItem } from '../src/logic/extraction/items';
 import { generateRaidMap, reachMap, ringOf, type RaidMap } from '../src/logic/extraction/raidMap';
 import {
@@ -134,43 +134,38 @@ describe('X1 raid skeleton', () => {
 
 // ---------------------------------------------------------------- X2
 describe('X2 hub and economy', () => {
-  it('rent: $400 every 3 days, +10% a cycle, capped at $2,000 from payment 18 (day 54)', () => {
-    expect([1, 5, 10, 15, 18].map((n) => rentFor(n - 1, X))).toEqual([400, 586, 943, 1519, 2000]);
-    expect(rentFor(16, X)).toBeLessThan(2000);
-    expect(rentFor(40, X)).toBe(2000);
-    expect(ceilingPayment(X)).toBe(18);
-    expect(ceilingPayment(X) * X.rentCycleDays).toBe(54);
+  it('there is no rent: days pass free of charge and the run never ends, however broke you are', () => {
+    const run = newXRun('NORENT');
+    run.cash = 0;
+    for (let d = 1; d <= 60; d++) restDay(run);
+    expect(run.day).toBe(61);
+    expect(run.cash).toBe(0);
+    expect('over' in run).toBe(false);
   });
 
-  it('a 10-day run pays rent on days 3, 6 and 9 and ends only when rent is missed', () => {
-    const run = newXRun('TENDAYS');
-    run.cash = 5000;
-    const paid: number[] = [];
-    for (let d = 1; d <= 10; d++) {
-      const before = run.cash;
-      restDay(run);
-      if (run.cash < before) paid.push(d);
-    }
-    expect(paid).toEqual([3, 6, 9]);
-    expect(run.cash).toBe(5000 - 400 - 440 - 484);
-    expect(run.over).toBeNull();
-    const broke = newXRun('BROKE');
-    broke.cash = 100;
-    restDay(broke);
-    restDay(broke);
-    expect(broke.over).toBeNull();
-    restDay(broke);
-    expect(broke.over?.daysSurvived).toBe(3);
+  it('a clinic debt does not grow, and half of each sale goes to it until it is paid', () => {
+    const run = newXRun('DEBT');
+    run.cash = 0;
+    run.debt = 300;
+    for (let d = 1; d <= 9; d++) restDay(run);
+    expect(run.debt).toBe(300);
+    run.stash.push(lootItem(run, 'gold')); // sells for 840
+    sell(run, run.stash[0].uid, 'trader');
+    expect(run.debt).toBe(0);
+    expect(run.cash).toBe(840 - 300);
+    run.debt = 1000;
+    run.stash.push(lootItem(run, 'gold'));
+    sell(run, run.stash[0].uid, 'trader');
+    expect(run.debt).toBe(1000 - 420);
   });
 
-  it('the trader pays 70% (+2 points a level), 10% less in debt; the fence takes contraband at 100%', () => {
+  it('the trader pays 70% (+2 points a level); the fence takes contraband at 100%', () => {
     const src = { nextUid: 0 };
     const gold = lootItem(src, 'gold');
     const crate = lootItem(src, 'crate_meds');
-    const ctx = { level: 1, inDebt: false, morality: 0 };
+    const ctx = { level: 1, morality: 0 };
     expect(sellQuote(gold, 'trader', ctx, X)).toBe(840);
     expect(sellQuote(gold, 'trader', { ...ctx, level: 5 }, X)).toBe(Math.round(1200 * 0.78));
-    expect(sellQuote(gold, 'trader', { ...ctx, inDebt: true }, X)).toBe(Math.round(1200 * 0.7 * 0.9));
     expect(sellQuote(crate, 'fence', ctx, X)).toBe(1800);
     expect(sellQuote(gold, 'fence', ctx, X)).toBe(0);
     expect(traderRate({ ...ctx, morality: 80 }, X)).toBeCloseTo(0.75);
@@ -233,7 +228,6 @@ describe('X3 death and the clinic', () => {
     run.loadout.armor.chest = armorItem(run, 'chest_2');
     run.loadout.rifle = weaponItem(run, starterBuild('rifle'));
     die(run);
-    expect(run.over).toBeNull();
     expect(run.deaths).toBe(1);
     expect(run.loadout).toEqual(emptyLoadout());
     expect(run.stash.map((i) => i.id)).toEqual(['gold']);

@@ -7,7 +7,7 @@ import { ENEMY_WEAPONS } from '../src/data/enemyLoadouts';
 import { BOSSES, FACTIONS_X } from '../src/data/extraction/world';
 import { makeAlert, makeGuard, updateGuard, hearNoise, type AiWorld } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
-import { ItemLedger, dropBag, pickUpBag, recoverBag, squadRent, stepBag, stepDowned } from '../src/logic/extraction/coop';
+import { ItemLedger, dropBag, pickUpBag, recoverBag, stepBag, stepDowned } from '../src/logic/extraction/coop';
 import { factionArmor, factionType, newWaves, stepWaves } from '../src/logic/extraction/enemies';
 import { drink, heatEffects, heatRate, raidCloses, stepHeat, stormPhase } from '../src/logic/extraction/hazards';
 import { runHarness } from '../src/logic/extraction/harness';
@@ -139,22 +139,18 @@ describe('X6 factions and enemy behavior', () => {
 
 // ---------------------------------------------------------------- X9
 describe('X9 balance harness', () => {
-  it('a careful bot reaches day 30 in at least half its runs; a reckless one is evicted before day 15', () => {
-    const careful = runHarness('careful', 200, 60);
-    const reckless = runHarness('reckless', 200, 30);
-    expect(careful.reached30).toBeGreaterThanOrEqual(0.5);
-    expect(reckless.evictedBy15).toBeGreaterThanOrEqual(0.8);
-    expect(careful.reached60).toBeLessThanOrEqual(0.9);
+  it('careful bots progress and end richest; reckless ones die far more but are never locked out', () => {
+    const careful = runHarness('careful', 120, 32);
+    const reckless = runHarness('reckless', 120, 32);
+    expect(careful.level3By30).toBeGreaterThanOrEqual(0.5);
+    expect(careful.medianWorth).toBeGreaterThan(reckless.medianWorth);
+    expect(reckless.deathsPer10Days).toBeGreaterThanOrEqual(2 * careful.deathsPer10Days);
+    expect(reckless.medianLevel).toBeGreaterThanOrEqual(2);
   }, 60000);
 });
 
 // ---------------------------------------------------------------- X10
 describe('X10 co-op rules', () => {
-  it('rent scales 1.5 / 2.0 / 2.5 for 2 / 3 / 4 players, after the ceiling', () => {
-    expect([1, 2, 3, 4].map((n) => squadRent(0, n, X, X.coop))).toEqual([400, 600, 800, 1000]);
-    expect(squadRent(30, 4, X, X.coop)).toBe(5000);
-  });
-
   it('no item can be duplicated: moves are checked against who holds it', () => {
     const ledger = new ItemLedger();
     const src = { nextUid: 0 };

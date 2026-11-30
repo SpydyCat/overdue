@@ -1,6 +1,7 @@
 // The balance harness: simple bots play whole desert extraction runs headless. Raids are played
 // in the abstract (which POIs, did you live, what did you find), but everything around them is
-// the real thing: the real loot tables, trader, rent, bills, debt, insurance and upgrades.
+// the real thing: the real loot tables, trader, bills, debt, insurance and upgrades. There is
+// no rent, so the harness measures progress: trader level, net worth and how often bots die.
 // No Phaser here.
 import { CONFIG } from '../../config';
 import { POI_BY_ID, WILD_LOOT, type PoiData } from '../../data/extraction/world';
@@ -19,6 +20,7 @@ import {
   fenceOpen,
   finishRaid,
   newXRun,
+  loadoutItems,
   payDebt,
   raidParams,
   restDay,
@@ -29,17 +31,21 @@ import {
   type XConfig,
   type XRun,
 } from './run';
-import { rentFor } from './economy';
 
 export type Strategy = 'careful' | 'reckless' | 'scavenger' | 'grinder';
 
 export interface BotResult {
   days: number;
-  evicted: boolean;
   deaths: number;
-  ceilingDay: number | null;
-  /** Cash change per rent cycle once rent hit the ceiling (after paying rent). */
-  ceilingNet: number[];
+  level: number; // trader level at the end
+  levelAt30: number; // trader level on day 30
+  netWorth: number; // cash + stash + kit, less debt
+}
+
+/** Cash, the stash and the kit at their full value, less debt. */
+export function netWorth(run: XRun): number {
+  const items = [...run.stash, ...loadoutItems(run.loadout)];
+  return Math.round(run.cash - run.debt + items.reduce((a, it) => a + itemValue(it), 0));
 }
 
 interface Plan {
@@ -83,8 +89,8 @@ function plan(run: XRun, s: Strategy, today: PoiData[], cfg: XConfig): Plan {
   const value = (p: PoiData) => cfg.harness.lootShare * mid(p);
   const limit = 0.045 + 0.03 * chestTier(run);
   const ok = today.filter((p) => visitRisk(run, p, 0, cfg) <= limit).sort((a, b) => value(b) * (1 - visitRisk(run, b, 0, cfg)) - value(a) * (1 - visitRisk(run, a, 0, cfg)));
-  // One POI a day until there is a cushion of two rents, then two.
-  const cushion = run.cash >= 2 * rentFor(run.rentCycle, cfg);
+  // One POI a day until there is a cushion of cash, then two.
+  const cushion = run.cash >= cfg.harness.cushion;
   const pick = ok.slice(0, cushion ? 2 : 1);
   return { pois: pick.length ? pick : today.filter((p) => p.tier === 1).slice(0, 1) };
 }
@@ -93,11 +99,10 @@ const mid = (p: PoiData) => ({ oasis: 100, wells: 375, camp: 200, convoy: 600, r
 
 /** Spend money in the morning, the way each bot would. */
 function shop(run: XRun, s: Strategy, cfg: XConfig): void {
-  const rent = rentFor(run.rentCycle, cfg);
-  const reserve = s === 'reckless' ? 0 : s === 'careful' ? rent : rent + 150;
+  const reserve = s === 'reckless' ? 0 : s === 'careful' ? cfg.harness.reserve : cfg.harness.reserve + 150;
   if (s !== 'reckless') {
-    // Careful players treat wounds whenever rent is still covered; the others only with money to spare.
-    const spare = s === 'careful' ? rent : reserve + 200;
+    // Careful players treat wounds whenever they can; the others only with money to spare.
+    const spare = s === 'careful' ? 0 : reserve + 200;
     for (const z of ['stomach', 'torso', 'leg', 'arm'] as const) if (run.wounds[z] > 0 && run.cash - spare > 0) treat(run, z, cfg);
     if (run.debt > 0 && run.cash - reserve > 0) payDebt(run, run.cash - reserve);
   }
@@ -147,10 +152,9 @@ function sellAll(run: XRun, cfg: XConfig): void {
 export function playBot(seed: string, s: Strategy, maxDays: number, cfg: XConfig = CONFIG.extraction, trace?: (line: string) => void): BotResult {
   const run = newXRun(seed, cfg);
   const rng = new Rng(parseSeed(`${seed}|bot`));
-  const ceilingNet: number[] = [];
-  let cycleStartCash: number | null = null;
-  let lastCycle = run.rentCycle;
-  while (!run.over && run.day <= maxDays) {
+  let levelAt30 = 1;
+  while (run.day <= maxDays) {
+    if (run.day === 30) levelAt30 = traderLevelOf(run, cfg);
     sellAll(run, cfg);
     shop(run, s, cfg);
     const today = poisToday(run, rng, cfg);
@@ -197,42 +201,35 @@ export function playBot(seed: string, s: Strategy, maxDays: number, cfg: XConfig
     );
     finishRaid(run, { extracted: !died, cause: died ? 'bot' : undefined, loadout, wounds, banked: 0, kills: 0, poisCleared: p.pois.length, seconds: 900 }, cfg);
     if (!died) {
-      // The evening: sell the haul, then sleep (rent is taken now if due).
+      // The evening: sell the haul, then sleep.
       sellAll(run, cfg);
       sleep(run, cfg);
     }
-    if (run.ceilingDay !== null && run.rentCycle !== lastCycle) {
-      if (cycleStartCash !== null) ceilingNet.push(run.cash - cycleStartCash);
-      cycleStartCash = run.cash;
-    }
-    lastCycle = run.rentCycle;
   }
-  return { days: run.over?.daysSurvived ?? maxDays, evicted: !!run.over, deaths: run.deaths, ceilingDay: run.ceilingDay, ceilingNet };
+  return { days: maxDays, deaths: run.deaths, level: traderLevelOf(run, cfg), levelAt30: maxDays >= 30 ? levelAt30 : traderLevelOf(run, cfg), netWorth: netWorth(run) };
 }
 
 export interface HarnessReport {
   strategy: Strategy;
   runs: number;
-  reached30: number; // share of runs still going on day 30
-  evictedBy15: number; // share evicted before day 15
-  reached60: number;
-  medianDays: number;
-  avgDeaths: number;
-  ceilingNet: number | null; // average cash change per rent cycle after the ceiling
+  days: number;
+  level3By30: number; // share of runs at trader level 3 or more on day 30
+  medianLevel: number; // trader level at the end
+  medianWorth: number; // net worth at the end
+  deathsPer10Days: number;
 }
 
-export function runHarness(s: Strategy, runs: number, maxDays = 70, cfg: XConfig = CONFIG.extraction): HarnessReport {
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+export function runHarness(s: Strategy, runs: number, maxDays = 40, cfg: XConfig = CONFIG.extraction): HarnessReport {
   const res = Array.from({ length: runs }, (_, i) => playBot(`H${s}${i}`, s, maxDays, cfg));
-  const days = res.map((r) => r.days).sort((a, b) => a - b);
-  const nets = res.flatMap((r) => r.ceilingNet);
   return {
     strategy: s,
     runs,
-    reached30: res.filter((r) => r.days >= 30).length / runs,
-    evictedBy15: res.filter((r) => r.evicted && r.days < 15).length / runs,
-    reached60: res.filter((r) => r.days >= 60).length / runs,
-    medianDays: days[Math.floor(runs / 2)],
-    avgDeaths: res.reduce((s2, r) => s2 + r.deaths, 0) / runs,
-    ceilingNet: nets.length ? nets.reduce((a, b) => a + b, 0) / nets.length : null,
+    days: maxDays,
+    level3By30: res.filter((r) => r.levelAt30 >= 3).length / runs,
+    medianLevel: median(res.map((r) => r.level)),
+    medianWorth: median(res.map((r) => r.netWorth)),
+    deathsPer10Days: (res.reduce((a, r) => a + r.deaths, 0) / runs / maxDays) * 10,
   };
 }

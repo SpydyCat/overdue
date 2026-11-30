@@ -10,7 +10,7 @@ import { ENEMY_TYPES } from '../data/enemies';
 import { ENEMY_WEAPONS } from '../data/enemyLoadouts';
 import { ENEMY_TIERS } from '../data/enemyTiers';
 import { LOOT_BY_ID } from '../data/extraction/loot';
-import { BOSSES, FACTIONS_X, POI_BY_ID, type FactionId } from '../data/extraction/world';
+import { BOSSES, FACTIONS_X, POI_BY_ID, WEATHER, type FactionId } from '../data/extraction/world';
 import { makeAlert, isBroken, type AiWorld, type Noise } from '../logic/ai';
 import { armorSet } from '../logic/armor';
 import type { Building } from '../logic/building';
@@ -38,7 +38,8 @@ import { totalRounds } from '../logic/firearm';
 import { mergeWalls } from '../logic/room';
 import type { Squad, SquadMember } from '../logic/extraction/raidMap';
 import { buildWorldArt, type WorldArt } from '../ui/worldArt';
-import type { GradeSettings } from '../ui/look';
+import { LIGHT_KEY, RAID_DESERT_KEY, type GradeSettings } from '../ui/look';
+import type { VisionConfig } from '../logic/vision';
 import { findPath } from '../logic/pathfinding';
 import { Rng, parseSeed } from '../logic/rng';
 import type { Kit } from '../logic/kit';
@@ -136,6 +137,12 @@ export class RaidScene extends GameScene {
   private streamTimer = 0;
   private wallMask: Phaser.Display.Masks.GeometryMask | null = null;
   private artOk = false;
+  private hazeRT: Phaser.GameObjects.RenderTexture | null = null;
+  private hazeBrush: Phaser.GameObjects.Image | null = null;
+  private dustGfx!: Phaser.GameObjects.Graphics;
+  private dust: { x: number; y: number; len: number; speed: number }[] = [];
+  private gust = { next: 0, until: 0, start: 0 };
+  private vis = 40; // tiles you can see right now
 
   constructor() {
     super('Raid');
@@ -151,6 +158,11 @@ export class RaidScene extends GameScene {
     // Dev-only: ?time=midday (dawn, dusk, night) to look at the raid in a given light.
     const devTime = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('time') : null;
     if (devTime && devTime in CONFIG.extraction.time) this.forecast = { ...this.forecast, time: devTime as Forecast['time'] };
+    // Dev-only: ?weather=dusty (clear, hot, scorching, windy), ?storm=20 (seconds after the drop).
+    const devWeather = import.meta.env.DEV ? WEATHER.find((w) => w.id === new URLSearchParams(window.location.search).get('weather')) : undefined;
+    if (devWeather) this.forecast = { ...this.forecast, weather: devWeather };
+    const devStorm = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('storm') : null;
+    if (devStorm) this.forecast = { ...this.forecast, stormAt: Number(devStorm) };
     this.map = generateRaidMap(raidParams(run), raidMapConfig());
     const params = this.forecast.time === 'night' ? ['BLKT'] : [];
     super.init({ mode: 'raid', seed: { base: baseCode(parseSeed(this.map.seed)), difficulty: 'MDM', mission: 'SSNT', params } });
@@ -190,6 +202,12 @@ export class RaidScene extends GameScene {
     this.streamTimer = 0;
     this.wallMask = null;
     for (const sq of this.map.squads) sq.members.forEach((m, i) => this.members.set(`${sq.id}:${i}`, { squad: sq, m, ev: null, gone: false }));
+    this.hazeRT = null;
+    this.hazeBrush = null;
+    this.dust = [];
+    const gv = CONFIG.extraction.visibility.gusts;
+    this.gust = { next: this.rng2.range(gv.every[0], gv.every[1]), until: 0, start: 0 };
+    this.vis = CONFIG.extraction.visibility.clear;
     this.buildBuckets();
   }
 
@@ -320,7 +338,10 @@ export class RaidScene extends GameScene {
     if (this.artOk && this.wallMask) {
       const local = rects.map((r) => ({ x: r.x - x0 * ts, y: r.y - y0 * ts, w: r.w, h: r.h }));
       const sub = { ...this.makeBuilding(), data: { id: `${this.map.seed}-${cx}-${cy}`, rows, guards: [], civilians: [] } };
-      art = buildWorldArt(this, sub, `${this.map.seed}-${cx}-${cy}`, this.wallMask, local, 7.6);
+      art = buildWorldArt(this, sub, `${this.map.seed}-${cx}-${cy}`, this.wallMask, local, 7.6, {
+        desertKey: RAID_DESERT_KEY,
+        ground: CONFIG.extraction.look.ground,
+      });
       for (const layer of [art.floor, art.walls, art.props]) layer.setPosition(x0 * ts, y0 * ts);
       art.shadows.setPosition(x0 * ts, y0 * ts);
       // Warm sand: tint the outdoor ground by the time of day.
@@ -437,8 +458,6 @@ export class RaidScene extends GameScene {
     const f = FACTIONS_X[factionId];
     const boss = bossId ? BOSSES[bossId] : undefined;
     const type = factionType(ENEMY_TYPES.guard, f);
-    const sightMul = CONFIG.extraction.time[this.forecast.time].sight;
-    type.sightRange *= sightMul;
     const armorIds = boss ? boss.armor : factionArmor(f, rng);
     const preset = boss ? boss.weapon : rng.weighted(f.weapons, ([, w]) => w)[0];
     const weapon = { name: ENEMY_WEAPONS[preset].name, stats: computeStats(presetBuild(preset)) };
@@ -453,10 +472,6 @@ export class RaidScene extends GameScene {
       const fl = CONFIG.modifiers.blackout.guardFlashlight;
       e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
       e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
-    }
-    if (this.stormOn) {
-      e.baseSight *= CONFIG.extraction.storm.sightMul;
-      e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.extraction.storm.sightMul };
     }
     return e;
   }
@@ -1074,6 +1089,7 @@ export class RaidScene extends GameScene {
     }
     this.updateHeat(dt);
     this.updateStorm();
+    this.updateVisibility(dt);
     this.updateBodies();
     this.updateWaves(dt);
     this.enemyFlashbangs(dt);
@@ -1133,8 +1149,8 @@ export class RaidScene extends GameScene {
       sfx.event('heat_warning');
     }
     const fx = heatEffects(this.heat, X.heat);
-    this.hazeRect.setFillStyle(this.stormOn ? 0xc8a165 : 0xffe0b0, 1);
-    this.hazeRect.setAlpha((this.stormOn ? 0.28 : 0) + (fx.blur ? 0.22 + 0.05 * Math.sin(this.elapsed * 3) : 0));
+    this.hazeRect.setFillStyle(0xffe0b0, 1);
+    this.hazeRect.setAlpha(fx.blur ? 0.22 + 0.05 * Math.sin(this.elapsed * 3) : 0);
   }
 
   protected extraSpeedMul(): number {
@@ -1153,8 +1169,93 @@ export class RaidScene extends GameScene {
   }
 
   protected extraVisionMul(): number {
-    const X = CONFIG.extraction;
-    return X.time[this.forecast.time].sight * (this.stormOn ? X.storm.sightMul : 1) * (this.heat.stroke ? 0.75 : 1);
+    // Night (the blackout rules): what your light shows, cut by the storm.
+    return this.stormOn ? CONFIG.extraction.storm.sightMul : 1;
+  }
+
+  /**
+   * Out in the open you see all round you; walls still hide what is behind them. How far depends
+   * on the weather, the time of day, dust gusts and storms. At night the blackout rules apply.
+   */
+  protected visionCfg(): VisionConfig {
+    if (this.darkRT) return super.visionCfg();
+    const ts = CONFIG.tileSize;
+    return { fov: Math.PI * 2, range: this.vis * ts, nearRadius: this.vis * ts, rayStep: (2 * Math.PI) / 180 };
+  }
+
+  /** Tiles you can see right now. */
+  private visibility(): number {
+    const V = CONFIG.extraction.visibility;
+    let v = (V.weather[this.forecast.weather.id] ?? V.clear) * (V.time[this.forecast.time] ?? 1);
+    // A dust gust: rolls in, hangs, clears.
+    if (this.elapsed < this.gust.until) {
+      const g = V.gusts;
+      const k = Math.min(1, (this.elapsed - this.gust.start) / g.ramp, (this.gust.until - this.elapsed) / g.ramp);
+      v *= 1 - (1 - g.mul) * Math.max(0, k);
+    }
+    if (this.stormOn) v = Math.min(v, V.storm);
+    if (this.heat.stroke) v *= 0.75;
+    return Math.max(3, v);
+  }
+
+  private updateVisibility(dt: number): void {
+    const V = CONFIG.extraction.visibility;
+    // Gusts on windy, dusty and scorching days.
+    if ((V.gustWeather as readonly string[]).includes(this.forecast.weather.id) && this.elapsed >= this.gust.next) {
+      const len = this.rng2.range(V.gusts.last[0], V.gusts.last[1]);
+      this.gust = { start: this.elapsed, until: this.elapsed + len, next: this.elapsed + len + this.rng2.range(V.gusts.every[0], V.gusts.every[1]) };
+      this.say('A dust gust rolls in');
+    }
+    this.vis = this.visibility();
+    // Guards squint into the same dust.
+    if (!this.darkRT) {
+      const share = Math.max(V.guardMin, Math.min(1, this.vis / V.clear));
+      for (const e of this.enemies) e.guard.type.sightRange = e.baseSight * share;
+    }
+    this.drawHaze(dt);
+  }
+
+  /** Sandy haze past what you can see, and dust blowing across the screen in wind and storms. */
+  private drawHaze(dt: number): void {
+    const V = CONFIG.extraction.visibility;
+    const { width: W, height: H } = CONFIG.view;
+    const ts = CONFIG.tileSize;
+    if (!this.hazeRT) {
+      this.hazeRT = this.add.renderTexture(0, 0, W, H).setOrigin(0).setScrollFactor(0).setDepth(977);
+      this.hazeBrush = this.make.image({ key: this.textures.exists(LIGHT_KEY) ? LIGHT_KEY : '__WHITE' }, false);
+      this.dustGfx = this.add.graphics().setScrollFactor(0).setDepth(977.5);
+    }
+    const rt = this.hazeRT;
+    rt.clear();
+    const thick = 1 - Math.min(1, this.vis / V.clear);
+    if (thick > 0.02 && !this.darkRT) {
+      rt.fill(V.haze, V.hazeMax * Math.min(1, 0.35 + thick));
+      const cam = this.cameras.main;
+      const p = { x: this.player.pos.x - cam.worldView.x, y: this.player.pos.y - cam.worldView.y };
+      const brush = this.hazeBrush!;
+      const size = (brush.width || 128) as number;
+      brush.setScale((this.vis * ts * 2.4) / size).setPosition(p.x, p.y);
+      rt.erase(brush);
+      rt.erase(brush); // twice: a clear middle with a soft edge
+    }
+    // Blowing dust.
+    const blowing = this.stormOn ? 1 : this.elapsed < this.gust.until ? 0.6 : this.forecast.weather.id === 'windy' || this.forecast.weather.id === 'dusty' ? 0.25 : 0;
+    const g = this.dustGfx;
+    g.clear();
+    const want = Math.round(140 * blowing);
+    while (this.dust.length < want) this.dust.push({ x: Math.random() * W, y: Math.random() * H, len: 6 + Math.random() * 18, speed: 220 + Math.random() * 260 });
+    this.dust.length = Math.min(this.dust.length, want);
+    g.lineStyle(1, 0xe8cf98, 0.35 + 0.3 * blowing);
+    for (const d of this.dust) {
+      d.x += d.speed * dt;
+      d.y += d.speed * 0.18 * dt;
+      if (d.x > W + 20) {
+        d.x = -20;
+        d.y = Math.random() * H;
+      }
+      if (d.y > H) d.y = 0;
+      g.lineBetween(d.x, d.y, d.x - d.len, d.y - d.len * 0.18);
+    }
   }
 
   private updateStorm(): void {
@@ -1169,11 +1270,7 @@ export class RaidScene extends GameScene {
     }
     if (phase === 'storm' && !this.stormOn) {
       this.stormOn = true;
-      for (const e of this.enemies) {
-        e.baseSight *= X.storm.sightMul;
-        e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * X.storm.sightMul };
-      }
-      this.say('The sandstorm hits');
+      this.say('The sandstorm hits: you can barely see');
       sfx.event('sandstorm');
       setLoop('ambience', 'sandstorm');
     }
@@ -1307,7 +1404,7 @@ export class RaidScene extends GameScene {
       [
         `${gunLine}  |  arm ${w.arm} leg ${w.leg}${w.stomach ? ` GUT ${w.stomach}` : ''}${w.bleed > 0 ? ' bleeding (U bandage)' : ''}`,
         `HEAT ${heat}/100${heatTag}  |  canteen ${sips} sips (H)  |  bandages ${bandages}  |  pack ${used}/${cap}${slow}  |  found $${loot}`,
-        `${clock} left  |  ${this.forecast.time} · ${this.forecast.weather.name}${storm}  |  ${extract}  |  M map`,
+        `${clock} left  |  ${this.forecast.time} · ${this.forecast.weather.name}${storm}  |  sight ${Math.round(this.vis)} tiles${this.elapsed < this.gust.until ? ' (gust)' : ''}  |  ${extract}  |  M map`,
       ].join('\n'),
     );
   }

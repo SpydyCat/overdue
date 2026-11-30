@@ -1,4 +1,4 @@
-// A desert extraction run: the day loop, the stash and the kit you take in, the trader, rent,
+// A desert extraction run: the day loop, the stash and the kit you take in, the trader,
 // death and the clinic. Pure functions over a plain state object, so the run can be tested and
 // simulated without the canvas. No Phaser here.
 import { CONFIG, type ZoneKind } from '../../config';
@@ -14,7 +14,6 @@ import {
   insurancePremium,
   medicalBill,
   nextUpgrade,
-  rentFor,
   sellQuote,
   shopStock,
   traderLevel,
@@ -77,9 +76,6 @@ export interface XRun {
   day: number;
   cash: number;
   debt: number;
-  rentCycle: number; // payments made
-  rentDay: number; // the next rent is due at the end of this day
-  ceilingDay: number | null; // the day the first capped rent was paid
   stash: Item[];
   loadout: Loadout;
   nextUid: number;
@@ -98,7 +94,6 @@ export interface XRun {
   lastBill: Bill | null;
   lastRaid: RaidSummary | null;
   log: string[];
-  over: { cause: string; daysSurvived: number } | null;
   best?: { lootValue: number };
 }
 
@@ -114,9 +109,6 @@ export function newXRun(runSeed: string, cfg: XConfig = X()): XRun {
     day: 1,
     cash: cfg.startingCash,
     debt: 0,
-    rentCycle: 0,
-    rentDay: cfg.rentCycleDays,
-    ceilingDay: null,
     stash: [],
     loadout: emptyLoadout(),
     nextUid: 0,
@@ -134,8 +126,7 @@ export function newXRun(runSeed: string, cfg: XConfig = X()): XRun {
     rumors: [],
     lastBill: null,
     lastRaid: null,
-    log: [`Day 1 in Redwell. Rent of $${rentFor(0, cfg)} is due at the end of day ${cfg.rentCycleDays}.`],
-    over: null,
+    log: ['Day 1 in Redwell. No landlord out here: raid, sell, gear up. Dying costs your kit and a clinic bill, never the run.'],
   };
 }
 
@@ -159,7 +150,7 @@ export const canteenCapacity = (run: XRun, cfg: XConfig = X()) => upgradedTo(cfg
 export const stashUsed = (run: XRun) => run.stash.length;
 
 export function tradeContext(run: XRun, cfg: XConfig = X()): TradeContext {
-  return { level: traderLevelOf(run, cfg), inDebt: run.debt > 0, morality: run.morality };
+  return { level: traderLevelOf(run, cfg), morality: run.morality };
 }
 
 /** POI ids the player has unlocked at their trader level. */
@@ -276,7 +267,6 @@ export function loanerKit(run: XRun, cfg: XConfig = X()): { pistol: Item; ammo: 
 }
 
 export function canRaid(run: XRun, cfg: XConfig = X()): { ok: true } | { ok: false; reason: string } {
-  if (run.over) return { ok: false, reason: 'The run is over' };
   if (run.raidedToday) return { ok: false, reason: 'One raid a day. Rest until tomorrow.' };
   if (stashUsed(run) > stashCapacity(run, cfg)) return { ok: false, reason: 'Your stash is over capacity: sell or drop something first' };
   if (slotsUsed(run.loadout.pack) > backpackCapacity(run, cfg)) return { ok: false, reason: 'Your backpack is over capacity' };
@@ -338,8 +328,8 @@ function dropLoaner(l: Loadout): Loadout {
 }
 
 /**
- * Back from a raid. Extracted: the evening in the hub follows (sell, treat, restock), and rent is
- * taken when you sleep (sleep()). Dead: the day ends at once and you wake at the clinic.
+ * Back from a raid. Extracted: the evening in the hub follows (sell, treat, restock) until you
+ * sleep (sleep()). Dead: the day ends at once and you wake at the clinic.
  */
 export function finishRaid(run: XRun, r: RaidResult, cfg: XConfig = X()): void {
   run.raidActive = false;
@@ -367,13 +357,13 @@ export function finishRaid(run: XRun, r: RaidResult, cfg: XConfig = X()): void {
   }
 }
 
-/** The evening is over: sleep, paying rent if it is due. */
+/** The evening is over: sleep. */
 export function sleep(run: XRun, cfg: XConfig = X()): void {
   endXDay(run, cfg);
 }
 
 /** Has today's raid already happened (extracted, now in the evening)? */
-export const isEvening = (run: XRun) => run.raidedToday && !run.raidActive && !run.over;
+export const isEvening = (run: XRun) => run.raidedToday && !run.raidActive;
 
 /**
  * Death: everything you took in or picked up is gone (insured items come back tomorrow, the loaner
@@ -431,23 +421,9 @@ export function resolveBill(
 
 // ---------------------------------------------------------------- the evening
 
-/** End the day: rent if due (miss it and the run is over), debt interest, healing, tomorrow. */
+/** End the day: healing, insurance returns, tomorrow. There is no rent: the run never ends. */
 export function endXDay(run: XRun, cfg: XConfig = X()): void {
-  if (run.over) return;
-  if (run.day === run.rentDay) {
-    const rent = rentFor(run.rentCycle, cfg);
-    if (run.cash < rent) {
-      run.over = { cause: `Could not pay $${rent} rent on day ${run.day} (had $${Math.floor(run.cash)})`, daysSurvived: run.day };
-      log(run, `Day ${run.day}: evicted.`);
-      return;
-    }
-    run.cash -= rent;
-    if (rent >= cfg.rentCap && run.ceilingDay === null) run.ceilingDay = run.day;
-    run.rentCycle += 1;
-    run.rentDay += cfg.rentCycleDays;
-    if (run.debt > 0) run.debt = Math.round(run.debt * (1 + cfg.debtInterestPerCycle));
-    log(run, `Day ${run.day}: paid $${rent} rent. Next: $${rentFor(run.rentCycle, cfg)} on day ${run.rentDay}.`);
-  }
+  void cfg;
   // Lingering wounds from the charity ward fade.
   run.lingering = run.lingering
     .map((l) => ({ ...l, days: l.days - 1 }))
@@ -474,21 +450,14 @@ export function restDay(run: XRun, cfg: XConfig = X()): void {
 
 export interface MorningReport {
   day: number;
-  rentDueIn: number;
-  rent: number;
-  covered: boolean; // cash covers the next rent
   debt: number;
   forecast: Forecast;
   fence: boolean;
 }
 
 export function morningReport(run: XRun, cfg: XConfig = X()): MorningReport {
-  const rent = rentFor(run.rentCycle, cfg);
   return {
     day: run.day,
-    rentDueIn: run.rentDay - run.day,
-    rent,
-    covered: run.cash >= rent,
     debt: run.debt,
     forecast: forecastFor(run.runSeed, run.day, cfg),
     fence: fenceOpen(run.runSeed, run.day, cfg),
@@ -506,7 +475,10 @@ export function sell(run: XRun, uid: string, where: 'trader' | 'fence', cfg: XCo
   const price = sellQuote(run.stash[i], where, tradeContext(run, cfg), cfg);
   if (price <= 0) return { ok: false, reason: where === 'fence' ? 'The fence only buys contraband' : 'Worthless' };
   run.stash.splice(i, 1);
-  run.cash += price;
+  // A clinic debt takes its share of every sale until it is paid off.
+  const toDebt = Math.min(run.debt, Math.round(price * cfg.debtGarnish));
+  run.debt -= toDebt;
+  run.cash += price - toDebt;
   run.soldTotal += price;
   return { ok: true, amount: price };
 }
@@ -616,14 +588,12 @@ export function roundsInKit(l: Loadout, weapon: Item | null): number {
 /** Uid helper re-exported for the scenes (the run is the uid source). */
 export const nextItemUid = (run: XRun) => newUid(run);
 
-/** The run summary for the game-over screen. */
+/** The run so far, for the hub and the menu. */
 export function xRunSummary(run: XRun) {
   return {
-    days: run.over?.daysSurvived ?? run.day - 1,
+    days: run.day - 1,
     deaths: run.deaths,
-    ceilingDay: run.ceilingDay,
     soldTotal: run.soldTotal,
     richestRaid: run.best?.lootValue ?? 0,
-    cause: run.over?.cause ?? null,
   };
 }

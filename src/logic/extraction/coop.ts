@@ -1,23 +1,15 @@
 // Co-op rules for desert extraction (EXTRACTION.md, Co-op). These are the server-side rules as
-// pure functions: squad rent, the downed state, the gear bag and an item ledger that makes loot
+// pure functions: the downed state, the gear bag and an item ledger that makes loot
 // impossible to duplicate. The network layer (MULTIPLAYER.md, MP3) is not built yet; when it is,
 // the server runs these. No Phaser here.
 import type { Item } from './items';
 import { itemSlots, slotsUsed } from './items';
-import { rentFor, type EconomyConfig } from './economy';
 
 export interface CoopConfig {
-  rentMul: readonly number[]; // index = players - 1
   enemiesPerPlayer: number;
   lootPerPlayer: number;
   bagSeconds: number;
   downedSeconds: number;
-}
-
-/** Total rent for a squad: the solo rent (after the ceiling) times 1.5 / 2.0 / 2.5. */
-export function squadRent(cycle: number, players: number, eco: Pick<EconomyConfig, 'rentBase' | 'rentGrowthPerCycle' | 'rentCap'>, cfg: CoopConfig): number {
-  const mul = cfg.rentMul[Math.max(0, Math.min(cfg.rentMul.length - 1, players - 1))];
-  return Math.round(rentFor(cycle, eco) * mul);
 }
 
 export const enemyScale = (players: number, cfg: CoopConfig) => 1 + cfg.enemiesPerPlayer * Math.max(0, players - 1);

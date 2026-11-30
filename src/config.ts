@@ -529,13 +529,9 @@ export const CONFIG = {
    * data/extraction/; every tunable number is here.
    */
   extraction: {
-    // ---- day cycle and rent
+    // ---- the run: no rent (dying a lot must never cost the run), so cash goes on gear
     startingCash: 600,
-    rentBase: 400,
-    rentGrowthPerCycle: 0.1, // rent grows this much every rent cycle
-    rentCycleDays: 3,
-    rentCap: 2000, // per cycle; reached at payment 18 (day 54)
-    debtInterestPerCycle: 0.1, // debt grows this much at each rent cycle
+    debtGarnish: 0.5, // share of each sale that goes to a clinic debt until it is paid
     // ---- death and the clinic
     billBase: 250,
     billPerWoundedZone: 75,
@@ -549,7 +545,6 @@ export const CONFIG = {
     traderBuyRate: 0.7, // of an item's value
     traderBuyPerLevel: 0.02, // added per trader level above 1 (70% .. 78%)
     traderSellMarkup: 1.2, // the trader sells at this times the value
-    debtBuyPenalty: 0.1, // while in debt the trader pays this much less
     fenceBuyRate: 1.0, // contraband only
     fenceGap: [2, 3] as [number, number], // days between the fence's visits
     smugglerBuyRate: 0.5, // the Smuggler Camp stall, cash banked on the spot
@@ -624,7 +619,10 @@ export const CONFIG = {
     },
     /** The raid's look: warm sand, no city light map, a grade per time of day. */
     look: {
-      sand: { dawn: 0xf2cf9c, midday: 0xfff0c8, dusk: 0xf0b07a, night: 0x9aa6c8 } as Record<string, number>,
+      /** The desert sheet for raids keeps its colour (the city sheets are drained for the base game). */
+      sheet: { saturation: 1.15, contrast: 1.0, brightness: 1.0 },
+      ground: ['d:64', 'd:64', 'd:64', 'd:65'] as `${'d' | 'c'}:${number}`[], // the pack's light sand
+      sand: { dawn: 0xfff2b0, midday: 0xfff7b8, dusk: 0xffd98a, night: 0x9aa6c8 } as Record<string, number>,
       grade: { saturation: 0.95, contrast: 1.06, brightness: 1.08, shadowTint: [1.0, 0.97, 0.92], highlightTint: [1.06, 1.0, 0.88], grain: 0.05, vignette: 0.35 },
       nightGrade: { saturation: 0.6, contrast: 1.1, brightness: 1.0, shadowTint: [0.9, 0.95, 1.08], highlightTint: [1.0, 1.0, 1.0], grain: 0.07, vignette: 0.45 },
     },
@@ -657,6 +655,22 @@ export const CONFIG = {
       dusk: { heat: 0.6, sight: 0.75 },
       night: { heat: 0.3, sight: 1.0 }, // night uses the blackout rules: flashlights matter
     } as Record<string, { heat: number; sight: number }>,
+    /**
+     * Raids are out in the open: you see all round you, as far as the air allows. Visibility in
+     * tiles by weather (the screen is about 30 x 17 tiles), times the time of day; dust gusts and
+     * storms cut it further, and guards see less in the same proportion.
+     */
+    visibility: {
+      clear: 40, // past the edge of the screen
+      weather: { clear: 40, hot: 32, scorching: 22, windy: 15, dusty: 10 } as Record<string, number>,
+      time: { dawn: 0.85, midday: 1, dusk: 0.7, night: 1 } as Record<string, number>,
+      storm: 6,
+      gusts: { every: [25, 60] as [number, number], last: [8, 16] as [number, number], mul: 0.4, ramp: 3 },
+      gustWeather: ['windy', 'dusty', 'scorching'],
+      haze: 0xd8b878, // the colour of the dust past what you can see
+      hazeMax: 0.9, // its opacity at the edge
+      guardMin: 0.3, // guards keep at least this share of their sight
+    },
     storm: {
       fromMinute: 10,
       toMinute: 14,
@@ -683,10 +697,11 @@ export const CONFIG = {
       lootShare: 0.85, // share of a POI's containers a bot actually gets to
       wildCrates: 2, // outpost crates looted per chunk crossed on the way to a POI
       recklessMul: 2.5, // the risk table is for careful play; charging in loud multiplies it
+      reserve: 400, // cash a careful bot keeps back when shopping
+      cushion: 800, // a careful bot takes on two POIs a raid once it has this much
     },
     // ---- co-op (rules only until the multiplayer server exists)
     coop: {
-      rentMul: [1, 1.5, 2.0, 2.5], // for 1..4 players
       enemiesPerPlayer: 0.15,
       lootPerPlayer: 0.1,
       bagSeconds: 90,
