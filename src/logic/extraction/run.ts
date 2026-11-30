@@ -195,7 +195,7 @@ export function fenceOpen(runSeed: string, day: number, cfg: XConfig = X()): boo
 }
 
 export function raidMapConfig(cfg: XConfig = X()): RaidMapConfig {
-  return { ...cfg.raid, rings: cfg.rings, patrolSize: cfg.patrolSize, enemiesPerPlayer: cfg.coop.enemiesPerPlayer, lootPerPlayer: cfg.coop.lootPerPlayer };
+  return { ...cfg.raid, rings: cfg.rings, patrolSize: cfg.patrolSize, outposts: cfg.outposts, enemiesPerPlayer: cfg.coop.enemiesPerPlayer, lootPerPlayer: cfg.coop.lootPerPlayer };
 }
 
 /** The map for today's raid: the first raids are small, with only tier 1 POIs. */

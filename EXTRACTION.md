@@ -502,7 +502,9 @@ Built: X1 to X9 in full, X10 as rules only. Play it from the menu: **Desert extr
 
 **Where it differs from this document.**
 
-- Chunks are 40 tiles, not 64. Phaser keeps an object per tile per map layer, and a 7 by 7 map of 64-tile chunks is about 600,000 of them. At 40 the centre-to-edge trip is about 25 s walking, shorter than the 60 to 90 s target. It is `raid.chunkTiles` in the config if you want to try larger.
+- The map is bigger than designed: 9 by 9 chunks of 64 tiles (576 tiles across, about 50 s walking from the centre to the edge). Only the chunks around you exist in the game at a time: the 3 by 3 around you are built (art, walls, crates, squads) and anything more than two chunks away is released. Calm, unhurt guards go back into the map data and come back when you return; the dead leave their body. The first 3 raids are still 5 by 5. Sizes are `raid.grid`, `raid.chunkTiles`, `raid.loadChunks` and `raid.unloadChunks` in the config.
+- Loot out in the open is in **outposts**, not crates in the sand: a shack or two behind sandbags with 2 to 3 crates and a few guards from the ring's factions (chance per chunk rises with the ring, `outposts` in the config). The landing site has a supply shed with a few common crates.
+- Raids have their own look: no city light map, a warm grade, and the sand tinted by the time of day (`look` under `extraction` in the config).
 - Selling happens in the evening before rent. Extracting leaves you in the hub for the evening and rent is taken when you sleep, as in the day cycle above; dying ends the day at once.
 - Heat at 50 reduces the sprint bonus (there is no stamina meter in the game).
 - The balance harness plays raids in the abstract: its death risk per POI is a model in `CONFIG.extraction.harness`, with reckless play at 2.5 times the careful risk. Everything else it uses (loot tables, trader, rent, bills, debt) is the real code.

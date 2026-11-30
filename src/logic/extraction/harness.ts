@@ -182,7 +182,7 @@ export function playBot(seed: string, s: Strategy, maxDays: number, cfg: XConfig
       const ring = rng.int(1, Math.floor(raidParams(run, cfg).grid / 2));
       for (let k = 1; k <= ring; k++) {
         const crates = Math.round(cfg.harness.wildCrates * cfg.harness.lootShare);
-        found.push(...rollContainer(WILD_LOOT[k], crates, rng, run));
+        found.push(...rollContainer(WILD_LOOT[Math.min(WILD_LOOT.length - 1, k)], crates, rng, run));
       }
     });
     // Carry what fits, best value first.

@@ -65,7 +65,7 @@ import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
 import { WEAPON_ICON, WEAPON_SHEET } from '../data/art';
-import { applyGrade, artReady, gradeSheets, LightMap, preloadArt } from '../ui/look';
+import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings } from '../ui/look';
 import { buildWorldArt, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
@@ -442,9 +442,9 @@ export class GameScene extends Phaser.Scene {
     const wallMask = this.wallMaskGfx.createGeometryMask();
     // With the art sheets, floors, walls, furniture and cover are tiles; the rectangles below are
     // only the physics bodies. Without them (files missing) the rectangles are the art.
-    if (art) buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6);
+    if (art) this.buildArt(building, wallMask);
     const walls = this.physics.add.staticGroup();
-    for (const w of this.room.walls) {
+    for (const w of this.staticWalls()) {
       walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4).setMask(wallMask).setVisible(!art));
     }
     // Outdoor cover is already in the wall bodies; paint it so it reads as cars and bins, not building.
@@ -498,6 +498,25 @@ export class GameScene extends Phaser.Scene {
   /** The map to play on. The raid scene builds a wasteland instead. */
   protected makeBuilding(): Building {
     return this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed);
+  }
+
+  /** World art for the whole map. The raid scene builds it chunk by chunk instead. */
+  protected buildArt(building: Building, wallMask: Phaser.Display.Masks.GeometryMask): void {
+    buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6);
+  }
+
+  /** Walls that get physics bodies up front (the raid scene streams its own). */
+  protected staticWalls(): Rect[] {
+    return this.room.walls;
+  }
+
+  /** The painted light map covers the whole map, so huge maps (raids) go without. */
+  protected wantsLightMap(): boolean {
+    return this.mode !== 'range';
+  }
+
+  protected gradeSettings(): GradeSettings {
+    return CONFIG.look.grade;
   }
 
   /** Extra multipliers the raid scene applies (load, heat); 1 here. */
@@ -3057,7 +3076,7 @@ export class GameScene extends Phaser.Scene {
    */
   protected setupLook(building: Building): void {
     const ts = CONFIG.tileSize;
-    if (!this.darkRT && this.mode !== 'range') {
+    if (!this.darkRT && this.wantsLightMap()) {
       const isFloor = (x: number, y: number) => {
         const c = Math.floor(x / ts);
         const r = Math.floor(y / ts);
@@ -3083,7 +3102,7 @@ export class GameScene extends Phaser.Scene {
       );
     }
     const main = this.cameras.main;
-    applyGrade(main, CONFIG.look.grade);
+    applyGrade(main, this.gradeSettings());
     const hud = this.cameras.add(0, 0, CONFIG.view.width, CONFIG.view.height);
     const split = () => {
       for (const o of this.children.list) o.cameraFilter = (o as unknown as { depth: number }).depth >= HUD_DEPTH ? main.id : hud.id;

@@ -35,6 +35,10 @@ import {
   type XRun,
 } from '../logic/extraction/run';
 import { totalRounds } from '../logic/firearm';
+import { mergeWalls } from '../logic/room';
+import type { Squad, SquadMember } from '../logic/extraction/raidMap';
+import { buildWorldArt, type WorldArt } from '../ui/worldArt';
+import type { GradeSettings } from '../ui/look';
 import { findPath } from '../logic/pathfinding';
 import { Rng, parseSeed } from '../logic/rng';
 import type { Kit } from '../logic/kit';
@@ -46,9 +50,10 @@ import { loadXRun, saveXRun } from '../ui/extractionStore';
 import { sfx, setLoop } from '../ui/sfx';
 import { GameScene, type EnemyView } from './GameScene';
 
+/** A container: always known, drawn only while its chunk is loaded. */
 interface ContainerView {
   c: Container;
-  view: Phaser.GameObjects.Rectangle;
+  view: Phaser.GameObjects.Rectangle | null;
   searched: boolean;
 }
 
@@ -58,6 +63,22 @@ interface EnemyMeta {
   boss?: string;
   bodied: boolean;
   flashCooldown: number;
+  member?: string; // key into members (map squads), unset for reinforcements
+}
+
+/** A squad member from the map: spawned while its chunk is loaded, unless dead. */
+interface MemberState {
+  squad: Squad;
+  m: SquadMember;
+  ev: EnemyView | null;
+  gone: boolean; // dead or escaped: never spawns again
+}
+
+/** What a loaded chunk has built. */
+interface LoadedChunk {
+  art: WorldArt | null;
+  walls: Phaser.GameObjects.Rectangle[];
+  rects: Rect[];
 }
 
 type RaidAct =
@@ -109,6 +130,12 @@ export class RaidScene extends GameScene {
   private zoneGfx!: Phaser.GameObjects.Graphics;
   private rng2!: Rng; // raid-only randomness (loot on bodies, waves)
   private devFrames = 0;
+  private members = new Map<string, MemberState>();
+  private loaded = new Map<number, LoadedChunk>();
+  private loadedWalls: Rect[] = [];
+  private streamTimer = 0;
+  private wallMask: Phaser.Display.Masks.GeometryMask | null = null;
+  private artOk = false;
 
   constructor() {
     super('Raid');
@@ -121,6 +148,9 @@ export class RaidScene extends GameScene {
     if (!run || !run.raidActive) throw new Error('no raid in progress');
     this.run = run;
     this.forecast = forecastFor(run.runSeed, run.day);
+    // Dev-only: ?time=midday (dawn, dusk, night) to look at the raid in a given light.
+    const devTime = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('time') : null;
+    if (devTime && devTime in CONFIG.extraction.time) this.forecast = { ...this.forecast, time: devTime as Forecast['time'] };
     this.map = generateRaidMap(raidParams(run), raidMapConfig());
     const params = this.forecast.time === 'night' ? ['BLKT'] : [];
     super.init({ mode: 'raid', seed: { base: baseCode(parseSeed(this.map.seed)), difficulty: 'MDM', mission: 'SSNT', params } });
@@ -154,6 +184,12 @@ export class RaidScene extends GameScene {
     this.sipsTaken = 0;
     this.rng2 = new Rng(parseSeed(`${this.map.seed}|raid-rng`));
     this.devFrames = 0;
+    this.members = new Map();
+    this.loaded = new Map();
+    this.loadedWalls = [];
+    this.streamTimer = 0;
+    this.wallMask = null;
+    for (const sq of this.map.squads) sq.members.forEach((m, i) => this.members.set(`${sq.id}:${i}`, { squad: sq, m, ev: null, gone: false }));
     this.buildBuckets();
   }
 
@@ -203,6 +239,171 @@ export class RaidScene extends GameScene {
     };
   }
 
+  // ---------------------------------------------------------------- streaming the world
+
+  /** No whole-map art: chunks are built as you get near them. */
+  protected buildArt(_building: Building, wallMask: Phaser.Display.Masks.GeometryMask): void {
+    this.wallMask = wallMask;
+    this.artOk = true;
+  }
+
+  protected staticWalls(): Rect[] {
+    return [];
+  }
+
+  protected wantsLightMap(): boolean {
+    return false; // daylight; night uses the blackout darkness
+  }
+
+  protected gradeSettings(): GradeSettings {
+    const L = CONFIG.extraction.look;
+    return this.forecast.time === 'night' ? L.nightGrade : L.grade;
+  }
+
+  protected drawFloor(): void {
+    // Each chunk brings its own floor.
+  }
+
+  private chunkKey(cx: number, cy: number): number {
+    return cy * 1000 + cx;
+  }
+
+  private chunkOf(p: Vec2): [number, number] {
+    const size = this.map.chunk * CONFIG.tileSize;
+    return [Math.floor(p.x / size), Math.floor(p.y / size)];
+  }
+
+  /** Build what is near you, release what is far away. */
+  private updateStreaming(force = false): void {
+    const X = CONFIG.extraction.raid;
+    const [pcx, pcy] = this.chunkOf(this.player.pos);
+    const G = this.map.grid;
+    let changed = false;
+    for (let cy = pcy - X.loadChunks; cy <= pcy + X.loadChunks; cy++) {
+      for (let cx = pcx - X.loadChunks; cx <= pcx + X.loadChunks; cx++) {
+        if (cx < 0 || cy < 0 || cx >= G || cy >= G || this.loaded.has(this.chunkKey(cx, cy))) continue;
+        this.loadChunk(cx, cy);
+        changed = true;
+      }
+    }
+    for (const key of [...this.loaded.keys()]) {
+      const cx = key % 1000;
+      const cy = Math.floor(key / 1000);
+      if (Math.max(Math.abs(cx - pcx), Math.abs(cy - pcy)) > X.unloadChunks) {
+        this.unloadChunk(cx, cy);
+        changed = true;
+      }
+    }
+    if (changed || force) {
+      this.loadedWalls = [...this.loaded.values()].flatMap((l) => l.rects);
+      this.updateBlockers();
+      this.refreshActive();
+    }
+  }
+
+  private loadChunk(cx: number, cy: number): void {
+    const ts = CONFIG.tileSize;
+    const C = this.map.chunk;
+    const x0 = cx * C;
+    const y0 = cy * C;
+    const rows = this.map.rows.slice(y0, y0 + C).map((r) => r.slice(x0, x0 + C));
+    // Walls: merged within the chunk, with physics bodies.
+    const grid = rows.map((r) => [...r].map((c) => c === '#' || c === '%'));
+    const rects = mergeWalls(grid).map((r) => ({ x: (r.x + x0) * ts, y: (r.y + y0) * ts, w: r.w * ts, h: r.h * ts }));
+    const walls = rects.map((w) => {
+      const o = this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4).setVisible(!this.artOk);
+      if (this.wallMask) o.setMask(this.wallMask);
+      this.wallGroup.add(o);
+      return o;
+    });
+    let art: WorldArt | null = null;
+    if (this.artOk && this.wallMask) {
+      const local = rects.map((r) => ({ x: r.x - x0 * ts, y: r.y - y0 * ts, w: r.w, h: r.h }));
+      const sub = { ...this.makeBuilding(), data: { id: `${this.map.seed}-${cx}-${cy}`, rows, guards: [], civilians: [] } };
+      art = buildWorldArt(this, sub, `${this.map.seed}-${cx}-${cy}`, this.wallMask, local, 7.6);
+      for (const layer of [art.floor, art.walls, art.props]) layer.setPosition(x0 * ts, y0 * ts);
+      art.shadows.setPosition(x0 * ts, y0 * ts);
+      // Warm sand: tint the outdoor ground by the time of day.
+      const sand = CONFIG.extraction.look.sand[this.forecast.time] ?? 0xffffff;
+      art.floor.forEachTile((t) => {
+        const ch = rows[t.y]?.[t.x];
+        if (ch === ',' || ch === '%' || ch === 'P') t.tint = sand;
+      });
+    }
+    this.loaded.set(this.chunkKey(cx, cy), { art, walls, rects });
+    // Containers and squad members in this chunk.
+    for (const cv of this.containers) if (!cv.view && this.inChunk(cv.c.tile, cx, cy)) this.drawContainer(cv);
+    const armorRng = new Rng(parseSeed(`${this.map.seed}|enemy-kit-${cx}-${cy}`));
+    for (const [key, st] of this.members) {
+      if (st.ev || st.gone || !this.inChunk(st.m.tile, cx, cy)) continue;
+      st.ev = this.spawnMember(key, st, armorRng);
+    }
+  }
+
+  private unloadChunk(cx: number, cy: number): void {
+    const l = this.loaded.get(this.chunkKey(cx, cy));
+    if (!l) return;
+    if (l.art) {
+      const map = l.art.floor.tilemap;
+      l.art.shadows.destroy();
+      map.destroy();
+    }
+    for (const w of l.walls) {
+      this.wallGroup.remove(w, true, true);
+    }
+    for (const cv of this.containers) {
+      if (cv.view && this.inChunk(cv.c.tile, cx, cy)) {
+        cv.view.destroy();
+        cv.view = null;
+      }
+    }
+    // Calm, unhurt people go back into the map data (they come back when you do); the dead leave
+    // only their body.
+    const size = this.map.chunk * CONFIG.tileSize;
+    for (const e of [...this.enemies]) {
+      const c = e.guard.char;
+      if (Math.floor(c.pos.x / size) !== cx || Math.floor(c.pos.y / size) !== cy) continue;
+      const calm = c.alive && (e.guard.state === 'idle' || e.guard.state === 'patrol') && c.wounds.zones.length === 0;
+      const dead = !c.alive;
+      if (calm || dead) this.despawn(e, dead);
+    }
+    this.loaded.delete(this.chunkKey(cx, cy));
+  }
+
+  private inChunk(t: [number, number], cx: number, cy: number): boolean {
+    const C = this.map.chunk;
+    return Math.floor(t[0] / C) === cx && Math.floor(t[1] / C) === cy;
+  }
+
+  private despawn(e: EnemyView, gone: boolean): void {
+    const m = this.meta.get(e);
+    if (m?.member) {
+      const st = this.members.get(m.member);
+      if (st) {
+        st.ev = null;
+        st.gone = gone || st.gone;
+      }
+    }
+    e.view.destroy();
+    e.marker.destroy();
+    e.proxy.destroy();
+    this.enemies = this.enemies.filter((x) => x !== e);
+    this.activeSet.delete(e);
+    this.meta.delete(e);
+  }
+
+  private spawnMember(key: string, st: MemberState, rng: Rng): EnemyView {
+    const ts = CONFIG.tileSize;
+    const centre = (t: [number, number]): Vec2 => ({ x: (t[0] + 0.5) * ts, y: (t[1] + 0.5) * ts });
+    const s = st.squad;
+    const pos = centre(st.m.tile);
+    const route = s.route.length ? [pos, ...s.route.slice(1).map((t) => ({ x: centre(t).x + (pos.x - centre(s.route[0]).x), y: centre(t).y + (pos.y - centre(s.route[0]).y) }))] : [];
+    const safeRoute = route.filter((p) => !this.room.isWall(Math.floor(p.x / ts), Math.floor(p.y / ts)));
+    const e = this.spawnRaider(s.faction, pos, (st.m.facing * Math.PI) / 180, safeRoute.length > 1 ? safeRoute : [], rng, st.m.boss);
+    this.meta.get(e)!.member = key;
+    return e;
+  }
+
   protected loadGuns(): void {
     super.loadGuns();
     if (!this.loadoutIn.rifle) delete this.guns.rifle;
@@ -226,20 +427,10 @@ export class RaidScene extends GameScene {
 
   // ---------------------------------------------------------------- enemies
 
+  /** Squads are spawned chunk by chunk (updateStreaming); here only the groups they collide with. */
   protected createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     this.wallGroup = walls;
     this.doorGroup = doorBlocks;
-    const ts = CONFIG.tileSize;
-    const centre = (t: [number, number]): Vec2 => ({ x: (t[0] + 0.5) * ts, y: (t[1] + 0.5) * ts });
-    const armorRng = new Rng(parseSeed(`${this.map.seed}|enemy-kit`));
-    for (const s of this.map.squads) {
-      for (const m of s.members) {
-        const pos = centre(m.tile);
-        const route = s.route.length ? [pos, ...s.route.slice(1).map((t) => ({ x: centre(t).x + (pos.x - centre(s.route[0]).x), y: centre(t).y + (pos.y - centre(s.route[0]).y) }))] : [];
-        const safeRoute = route.filter((p) => !this.room.isWall(Math.floor(p.x / ts), Math.floor(p.y / ts)));
-        this.spawnRaider(s.faction, pos, (m.facing * Math.PI) / 180, safeRoute.length > 1 ? safeRoute : [], armorRng, m.boss);
-      }
-    }
   }
 
   private spawnRaider(factionId: FactionId, pos: Vec2, facing: number, route: Vec2[], rng: Rng, bossId?: string): EnemyView {
@@ -257,6 +448,16 @@ export class RaidScene extends GameScene {
     e.guard.char.stomachHits = ENEMY_TIERS[f.tier].stomachHits + (boss ? 1 : 0);
     e.guard.morale = Math.min(100, (f.nerve ?? ENEMY_TIERS[f.tier].nerve.base) + rng.range(-8, 8));
     this.meta.set(e, { faction: factionId, preset, ...(bossId ? { boss: bossId } : {}), bodied: false, flashCooldown: 0 });
+    // Spawned after the raid began: give them tonight's flashlight and today's storm.
+    if (this.darkRT) {
+      const fl = CONFIG.modifiers.blackout.guardFlashlight;
+      e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
+      e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
+    }
+    if (this.stormOn) {
+      e.baseSight *= CONFIG.extraction.storm.sightMul;
+      e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.extraction.storm.sightMul };
+    }
     return e;
   }
 
@@ -276,7 +477,7 @@ export class RaidScene extends GameScene {
     const p = this.player.pos;
     const d = (e: EnemyView) => Math.hypot(e.guard.char.pos.x - p.x, e.guard.char.pos.y - p.y);
     const near = this.enemies
-      .filter((e) => e.guard.char.alive && (e.guard.state === 'alert' || d(e) <= range))
+      .filter((e) => e.guard.char.alive && d(e) <= range * 1.5)
       .sort((a, b) => d(a) - d(b))
       .slice(0, X.maxActive);
     this.activeSet = new Set(near);
@@ -347,7 +548,7 @@ export class RaidScene extends GameScene {
   }
 
   protected updateBlockers(): void {
-    super.updateBlockers();
+    this.blockers = [...(this.loadedWalls ?? []), ...this.doors.filter((d) => !d.open).map((d) => d.door.rect)];
     this.closedDoors = new Set(this.doors.filter((d) => !d.open).map((d) => d.door.row * 100000 + d.door.col));
   }
 
@@ -373,12 +574,13 @@ export class RaidScene extends GameScene {
     return {
       ...base,
       los: (a, b) => this.tileLos(a, b),
+      findPath: (from, to) => findPath(this.room, this.loadedWalls, ts, from, to, clearance),
       findCover: (from, threat, radius) =>
         findCover(from, threat, radius, {
           tileSize: ts,
           isFloor: (c, r) => c >= 0 && r >= 0 && c < this.room.cols && r < this.room.rows && !this.room.isWall(c, r),
           los: (a, b) => this.tileLos(a, b),
-          reachable: (a, b) => !!findPath(this.room, this.room.walls, ts, a, b, clearance),
+          reachable: (a, b) => !!findPath(this.room, this.loadedWalls, ts, a, b, clearance),
         }),
     };
   }
@@ -391,7 +593,7 @@ export class RaidScene extends GameScene {
     this.zoneGfx = this.add.graphics().setDepth(1.5);
     this.zoneGfx.lineStyle(3, 0x8fe388, 0.8).strokeRect(z.x * ts, z.y * ts, z.w * ts, z.h * ts);
     this.zoneGfx.fillStyle(0x8fe388, 0.08).fillRect(z.x * ts, z.y * ts, z.w * ts, z.h * ts);
-    for (const c of this.map.containers) this.addContainerView(c);
+    for (const c of this.map.containers) this.containers.push({ c, view: null, searched: false });
     for (const [x, y] of this.map.wells) {
       this.add.circle((x + 0.5) * ts, (y + 0.5) * ts, 10, 0x4fa3d1, 0.9).setStrokeStyle(2, 0x1d4e6b).setDepth(2);
     }
@@ -415,18 +617,30 @@ export class RaidScene extends GameScene {
     // Rumors bought for today.
     const rumorRng = new Rng(parseSeed(`${this.map.seed}|rumor`));
     if (this.run.rumors.includes('scout') && this.map.pois.length) this.discovered.add(rumorRng.pick(this.map.pois).id);
+    this.updateStreaming(true);
   }
 
   private addContainerView(c: Container): ContainerView {
+    const cv: ContainerView = { c, view: null, searched: false };
+    this.containers.push(cv);
+    this.drawContainer(cv);
+    return cv;
+  }
+
+  private drawContainer(cv: ContainerView): void {
     const ts = CONFIG.tileSize;
+    const c = cv.c;
     const color = c.kind === 'locked' ? 0x6d4c41 : c.kind === 'body' ? 0x3e2723 : 0x9c7a54;
-    const view = this.add
+    cv.view = this.add
       .rectangle((c.tile[0] + 0.5) * ts, (c.tile[1] + 0.5) * ts, c.kind === 'body' ? 14 : 18, c.kind === 'body' ? 14 : 18, color, c.kind === 'body' ? 0.6 : 1)
       .setStrokeStyle(2, c.kind === 'locked' ? 0xffd34d : 0x2b1d12)
-      .setDepth(c.kind === 'body' ? 2.5 : 2);
-    const cv = { c, view, searched: false };
-    this.containers.push(cv);
-    return cv;
+      .setDepth(c.kind === 'body' ? 2.5 : 2)
+      .setAlpha(cv.searched ? (c.items.length ? 0.85 : 0.35) : 1);
+  }
+
+  private cvPos(cv: ContainerView): Vec2 {
+    const ts = CONFIG.tileSize;
+    return { x: (cv.c.tile[0] + 0.5) * ts, y: (cv.c.tile[1] + 0.5) * ts };
   }
 
   protected createCivilians(): void {
@@ -505,9 +719,9 @@ export class RaidScene extends GameScene {
     const who = this.enemies.find((e) => e.guard.char.alive && e.guard.state !== 'tied' && (e.guard.state === 'surrender' || e.guard.char.downFor > 0) && near(e.guard.char.pos));
     if (who) return { kind: 'tie', at: who.guard.char.pos, seconds: CONFIG.morale.tieSeconds, who };
     const cv = this.containers
-      .filter((x) => near(x.view))
-      .sort((a, b) => Math.hypot(a.view.x - p.x, a.view.y - p.y) - Math.hypot(b.view.x - p.x, b.view.y - p.y))[0];
-    if (cv) return cv.searched ? { kind: 'open', at: { x: cv.view.x, y: cv.view.y }, seconds: 0.05, cv } : { kind: 'search', at: { x: cv.view.x, y: cv.view.y }, seconds: CONFIG.extraction.raid.searchSeconds, cv };
+      .filter((x) => x.view && near(this.cvPos(x)))
+      .sort((a, b) => Math.hypot(this.cvPos(a).x - p.x, this.cvPos(a).y - p.y) - Math.hypot(this.cvPos(b).x - p.x, this.cvPos(b).y - p.y))[0];
+    if (cv) return cv.searched ? { kind: 'open', at: this.cvPos(cv), seconds: 0.05, cv } : { kind: 'search', at: this.cvPos(cv), seconds: CONFIG.extraction.raid.searchSeconds, cv };
     if (this.map.stall && near(tile(this.map.stall))) return { kind: 'stall', at: tile(this.map.stall), seconds: 0.05 };
     const well = this.map.wells.find((w) => near(tile(w)));
     if (well && this.canteens().length) return { kind: 'refill', at: tile(well), seconds: 1.5 };
@@ -537,7 +751,7 @@ export class RaidScene extends GameScene {
     }
     // Walking off closes the panel.
     if (this.panel) {
-      const at = this.panel.cv ? { x: this.panel.cv.view.x, y: this.panel.cv.view.y } : this.map.stall ? { x: (this.map.stall[0] + 0.5) * CONFIG.tileSize, y: (this.map.stall[1] + 0.5) * CONFIG.tileSize } : this.player.pos;
+      const at = this.panel.cv ? this.cvPos(this.panel.cv) : this.map.stall ? { x: (this.map.stall[0] + 0.5) * CONFIG.tileSize, y: (this.map.stall[1] + 0.5) * CONFIG.tileSize } : this.player.pos;
       if (Math.hypot(at.x - this.player.pos.x, at.y - this.player.pos.y) > CONFIG.extraction.raid.interactTiles * CONFIG.tileSize * 1.6) this.closePanel();
     }
   }
@@ -553,14 +767,14 @@ export class RaidScene extends GameScene {
         if (cv.c.kind === 'locked' && !cv.searched) {
           const key = this.pack.findIndex((it) => it.kind === 'loot' && it.id === 'key');
           if (key < 0) {
-            this.floatText({ x: cv.view.x, y: cv.view.y - 16 }, 'Locked: a boss carries the key', '#ffd34d');
+            this.floatText({ x: this.cvPos(cv).x, y: this.cvPos(cv).y - 16 }, 'Locked: a boss carries the key', '#ffd34d');
             return;
           }
           this.pack.splice(key, 1);
-          this.floatText({ x: cv.view.x, y: cv.view.y - 16 }, 'Unlocked', '#ffd34d');
+          this.floatText({ x: this.cvPos(cv).x, y: this.cvPos(cv).y - 16 }, 'Unlocked', '#ffd34d');
         }
         cv.searched = true;
-        cv.view.setAlpha(cv.c.items.length ? 0.85 : 0.35);
+        cv.view?.setAlpha(cv.c.items.length ? 0.85 : 0.35);
         sfx.latch?.();
         this.openPanel('loot', cv);
         break;
@@ -830,7 +1044,7 @@ export class RaidScene extends GameScene {
     }
     if (auto === 'extract') {
       // Search the nearest crate, take everything, then call and wait out the pickup.
-      const cv = this.containers.find((c) => !c.searched);
+      const cv = this.containers.find((c) => !c.searched && c.view);
       if (cv && !this.called) {
         cv.searched = true;
         this.openPanel('loot', cv);
@@ -847,6 +1061,11 @@ export class RaidScene extends GameScene {
     this.devAuto();
     if (this.resultShown) return;
     const dt = Math.min(deltaMs, 100) / 1000;
+    this.streamTimer -= dt;
+    if (this.streamTimer <= 0) {
+      this.streamTimer = 0.3;
+      this.updateStreaming();
+    }
     this.activeTimer -= dt;
     if (this.activeTimer <= 0) {
       this.activeTimer = 0.4;
@@ -1002,7 +1221,10 @@ export class RaidScene extends GameScene {
     if (size > 0) this.sendWave(size);
   }
 
-  /** A squad from the map edge nearest you, heading for where you were last heard. */
+  /**
+   * A squad comes in from the direction of the nearest map edge, just outside what you can see
+   * (the map edge itself is not loaded on a map this size), heading for where you were last heard.
+   */
   private sendWave(size: number): void {
     const ts = CONFIG.tileSize;
     const W = this.room.cols;
@@ -1010,20 +1232,23 @@ export class RaidScene extends GameScene {
     const p = this.player.pos;
     const pc = Math.floor(p.x / ts);
     const pr = Math.floor(p.y / ts);
-    const edges: [number, number][] = [
-      [2, pr],
-      [W - 3, pr],
-      [pc, 2],
-      [pc, H - 3],
+    const dirs: [number, number, number][] = [
+      [-1, 0, pc],
+      [1, 0, W - pc],
+      [0, -1, pr],
+      [0, 1, H - pr],
     ];
-    const [ex, ey] = edges.sort((a, b) => Math.hypot(a[0] - pc, a[1] - pr) - Math.hypot(b[0] - pc, b[1] - pr))[0];
+    const [dx, dy] = dirs.sort((a, b) => a[2] - b[2])[0];
+    const reach = Math.round(this.map.chunk * 0.6);
+    const ex = Math.max(2, Math.min(W - 3, pc + dx * reach));
+    const ey = Math.max(2, Math.min(H - 3, pr + dy * reach));
     const ring = CONFIG.extraction.rings[CONFIG.extraction.rings.length - 1];
     const ids = Object.keys(ring.factions);
     const faction = this.rng2.weighted(ids, (k) => ring.factions[k]) as FactionId;
     let spawned = 0;
-    for (let i = 0; i < size * 6 && spawned < size; i++) {
-      const c = Math.max(1, Math.min(W - 2, ex + this.rng2.int(-4, 4)));
-      const r = Math.max(1, Math.min(H - 2, ey + this.rng2.int(-4, 4)));
+    for (let i = 0; i < size * 8 && spawned < size; i++) {
+      const c = Math.max(1, Math.min(W - 2, ex + this.rng2.int(-5, 5)));
+      const r = Math.max(1, Math.min(H - 2, ey + this.rng2.int(-5, 5)));
       if (this.room.isWall(c, r)) continue;
       const e = this.spawnRaider(faction, { x: (c + 0.5) * ts, y: (r + 0.5) * ts }, 0, [], this.rng2);
       makeAlert(e.guard, { ...p }, false);
@@ -1126,7 +1351,8 @@ export class RaidScene extends GameScene {
     }
     for (const cv of this.containers) {
       if (!cv.searched) continue;
-      g.fillStyle(0x888888, 1).fillRect(ox + cv.view.x * scale - 1, oy + cv.view.y * scale - 1, 2, 2);
+      const p = this.cvPos(cv);
+      g.fillStyle(0x888888, 1).fillRect(ox + p.x * scale - 1, oy + p.y * scale - 1, 2, 2);
     }
     g.fillStyle(0x4fc3f7, 1).fillCircle(ox + this.player.pos.x * scale, oy + this.player.pos.y * scale, 4);
   }

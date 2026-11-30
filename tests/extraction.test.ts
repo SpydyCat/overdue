@@ -81,6 +81,28 @@ describe('X1 raid skeleton', () => {
     }
   });
 
+  it('loot outside POIs is in outposts and sheds, never lying in the sand', () => {
+    for (let i = 0; i < 6; i++) {
+      const m = map(`OUTPOST${i}`, X.raid.grid);
+      expect(m.outposts.length, m.seed).toBeGreaterThan(5);
+      for (const c of m.containers.filter((x) => !x.poi)) expect(m.rows[c.tile[1]][c.tile[0]], `${m.seed} ${c.id}`).toBe('.');
+      // Every outpost has crates in it.
+      for (const o of m.outposts) {
+        const inside = (t: [number, number]) => o.inside.some((r) => t[0] >= r.x && t[0] < r.x + r.w && t[1] >= r.y && t[1] < r.y + r.h);
+        expect(m.containers.some((c) => inside(c.tile)), `${m.seed} outpost ${o.cx},${o.cy}`).toBe(true);
+      }
+    }
+  });
+
+  it('the full map is bigger than the design minimum and still fully reachable', () => {
+    const m = map('BIG', X.raid.grid);
+    expect(m.rows.length).toBe(X.raid.grid * X.raid.chunkTiles);
+    expect(m.rows.length).toBeGreaterThan(448);
+    const W = m.rows[0].length;
+    const seen = reachMap(m);
+    for (const c of m.containers) expect(seen[c.tile[1] * W + c.tile[0]]).toBe(1);
+  });
+
   it('the first raids use the small map with only tier 1 POIs', () => {
     const run = newXRun('SMALL');
     const p = raidParams(run);

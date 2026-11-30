@@ -60,6 +60,15 @@ export interface Squad {
   poi?: string;
 }
 
+/** A small outpost out in the wasteland: shacks with crates and a few guards. */
+export interface Outpost {
+  cx: number; // chunk
+  cy: number;
+  ring: number;
+  centre: Tile;
+  inside: TileRect[]; // building interiors
+}
+
 export interface RaidMap {
   seed: string;
   attempt: number; // how many layouts were thrown away before this one
@@ -77,6 +86,7 @@ export interface RaidMap {
   squads: Squad[];
   wells: Tile[];
   stall: Tile | null;
+  outposts: Outpost[];
 }
 
 export interface RaidMapParams {
@@ -99,6 +109,7 @@ export interface RaidMapConfig {
   patrolSize: readonly [number, number];
   enemiesPerPlayer: number;
   lootPerPlayer: number;
+  outposts: { chance: readonly number[]; crates: readonly [number, number]; guards: readonly (readonly [number, number])[] };
 }
 
 const PASSABLE = (c: string) => c !== '#' && c !== '%';
@@ -264,10 +275,17 @@ function tryLayout(params: RaidMapParams, cfg: RaidMapConfig, attempt: number): 
     }
   }
 
-  // ---- draw ordinary chunks
+  // ---- draw ordinary chunks, some with an outpost
+  const outposts: Outpost[] = [];
   for (const ch of chunks) {
     const t = CHUNK_TEMPLATES.find((x) => x.id === ch.template);
-    if (t) drawChunk(cv, chunkRect(ch.cx, ch.cy), t, rng, ch.cy === roadRow || ch.cx === roadCol);
+    if (!t) continue;
+    drawChunk(cv, chunkRect(ch.cx, ch.cy), t, rng, ch.cy === roadRow || ch.cx === roadCol);
+    const chance = cfg.outposts.chance[Math.min(cfg.outposts.chance.length - 1, ch.ring)] ?? 0;
+    if (rng.next() < chance) {
+      const o = drawOutpost(cv, chunkRect(ch.cx, ch.cy), rng);
+      if (o.inside.length) outposts.push({ cx: ch.cx, cy: ch.cy, ring: ch.ring, ...o });
+    }
   }
 
   // ---- draw POIs and the site
@@ -288,6 +306,9 @@ function tryLayout(params: RaidMapParams, cfg: RaidMapConfig, attempt: number): 
   const c0 = mid * C + Math.floor(C / 2);
   const zone: TileRect = { x: c0 - Math.floor(zoneSize / 2), y: c0 - Math.floor(zoneSize / 2), w: zoneSize, h: zoneSize };
   drawSite(cv, chunkRect(mid, mid), zone, site, rng, roadRow === mid, roadCol === mid);
+  // A supply shed by the landing site with a few common crates in it.
+  const shedRect = { x: zone.x + zone.w + 3, y: zone.y + 1, w: 6, h: 5 };
+  const shed = building(cv, shedRect, rng, 2);
   cv.fill(zone, ',');
   const spawn: Tile = [c0, c0];
   cv.put(spawn[0], spawn[1], 'P');
@@ -299,14 +320,22 @@ function tryLayout(params: RaidMapParams, cfg: RaidMapConfig, attempt: number): 
   const containers: Container[] = [];
   const taken = new Set<number>();
   const key = (x: number, y: number) => y * cv.W + x;
+  /**
+   * A free tile in a rect. Interiors are already inside the walls, so no margin there; out in the
+   * open keep a tile off the edge. Tiles by a door are avoided, unless a small room has no other.
+   */
   const freeTileIn = (r: TileRect, indoor: boolean, tries = 60): Tile | null => {
-    for (let i = 0; i < tries; i++) {
-      const x = rng.int(r.x + 1, r.x + r.w - 2);
-      const y = rng.int(r.y + 1, r.y + r.h - 2);
-      const ch = cv.get(x, y);
-      if ((indoor ? ch === '.' : ch === ',') && !taken.has(key(x, y)) && !nearDoor(cv, x, y)) {
-        taken.add(key(x, y));
-        return [x, y];
+    const m = indoor ? 0 : 1;
+    if (r.w - 2 * m < 1 || r.h - 2 * m < 1) return null;
+    for (let pass = 0; pass < (indoor ? 2 : 1); pass++) {
+      for (let i = 0; i < tries; i++) {
+        const x = rng.int(r.x + m, r.x + r.w - 1 - m);
+        const y = rng.int(r.y + m, r.y + r.h - 1 - m);
+        const ch = cv.get(x, y);
+        if ((indoor ? ch === '.' : ch === ',') && !taken.has(key(x, y)) && (pass === 1 || !nearDoor(cv, x, y))) {
+          taken.add(key(x, y));
+          return [x, y];
+        }
       }
     }
     return null;
@@ -317,16 +346,11 @@ function tryLayout(params: RaidMapParams, cfg: RaidMapConfig, attempt: number): 
     const items = [...rollContainer(weights, n, lootRng, src), ...extra];
     containers.push({ id: `c${containers.length}`, tile, items, kind, ...(poi ? { poi } : {}) });
   };
-  for (const ch of chunks) {
-    const r = chunkRect(ch.cx, ch.cy);
-    if (ch.template === 'site') {
-      for (let i = 0, n = rng.int(2, 3); i < n; i++) addContainer(freeTileIn({ x: zone.x - 4, y: zone.y - 4, w: zone.w + 8, h: zone.h + 8 }, false), { common: 1 }, 1, 'crate');
-      continue;
-    }
-    const t = CHUNK_TEMPLATES.find((x) => x.id === ch.template);
-    if (!t) continue;
-    for (let i = 0, n = rng.int(t.containers[0], t.containers[1]); i < n; i++) {
-      addContainer(freeTileIn(r, false) ?? freeTileIn(r, true), WILD_LOOT[Math.min(3, ch.ring)], 1, 'crate');
+  for (let i = 0, n = rng.int(2, 3); i < n; i++) addContainer(freeTileIn(shed, true), { common: 1 }, 1, 'crate');
+  // Outposts: the loot out in the open is in their shacks, not lying in the sand.
+  for (const o of outposts) {
+    for (let i = 0, n = rng.int(cfg.outposts.crates[0], cfg.outposts.crates[1]); i < n; i++) {
+      addContainer(freeTileIn(o.inside[i % o.inside.length], true), WILD_LOOT[Math.min(WILD_LOOT.length - 1, o.ring)], 1, 'crate');
     }
   }
   for (const p of placed) {
@@ -364,6 +388,15 @@ function tryLayout(params: RaidMapParams, cfg: RaidMapConfig, attempt: number): 
       const away = freeTileIn(r, false);
       squads.push({ id: `s${squads.length}`, faction, members, route: away ? [home, away] : [], ring: ch.ring });
     }
+  }
+  for (const o of outposts) {
+    const [lo, hi] = cfg.outposts.guards[Math.min(cfg.outposts.guards.length - 1, o.ring)];
+    const n = Math.round(rng.int(lo, hi) * enemyMul);
+    const faction = pickFaction(cfg.rings[Math.min(cfg.rings.length - 1, o.ring)].factions);
+    if (!n || !faction) continue;
+    const around = { x: o.centre[0] - 8, y: o.centre[1] - 7, w: 16, h: 14 };
+    const members = Array.from({ length: n }, (_, i) => member(i % 2 === 0 ? o.inside[0] : around, i % 2 === 0)).filter((m): m is SquadMember => !!m);
+    squads.push({ id: `s${squads.length}`, faction, members, route: [], ring: o.ring });
   }
   for (const p of placed) {
     const data = POI_BY_ID[p.id];
@@ -407,6 +440,7 @@ function tryLayout(params: RaidMapParams, cfg: RaidMapConfig, attempt: number): 
     squads,
     wells,
     stall,
+    outposts,
   };
 }
 
@@ -478,6 +512,33 @@ function drawChunk(cv: Canvas, r: TileRect, t: ChunkTemplate, rng: Rng, road: bo
     const rect = { x: Math.min(x, inner.x + inner.w - w), y: Math.min(y, inner.y + inner.h - h), w, h };
     if (cv.free({ x: rect.x - 1, y: rect.y - 1, w: rect.w + 2, h: rect.h + 2 })) building(cv, rect, rng, 1);
   }
+}
+
+// ---------------------------------------------------------------- outposts
+
+/** One or two shacks behind a ring of sandbags, somewhere in the chunk. */
+function drawOutpost(cv: Canvas, r: TileRect, rng: Rng): { centre: Tile; inside: TileRect[] } {
+  const cx = rng.int(r.x + 14, r.x + r.w - 15);
+  const cy = rng.int(r.y + 12, r.y + r.h - 13);
+  cv.fill({ x: cx - 9, y: cy - 8, w: 19, h: 17 }, ',');
+  const inside: TileRect[] = [];
+  const w1 = rng.int(5, 7);
+  const h1 = rng.int(4, 6);
+  inside.push(building(cv, { x: cx - w1 - 1, y: cy - Math.floor(h1 / 2), w: w1, h: h1 }, rng, 2));
+  if (rng.next() < 0.6) {
+    const w2 = rng.int(5, 6);
+    const h2 = rng.int(4, 5);
+    inside.push(building(cv, { x: cx + 2, y: cy - Math.floor(h2 / 2) + rng.int(-2, 2), w: w2, h: h2 }, rng, 1));
+  }
+  // Sandbags in short runs around it, with gaps to get in.
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    if (i % 3 === 2) continue;
+    const x = Math.round(cx + Math.cos(a) * 9);
+    const y = Math.round(cy + Math.sin(a) * 7.5);
+    for (const [dx, dy] of [[0, 0], [1, 0]]) if (cv.get(x + dx, y + dy) === ',') cv.put(x + dx, y + dy, '%');
+  }
+  return { centre: [cx, cy], inside };
 }
 
 // ---------------------------------------------------------------- POIs

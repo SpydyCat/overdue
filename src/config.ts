@@ -583,24 +583,23 @@ export const CONFIG = {
     loanerRounds: 30, // the clinic's loaner pistol: two magazines and a spare
     // ---- raids
     raid: {
-      grid: 7, // chunks across
+      grid: 9, // chunks across (576 tiles): only the chunks around you are built at a time
       smallGrid: 5, // for the first raids
       smallRaids: 3, // raids on the small map with only tier 1 POIs
-      /**
-       * Tiles per chunk side. The design says 64; Phaser keeps an object per tile per map layer,
-       * and 448 x 448 tiles is too heavy, so the default is 40 (280 tiles across a 7 x 7 map).
-       */
-      chunkTiles: 40,
+      chunkTiles: 64, // tiles per chunk side
+      /** Streaming: chunks this many steps from yours are built; past unloadChunks they are released. */
+      loadChunks: 1,
+      unloadChunks: 2,
       minutes: 20, // the raid closes
       calmSeconds: 30, // no enemies near the drop for this long
       callSeconds: 5, // hold E in the zone to call the pickup
       pickupSeconds: 30,
       fastPickupSeconds: 10,
       zoneTiles: 10, // the extraction zone is this square at the centre
-      poiCount: [5, 6] as [number, number],
+      poiCount: [6, 8] as [number, number],
       maxHighTierInRing1: 1, // tier 3 or 4 POIs that may land next to the drop
       reachRerolls: 30, // layouts tried before giving up on a seed
-      activeChunks: 2, // enemies further than this many chunks away are frozen
+      activeChunks: 1, // enemies further than this many chunks away are frozen
       maxActive: 30,
       flareRadius: 70, // tiles: squads this close come to a called pickup
       searchSeconds: 1.2, // hold E on a container
@@ -614,6 +613,21 @@ export const CONFIG = {
       { danger: 'high', patrols: [1, 2], factions: { raiders: 5, warlord: 1 } },
     ] as { danger: string; patrols: [number, number]; factions: Record<string, number> }[],
     patrolSize: [2, 3] as [number, number],
+    /**
+     * Outposts: a shack or two with crates and a few guards, the main loot out in the open.
+     * Chance per ordinary chunk by ring, crates per outpost, guards by ring.
+     */
+    outposts: {
+      chance: [0, 0.45, 0.55, 0.6, 0.65],
+      crates: [2, 3] as [number, number],
+      guards: [[0, 0], [0, 1], [1, 2], [1, 3], [2, 3]] as [number, number][],
+    },
+    /** The raid's look: warm sand, no city light map, a grade per time of day. */
+    look: {
+      sand: { dawn: 0xf2cf9c, midday: 0xfff0c8, dusk: 0xf0b07a, night: 0x9aa6c8 } as Record<string, number>,
+      grade: { saturation: 0.95, contrast: 1.06, brightness: 1.08, shadowTint: [1.0, 0.97, 0.92], highlightTint: [1.06, 1.0, 0.88], grain: 0.05, vignette: 0.35 },
+      nightGrade: { saturation: 0.6, contrast: 1.1, brightness: 1.0, shadowTint: [0.9, 0.95, 1.08], highlightTint: [1.0, 1.0, 1.0], grain: 0.07, vignette: 0.45 },
+    },
     reinforcements: {
       waves: [3, 5, 6], // squad size for the 1st, 2nd and 3rd wave
       loudShots: 12, // this many loud shots also calls a wave
@@ -667,7 +681,7 @@ export const CONFIG = {
       greedRisk: 0.5, // risk multiplier added per POI beyond the second
       woundChance: 0.35, // chance a survived POI visit leaves a wound point
       lootShare: 0.85, // share of a POI's containers a bot actually gets to
-      wildCrates: 2, // wilderness crates looted per chunk crossed on the way to a POI
+      wildCrates: 2, // outpost crates looted per chunk crossed on the way to a POI
       recklessMul: 2.5, // the risk table is for careful play; charging in loud multiplies it
     },
     // ---- co-op (rules only until the multiplayer server exists)
