@@ -449,6 +449,19 @@ export const CONFIG = {
   debug: {
     startVisible: false,
   },
+
+  /** The firing range (menu): build and test weapons for free. Layout in data/range.ts. */
+  range: {
+    rounds: 999, // reserve per gun, topped up as you shoot
+    respawn: 1.5, // s before a dead or downed target stands back up
+    moverSpeed: 2.5, // tiles/s for the moving target
+    hitLog: 5, // recent hits listed in the HUD
+  },
+
+  /** Saved weapon presets: kept in the browser across runs. */
+  presets: {
+    max: 40,
+  },
 } as const;
 
 export type ZoneKind = 'head' | 'chest' | 'stomach' | 'arm' | 'leg';

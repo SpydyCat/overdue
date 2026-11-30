@@ -6,6 +6,7 @@ import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
 import { continueRun, exportRunLog, loadBest, loadRun, loadRunLog, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
+import { loadPresets } from '../ui/profileStore';
 
 interface MenuItem {
   label: string;
@@ -53,11 +54,16 @@ export class MenuScene extends Phaser.Scene {
       },
       { label: 'Daily run', detail: `${today()}  ·  the same run for everyone today`, action: () => this.dailyRun() },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
+      {
+        label: 'Firing range',
+        detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
+        action: () => this.scene.start('Game', { mode: 'range' }),
+      },
       { label: 'Export run log', detail: `${loadRunLog().length} finished runs, for balance tuning`, action: () => this.exportLog() },
     ];
     this.confirmNewUntil = 0;
     this.rows = this.items.map((item, i) => {
-      const y = 190 + i * 56;
+      const y = 180 + i * 50;
       const box = this.add
         .rectangle(W / 2, y, 360, 46, 0x2a2d34)
         .setStrokeStyle(2, 0x5a5f6b)
@@ -73,7 +79,7 @@ export class MenuScene extends Phaser.Scene {
       return { box, text, detail };
     });
 
-    this.notice = this.add.text(W / 2, 190 + this.items.length * 56 - 10, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
+    this.notice = this.add.text(W / 2, 180 + this.items.length * 50 - 8, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
     this.add
       .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
       .setOrigin(0.5);

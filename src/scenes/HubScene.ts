@@ -82,15 +82,22 @@ export class HubScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     text(262, 82, 'WORKBENCH (W)', 12, '#ffffff').setOrigin(0.5);
     bench.on('pointerdown', () => this.openBench());
+    // Saved weapons, kept across runs: buy and fit one in a click.
+    const presets = this.add
+      .rectangle(384, 82, 108, 24, 0x262a32)
+      .setStrokeStyle(1, 0x3a3f4a)
+      .setInteractive({ useHandCursor: true });
+    text(384, 82, 'PRESETS (E)', 12, '#ffffff').setOrigin(0.5);
+    presets.on('pointerdown', () => this.openBench('presets'));
     const pawn = this.add
-      .rectangle(400, 82, 136, 24, 0x262a32)
+      .rectangle(514, 82, 136, 24, 0x262a32)
       .setStrokeStyle(1, run.debt ? 0xff6b6b : 0x3a3f4a)
       .setInteractive({ useHandCursor: true });
-    text(400, 82, 'PAWN & LOANS (P)', 12, '#ffffff').setOrigin(0.5);
+    text(514, 82, 'PAWN & LOANS (P)', 12, '#ffffff').setOrigin(0.5);
     pawn.on('pointerdown', () => this.openBench('pawn'));
     if (run.debt) {
-      text(476, 70, `Owe the shark ${money(run.debt.owed)}`, 12, '#ff6b6b');
-      text(476, 86, `due end of day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' (LATE)' : ''}`, 11, '#ff6b6b');
+      text(590, 70, `Owe the shark ${money(run.debt.owed)}`, 12, '#ff6b6b');
+      text(590, 86, `due end of day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' (LATE)' : ''}`, 11, '#ff6b6b');
     }
     if (run.revive) text(200, 70, 'Revive ready', 11, '#8fe388');
 
@@ -203,7 +210,7 @@ export class HubScene extends Phaser.Scene {
     // ---- recent events
     text(32, 380, 'RECENTLY', 14, '#8b93a1');
     run.log.slice(-5).forEach((line, i) => text(32, 402 + i * 18, line.length > 40 ? line.slice(0, 39) + '…' : line, 13, i === Math.min(4, run.log.length - 1) ? '#d8dde6' : '#7c8491'));
-    text(32, H - 22, '1-3 or click to take a contract  |  W workbench  |  P pawn & loans  |  Esc menu', 11, '#5f6672');
+    text(32, H - 22, '1-3 or click to take a contract  |  W workbench  |  E weapon presets  |  P pawn & loans  |  Esc menu', 11, '#5f6672');
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -216,6 +223,7 @@ export class HubScene extends Phaser.Scene {
     kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
     kb.addKey(K.W).on('down', () => this.openBench());
     kb.addKey(K.P).on('down', () => this.openBench('pawn'));
+    kb.addKey(K.E).on('down', () => this.openBench('presets'));
     this.select(0);
   }
 
@@ -225,7 +233,7 @@ export class HubScene extends Phaser.Scene {
     kb.enabled = false;
     this.input.enabled = false;
     openWorkbench(
-      this.run,
+      { kit: this.run.kit, wallet: this.run, run: this.run },
       () => saveRun(this.run),
       () => {
         kb.enabled = true;

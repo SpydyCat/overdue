@@ -4,7 +4,7 @@
 import { CONFIG, type ZoneKind } from '../config';
 import { ARMOR, ARMOR_RULES, ARMOR_SLOWS, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
-import { BARREL_LENGTH, COSMETICS, COSMETIC_SLOTS, PART, PARTS, RIFLE_LAYOUTS, RIFLE_LENGTH, SLOT_NAMES, type RifleLayout } from '../data/weaponParts';
+import { BARREL_LENGTH, COSMETICS, COSMETIC_SLOTS, PART, PARTS, RIFLE_LAYOUTS, RIFLE_LENGTH, SLOTS, SLOT_NAMES, type RifleLayout } from '../data/weaponParts';
 import { armorPenalties } from '../logic/armor';
 import {
   ammoBoxPrice,
@@ -30,8 +30,22 @@ import {
   setAmmo,
   setBarrel,
   setLayout,
+  type Kit,
   type Result,
+  type Wallet,
 } from '../logic/kit';
+import {
+  equipPreset,
+  matchesPreset,
+  presetBuild,
+  presetCost,
+  presetMissing,
+  presetPrice,
+  presetProblems,
+  PRESET_NAME_MAX,
+  type WeaponPreset,
+} from '../logic/presets';
+import { addPreset, deletePreset, loadPresets } from './profileStore';
 import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
@@ -40,7 +54,7 @@ import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
 
-export type Tab = 'rifle' | 'pistol' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
+export type Tab = 'rifle' | 'pistol' | 'presets' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
 
 const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -135,12 +149,24 @@ function addStyle(): void {
 }
 
 /**
- * Open the workbench over the hub. `save` is called after every change; `close` when done.
- * Keys pressed in the overlay do not reach the game.
+ * What the workbench works on. In a run: the run's kit, paid from its cash. On the firing range
+ * there is no run: every part is owned and nothing is bought, sold or paid for.
  */
-export function openWorkbench(run: RunState, save: () => void, close: () => void, startTab: Tab = 'rifle'): void {
+export interface BenchContext {
+  kit: Kit;
+  wallet: Wallet;
+  run: RunState | null;
+}
+
+/**
+ * Open the workbench over the hub (or the range). `save` is called after every change; `close`
+ * when done. Keys pressed in the overlay do not reach the game.
+ */
+export function openWorkbench(ctx: BenchContext, save: () => void, close: () => void, startTab: Tab = 'rifle'): void {
   addStyle();
-  const kit = run.kit;
+  const { kit, wallet } = ctx;
+  const range = ctx.run === null;
+  const run = ctx.run as RunState; // only read by the run's own tabs (loans, upgrades), never shown on the range
   const root = document.createElement('div');
   root.className = 'wb';
   document.body.append(root);
@@ -148,6 +174,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
   let slot = 'action';
   let preview: Build | null = null;
   let message = '';
+  let confirmDelete: string | null = null; // a preset id: the next click on its Delete removes it
 
   const report = (r: Result, sound?: () => void) => {
     message = r.ok ? (r.note ?? 'Done.') : r.reason;
@@ -163,12 +190,94 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
   const onKey = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement && e.key !== 'Escape') {
       e.stopPropagation();
+      if (e.key === 'Enter' && e.target.dataset.presetName !== undefined) savePreset();
       return;
     }
     e.stopPropagation();
     if (e.key === 'Escape') done();
   };
   window.addEventListener('keydown', onKey, true);
+
+  // ---------------------------------------------------------------- presets
+
+  /** Save the weapon on the bench as a preset, named from the box under the stats. */
+  function savePreset(): void {
+    if (tab !== 'rifle' && tab !== 'pistol') return;
+    const name = root.querySelector<HTMLInputElement>('[data-preset-name]')?.value ?? '';
+    const r = addPreset(name, kit.builds[tab]);
+    if ('error' in r) message = r.error;
+    else {
+      message = `Saved preset "${r.preset.name}". ${range ? 'Buy it in one click from the workbench in a run.' : 'It is kept across runs.'}`;
+      sfx.latch();
+    }
+    render();
+  }
+
+  /** One-line summary of a preset: caliber, action, barrel, layout, ammo, and its non-starter parts. */
+  function presetSummary(p: WeaponPreset): string {
+    const name = (slot: string) => PART[p.parts[slot]]?.name ?? '?';
+    const extras = SLOTS[p.weapon]
+      .filter((s) => s !== 'action' && s !== 'chambering' && s !== 'barrel' && PART[p.parts[s]] && !PART[p.parts[s]].starter)
+      .map(name);
+    const layout = p.weapon === 'rifle' && p.layout === 'bullpup' ? ' · bullpup' : '';
+    const ammo = AMMO_VARIANTS[p.ammo]?.short ?? p.ammo;
+    return `${esc(name('chambering'))} · ${esc(name('action'))} · ${esc(name('barrel').toLowerCase())} ${p.barrelIn} in${layout} · ${esc(ammo)}${extras.length ? `<br>${esc(extras.join(', '))}` : ''}`;
+  }
+
+  function presetRow(p: WeaponPreset): string {
+    const problems = presetProblems(p);
+    const equipped = matchesPreset(p, kit.builds[p.weapon]);
+    const price = presetPrice(p);
+    const pay = presetCost(p, kit.owned);
+    const parts = new Set(SLOTS[p.weapon].map((s) => p.parts[s])).size;
+    const missing = presetMissing(p, kit.owned).length;
+    const buttons: string[] = [];
+    if (equipped) buttons.push(`<span class="up">${range ? 'On the bench' : 'Equipped'}</span>`);
+    else if (range) buttons.push(`<button data-loadpreset="${p.id}" ${problems.length ? 'disabled' : ''}>Load</button>`);
+    else {
+      const label = pay > 0 ? `Buy &amp; equip ${money(pay)}` : 'Equip';
+      buttons.push(`<button data-equippreset="${p.id}" ${problems.length || wallet.cash < pay ? 'disabled' : ''}>${label}</button>`);
+    }
+    buttons.push(`<button data-delpreset="${p.id}">${confirmDelete === p.id ? 'Delete?' : 'Delete'}</button>`);
+    const own = range || equipped ? '' : missing ? ` · you own ${parts - missing}/${parts} parts` : ' · you own every part';
+    const why = problems.length ? `<div class="why">Cannot be built: ${esc(problems[0])}</div>` : '';
+    return `<div class="opt ${equipped ? 'fitted' : ''}" data-preview-preset="${p.id}">
+      <div class="name">${esc(p.name)} <span class="muted">price ${money(price)}${own}</span><small>${presetSummary(p)}</small>${why}</div>
+      <div>${buttons.join(' ')}</div></div>`;
+  }
+
+  function presetsTab(): string {
+    const list = loadPresets();
+    const intro = range
+      ? 'Presets are kept on this browser across every run. Load one to try it here, or save the weapon you are building (under the stats on the Rifle and Pistol tabs). In a run, the workbench buys and fits a preset in one click.'
+      : `Your saved weapons, kept across runs. One click buys every part you are missing and fits the build. A weapon's price is the sum of its parts; parts you already own cost nothing. Ammo is bought separately. Replaced parts stay in your kit (the pawn shop takes them).`;
+    let html = `<div class="col opts"><p class="muted">${intro}</p>`;
+    for (const w of ['rifle', 'pistol'] as WeaponKind[]) {
+      const mine = list.filter((p) => p.weapon === w);
+      html += `<h2>${w === 'rifle' ? 'Rifles' : 'Pistols'}</h2>${mine.length ? mine.map(presetRow).join('') : '<p class="muted">None saved.</p>'}`;
+    }
+    return `${html}</div><div class="col stats">${presetStats()}</div>`;
+  }
+
+  /** Stats column on the presets tab: the hovered preset against the weapon you have now. */
+  let hoverPreset: string | null = null;
+  function presetStats(): string {
+    const p = loadPresets().find((x) => x.id === hoverPreset);
+    if (!p || presetProblems(p).length) return '<p class="muted">Hover a preset to compare it with your current weapon.</p>';
+    preview = presetBuild(p, kit.builds[p.weapon].cosmetics);
+    const html = statsTable(p.weapon);
+    preview = null;
+    return html;
+  }
+
+  /** Under the stats on a weapon tab: save what is on the bench. */
+  function saveForm(weapon: WeaponKind): string {
+    const saved = loadPresets().filter((p) => p.weapon === weapon && matchesPreset(p, kit.builds[weapon]));
+    return `<h2>Preset</h2>
+      <div class="geo-row"><input type="text" maxlength="${PRESET_NAME_MAX}" data-preset-name placeholder="${weapon === 'rifle' ? 'Rifle' : 'Pistol'} name">
+      <button data-savepreset>Save</button></div>
+      <p class="muted">${saved.length ? `Saved as: ${saved.map((p) => esc(p.name)).join(', ')}. ` : ''}Presets are kept across runs; the Presets tab ${range ? 'loads them' : 'buys and fits one in a click'}.</p>`;
+  }
 
   // ---------------------------------------------------------------- weapon tab
 
@@ -266,13 +375,13 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
         const check = fitted ? null : tryInstall(b, p.id, new Set([...owned, p.id]));
         const buttons: string[] = [];
         if (!isOwned && p.cost !== null) {
-          buttons.push(`<button data-buy="${p.id}" ${run.cash < p.cost ? 'disabled' : ''}>Buy ${money(p.cost)}</button>`);
+          buttons.push(`<button data-buy="${p.id}" ${wallet.cash < p.cost ? 'disabled' : ''}>Buy ${money(p.cost)}</button>`);
         }
         if (isOwned && !fitted) buttons.push(`<button data-fit="${p.id}" ${check?.ok ? '' : 'disabled'}>Fit</button>`);
-        if (isOwned && !fitted && p.cost !== null && !Object.values(kit.builds).some((x) => Object.values(x.parts).includes(p.id))) {
+        if (!range && isOwned && !fitted && p.cost !== null && !Object.values(kit.builds).some((x) => Object.values(x.parts).includes(p.id))) {
           buttons.push(`<button data-sell="${p.id}">Sell ${money(sellPrice(p.cost, CONFIG.shop))}</button>`);
         }
-        if (isOwned && p.suppressor && (kit.suppressorShots[p.id] ?? 0) > 0) {
+        if (!range && isOwned && p.suppressor && (kit.suppressorShots[p.id] ?? 0) > 0) {
           const price = Math.round(p.cost! * CONFIG.shop.repackShare);
           buttons.push(`<button data-repack="${p.id}">Repack ${money(price)} (${Math.round(kit.suppressorShots[p.id])} shots)</button>`);
         }
@@ -290,7 +399,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
   function ammoOptions(weapon: WeaponKind): string {
     const b = kit.builds[weapon];
     const cal = CALIBERS[PART[b.parts.chambering].caliber!];
-    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">Every shot costs a round. Boxes hold ${BOX_SIZE[weapon]}.</p>`;
+    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${range ? 'Unlimited on the range.' : `Every shot costs a round. Boxes hold ${BOX_SIZE[weapon]}.`}</p>`;
     html += AMMO_AVAILABLE[cal.id]
       .map((v) => {
         const variant = AMMO_VARIANTS[v];
@@ -298,10 +407,10 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
         const loaded = b.ammo === v;
         const box = ammoBoxPrice(weapon, cal.id, v);
         return `<div class="opt ${loaded ? 'fitted' : ''}" data-preview-ammo="${v}">
-          <div class="name">${variant.name} <span class="muted">${have} rounds · ${money(pricePerRound(cal.id, v))}/round</span><small>${esc(variant.effect)}</small></div>
+          <div class="name">${variant.name} <span class="muted">${range ? '' : `${have} rounds · `}${money(pricePerRound(cal.id, v))}/round</span><small>${esc(variant.effect)}</small></div>
           <div>${loaded ? '' : `<button data-load="${v}">Load</button>`}
-          <button data-ammo="${cal.id}:${v}:1" ${run.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
-          <button data-ammo="${cal.id}:${v}:5" ${run.cash < box * 5 ? 'disabled' : ''}>5 boxes</button></div></div>`;
+          ${range ? '' : `<button data-ammo="${cal.id}:${v}:1" ${wallet.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
+          <button data-ammo="${cal.id}:${v}:5" ${wallet.cash < box * 5 ? 'disabled' : ''}>5 boxes</button>`}</div></div>`;
       })
       .join('');
     return html;
@@ -317,7 +426,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
         .map((c) => {
           const owned = kit.cosmetics.includes(c.id);
           const on = cur.id === c.id;
-          const locked = c.unlockDay && run.day < c.unlockDay;
+          const locked = c.unlockDay && wallet.day < c.unlockDay;
           const swatch = c.color !== undefined ? `<span class="swatch" style="background:${hex(c.color)}"></span>` : '';
           const extra = c.pickColor
             ? `<input type="color" data-color="${c.id}" value="${hex(on && cur.color !== undefined ? cur.color : 0xcc3333)}">`
@@ -330,7 +439,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
               ? on && !c.pickColor && !c.text
                 ? '<span class="muted">Equipped</span>'
                 : `<button data-cos="${c.id}">${on ? 'Update' : 'Use'}</button>`
-              : `<button data-cos="${c.id}" ${run.cash < c.cost ? 'disabled' : ''}>Buy ${c.cost ? money(c.cost) : 'free'}</button>`;
+              : `<button data-cos="${c.id}" ${wallet.cash < c.cost ? 'disabled' : ''}>Buy ${c.cost ? money(c.cost) : 'free'}</button>`;
           return `<div class="opt ${on ? 'fitted' : ''}"><div class="name">${swatch}${esc(c.name)}</div><div>${extra} ${button}</div></div>`;
         })
         .join('');
@@ -355,11 +464,11 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
           const wearing = kit.armor.equipped[zone] === a.id;
           const dur = owned ? kit.armor.owned[a.id] : a.durability;
           const buttons: string[] = [];
-          if (!owned) buttons.push(`<button data-buyarmor="${a.id}" ${run.cash < a.cost ? 'disabled' : ''}>Buy</button>`);
+          if (!owned) buttons.push(`<button data-buyarmor="${a.id}" ${wallet.cash < a.cost ? 'disabled' : ''}>Buy</button>`);
           if (owned && !wearing) buttons.push(`<button data-wear="${zone}:${a.id}">Wear</button>`);
           if (wearing) buttons.push(`<button data-wear="${zone}:">Take off</button>`);
           if (owned && dur < a.durability) {
-            buttons.push(`<button data-repair="${a.id}" ${run.cash < repairPrice(a.id) ? 'disabled' : ''}>Repair ${money(repairPrice(a.id))}</button>`);
+            buttons.push(`<button data-repair="${a.id}" ${wallet.cash < repairPrice(a.id) ? 'disabled' : ''}>Repair ${money(repairPrice(a.id))}</button>`);
           }
           if (owned) buttons.push(`<button data-sellarmor="${a.id}">Sell ${money(sellPrice(a.cost, CONFIG.shop))}</button>`);
           return `<tr class="${wearing ? 'up' : ''}"><td>${wearing ? '> ' : ''}${esc(a.name)} (T${a.tier})</td><td>${a.slows} m/s</td>
@@ -416,8 +525,8 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     const debt = run.debt
       ? `<p class="down">You owe ${money(run.debt.owed)}, due at the end of day ${run.debt.dueDay}. Each day late adds ${L.lateInterest * 100}%;
          after ${L.maxLateDays} days late his men come for you.</p>
-         <button data-repay="all" ${run.cash < run.debt.owed ? 'disabled' : ''}>Repay all ${money(run.debt.owed)}</button>
-         <button data-repay="100" ${run.cash < 100 ? 'disabled' : ''}>Repay $100</button>
+         <button data-repay="all" ${wallet.cash < run.debt.owed ? 'disabled' : ''}>Repay all ${money(run.debt.owed)}</button>
+         <button data-repay="100" ${wallet.cash < 100 ? 'disabled' : ''}>Repay $100</button>
          <p class="muted">While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.</p>`
       : '<p class="muted">You owe nothing. Keep it that way if you can.</p>';
     const offers = L.amounts
@@ -427,7 +536,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     const revive = run.revive
       ? '<p class="up">You carry a revive.</p>'
       : `<div class="opt"><div class="name">Revive <span class="muted">single use: if you would die, you go down and get back up instead</span></div>
-         <div><button data-revive ${run.cash < CONFIG.safety.revivePrice ? 'disabled' : ''}>Buy ${money(CONFIG.safety.revivePrice)}</button></div></div>`;
+         <div><button data-revive ${wallet.cash < CONFIG.safety.revivePrice ? 'disabled' : ''}>Buy ${money(CONFIG.safety.revivePrice)}</button></div></div>`;
     return `<div class="col opts"><h2>The loan shark</h2>${debt}${offers}<h2>Safety</h2>${revive}</div>`;
   }
 
@@ -438,7 +547,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       const owned = (run.upgrades ?? []).includes(u.id);
       const button = owned
         ? '<span class="up">Owned</span>'
-        : `<button data-upgrade="${u.id}" ${run.cash < u.price ? 'disabled' : ''}>Buy ${money(u.price)}</button>`;
+        : `<button data-upgrade="${u.id}" ${wallet.cash < u.price ? 'disabled' : ''}>Buy ${money(u.price)}</button>`;
       const key = u.key ? ` <span class="muted">[${u.key}]</span>` : '';
       return `<div class="opt ${owned ? 'fitted' : ''}"><div class="name">${esc(u.name)}${key}<small>${esc(u.effect)}</small></div><div>${button}</div></div>`;
     }).join('');
@@ -452,7 +561,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     const rows = GADGETS.map((g) => {
       const have = kit.gadgets[g.id] ?? 0;
       const inSlot = slotted === g.id;
-      const buy = !g.consumable && have > 0 ? '<span class="up">Owned</span>' : `<button data-buygadget="${g.id}" ${run.cash < g.price ? 'disabled' : ''}>Buy ${money(g.price)}</button>`;
+      const buy = !g.consumable && have > 0 ? '<span class="up">Owned</span>' : `<button data-buygadget="${g.id}" ${wallet.cash < g.price ? 'disabled' : ''}>Buy ${money(g.price)}</button>`;
       const slot = have > 0 && !inSlot ? `<button data-gadget="${g.id}">Put in slot</button>` : inSlot ? '<span class="up">In slot</span>' : '';
       const count = g.consumable ? ` <span class="muted">own ${have}, carry up to ${g.carry}</span>` : '';
       const tag = g.lethal ? '<span class="down">lethal</span>' : '<span class="up">non-lethal</span>';
@@ -477,8 +586,8 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
           const box = ammoBoxPrice(weapon, cal.id, v);
           const have = kit.ammo[ammoKey(cal.id, v)] ?? 0;
           return `<tr><td>${AMMO_VARIANTS[v].name}</td><td>${have} rds</td><td>${money(pricePerRound(cal.id, v))}/rd</td>
-            <td><button data-ammo="${cal.id}:${v}:1" ${run.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
-            <button data-ammo="${cal.id}:${v}:5" ${run.cash < box * 5 ? 'disabled' : ''}>5 boxes</button></td></tr>`;
+            <td><button data-ammo="${cal.id}:${v}:1" ${wallet.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
+            <button data-ammo="${cal.id}:${v}:5" ${wallet.cash < box * 5 ? 'disabled' : ''}>5 boxes</button></td></tr>`;
         })
         .join('');
       html += '</table>';
@@ -489,32 +598,50 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
   // ---------------------------------------------------------------- frame
 
   function render(): void {
-    const tabs: [Tab, string][] = [
-      ['rifle', 'Rifle'],
-      ['pistol', 'Pistol'],
-      ['ammo', 'Ammo'],
-      ['armor', 'Armor'],
-      ['gadgets', 'Gadgets'],
-      ['upgrades', 'Upgrades'],
-      ['pawn', 'Pawn shop'],
-      ['loans', 'Loan shark'],
-    ];
+    const tabs: [Tab, string][] = range
+      ? [
+          ['rifle', 'Rifle'],
+          ['pistol', 'Pistol'],
+          ['presets', 'Presets'],
+        ]
+      : [
+          ['rifle', 'Rifle'],
+          ['pistol', 'Pistol'],
+          ['presets', 'Presets'],
+          ['ammo', 'Ammo'],
+          ['armor', 'Armor'],
+          ['gadgets', 'Gadgets'],
+          ['upgrades', 'Upgrades'],
+          ['pawn', 'Pawn shop'],
+          ['loans', 'Loan shark'],
+        ];
     let body: string;
     if (tab === 'rifle' || tab === 'pistol') {
       const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
-      body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats">${statsTable(tab)}</div>`;
+      body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats"><div class="statbox">${statsTable(tab)}</div>${saveForm(tab)}</div>`;
     } else {
       body =
-        tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
+        tab === 'presets' ? presetsTab() : tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
     }
-    root.innerHTML = `<header><h1>WORKBENCH</h1><span class="cash">${money(run.cash)}</span>
+    const info = range ? '<span class="muted">Every part is free on the range</span>' : `<span class="cash">${money(wallet.cash)}</span>`;
+    const note = range ? 'Esc: back to shooting' : `Day ${wallet.day} · parts sell back for ${CONFIG.shop.sellShare * 100}%`;
+    root.innerHTML = `<header><h1>${range ? 'RANGE BENCH' : 'WORKBENCH'}</h1>${info}
       <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <span class="muted">Day ${run.day} · parts sell back for ${CONFIG.shop.sellShare * 100}%</span>
+      <span class="muted">${note}</span>
       <button class="close" data-close>Done (Esc)</button></header>
       <div class="body">${body}</div><div class="msg">${esc(message)}</div>`;
   }
 
   root.addEventListener('mouseover', (e) => {
+    if (tab === 'presets') {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-preview-preset]')?.dataset.previewPreset ?? null;
+      if (id !== hoverPreset) {
+        hoverPreset = id;
+        const stats = root.querySelector('.stats');
+        if (stats) stats.innerHTML = presetStats();
+      }
+      return;
+    }
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-preview],[data-preview-ammo]');
     if (tab !== 'rifle' && tab !== 'pistol') return;
     let next: Build | null = null;
@@ -536,7 +663,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     if (pic) pic.innerHTML = picture(weapon);
     const read = root.querySelector('.geo-read');
     if (read) read.innerHTML = geometryReadout(weapon);
-    const stats = root.querySelector('.stats');
+    const stats = root.querySelector('.statbox');
     if (stats) stats.innerHTML = statsTable(weapon);
   }
 
@@ -545,10 +672,12 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
     if (!t) return;
     const d = t.dataset;
     const weapon = tab as WeaponKind;
+    if (d.delpreset === undefined) confirmDelete = null;
     if (d.tab) {
       tab = d.tab as Tab;
       slot = 'action';
       preview = null;
+      hoverPreset = null;
       message = '';
       render();
     } else if (d.slot) {
@@ -556,27 +685,50 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       preview = null;
       render();
     } else if (d.close !== undefined) done();
+    else if (d.savepreset !== undefined) savePreset();
+    else if (d.equippreset || d.loadpreset) {
+      const p = loadPresets().find((x) => x.id === (d.equippreset ?? d.loadpreset));
+      if (!p) return;
+      if (range) {
+        // Everything is owned on the range: just put it on the bench.
+        kit.builds[p.weapon] = presetBuild(p, kit.builds[p.weapon].cosmetics);
+        report({ ok: true, note: `Loaded ${p.name}.` }, sfx.latch);
+      } else {
+        report(equipPreset(kit, wallet, p), sfx.cash);
+      }
+    } else if (d.delpreset) {
+      if (confirmDelete !== d.delpreset) {
+        confirmDelete = d.delpreset;
+        message = 'Click Delete again to remove it for good.';
+      } else {
+        const p = loadPresets().find((x) => x.id === d.delpreset);
+        deletePreset(d.delpreset);
+        confirmDelete = null;
+        message = p ? `Deleted ${p.name}.` : '';
+      }
+      render();
+    }
     else if (d.layout) report(setLayout(kit, d.layout as RifleLayout), sfx.latch);
-    else if (d.buy) report(buyPart(kit, run, d.buy), sfx.cash);
+    else if (d.buy) report(buyPart(kit, wallet, d.buy), sfx.cash);
     else if (d.fit) report(installPart(kit, weapon, d.fit), sfx.latch);
-    else if (d.sell) report(sellPart(kit, run, d.sell, CONFIG.shop), sfx.cash);
-    else if (d.repack) report(repackSuppressor(kit, run, d.repack, CONFIG.shop), sfx.latch);
+    else if (d.sell) report(sellPart(kit, wallet, d.sell, CONFIG.shop), sfx.cash);
+    else if (d.repack) report(repackSuppressor(kit, wallet, d.repack, CONFIG.shop), sfx.latch);
     else if (d.load) report(setAmmo(kit, weapon, d.load), sfx.reload);
     else if (d.ammo) {
       const [cal, v, n] = d.ammo.split(':');
-      report(buyAmmo(kit, run, CALIBERS[cal].weapon, cal, v, Number(n)), sfx.cash);
-    } else if (d.buyarmor) report(buyArmor(kit, run, d.buyarmor), sfx.cash);
+      report(buyAmmo(kit, wallet, CALIBERS[cal].weapon, cal, v, Number(n)), sfx.cash);
+    } else if (d.buyarmor) report(buyArmor(kit, wallet, d.buyarmor), sfx.cash);
     else if (d.wear !== undefined) {
       const [zone, id] = d.wear.split(':');
       report(equipArmor(kit, zone as ZoneKind, id || null), sfx.gear);
-    } else if (d.repair) report(repairArmor(kit, run, d.repair), sfx.cash);
-    else if (d.sellarmor) report(sellArmor(kit, run, d.sellarmor, CONFIG.shop), sfx.cash);
-    else if (d.buygadget) report(buyGadget(kit, run, d.buygadget), sfx.cash);
+    } else if (d.repair) report(repairArmor(kit, wallet, d.repair), sfx.cash);
+    else if (d.sellarmor) report(sellArmor(kit, wallet, d.sellarmor, CONFIG.shop), sfx.cash);
+    else if (d.buygadget) report(buyGadget(kit, wallet, d.buygadget), sfx.cash);
     else if (d.gadget !== undefined) report(equipGadget(kit, d.gadget || null), sfx.gear);
-    else if (d.sellgadget) report(sellGadget(kit, run, d.sellgadget, CONFIG.shop), sfx.cash);
+    else if (d.sellgadget) report(sellGadget(kit, wallet, d.sellgadget, CONFIG.shop), sfx.cash);
     else if (d.sellammo) {
       const [cal, v] = d.sellammo.split(':');
-      report(sellAmmo(kit, run, CALIBERS[cal].weapon, cal, v, CONFIG.shop), sfx.cash);
+      report(sellAmmo(kit, wallet, CALIBERS[cal].weapon, cal, v, CONFIG.shop), sfx.cash);
     } else if (d.borrow) {
       borrow(run, Number(d.borrow), CONFIG.loan);
       report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` }, sfx.cash);
@@ -591,7 +743,7 @@ export function openWorkbench(run: RunState, save: () => void, close: () => void
       const text = root.querySelector<HTMLInputElement>(`[data-text="${d.cos}"]`)?.value;
       const choice = { ...(color ? { color: parseInt(color.slice(1), 16) } : {}), ...(text !== undefined ? { text } : {}) };
       const owned = kit.cosmetics.includes(d.cos);
-      report(owned ? equipCosmetic(kit, d.cos, choice) : buyCosmetic(kit, run, d.cos, choice), owned ? sfx.latch : sfx.cash);
+      report(owned ? equipCosmetic(kit, d.cos, choice) : buyCosmetic(kit, wallet, d.cos, choice), owned ? sfx.latch : sfx.cash);
     }
   });
 
