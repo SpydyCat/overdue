@@ -1,6 +1,6 @@
 // Guard AI: perception (vision cone + noise) and the patrol / suspicious / alert / search
 // state machine. No Phaser here: the scene supplies an AiWorld and applies the output.
-import type { EnemyTypeData } from '../data/enemies';
+import { NO_TACTICS, type EnemyTypeData, type Tactics } from '../data/enemies';
 import type { Character } from './character';
 import { turnToward, wrapAngle } from './geometry';
 import type { Vec2 } from './movement';
@@ -33,6 +33,16 @@ export interface AiConfig {
   allyAlertRadius: number;
   fleeShoutEvery: number;
   fleeSpeedMul: number;
+  cover: { searchRadius: number; hideTime: readonly [number, number]; peekTime: readonly [number, number]; giveUpAfter: number };
+  peek: { range: number; speedMul: number; readyShare: number; readyCone: number };
+  squad: { radius: number; boundTime: number; spread: number };
+  shareRadius: number;
+}
+
+/** A place to hide from `threat`, and a spot next to it to lean out and shoot from. */
+export interface CoverSpot {
+  cover: Vec2;
+  peek: Vec2;
 }
 
 export interface Noise {
@@ -50,6 +60,8 @@ export interface AiWorld {
   exitPoint(from: Vec2): Vec2 | null;
   /** A reachable floor point within `radius` of `centre`, or null. */
   randomFloorNear(centre: Vec2, radius: number): Vec2 | null;
+  /** Cover from `threat` near `from` (within `radius`), or null. Optional: no cover without it. */
+  findCover?(from: Vec2, threat: Vec2, radius: number): CoverSpot | null;
   rng: Rng;
 }
 
@@ -87,7 +99,21 @@ export interface Guard {
    * Outside the beam it sees only as far as type.sightRange (cut short by the dark). null = lights on.
    */
   flashlight: { fov: number; range: number } | null;
+  // ---- tactics (see Tactics in data/enemies.ts)
+  usesCover: boolean | null; // rolled when a fight starts; null = not decided yet
+  coverSpot: CoverSpot | null;
+  coverPhase: 'move' | 'hide' | 'peek';
+  coverTimer: number;
+  /** Squad bounding: move while the other half covers, or hold and cover. null = not in a squad move. */
+  bound: 'move' | 'hold' | null;
+  boundTimer: number; // on a squad's lead: time left in this bound
+  boundFlip: boolean; // on a squad's lead: which half is moving
+  squadGoal: Vec2 | null; // where this member is heading (spread around the target)
+  squadAnchor: Vec2 | null; // the squad position squadGoal was chosen for
+  squadFollow: boolean; // searching behind a squad lead: wait for them to pick the next spot
 }
+
+export const tacticsOf = (g: Guard): Tactics => g.type.tactics ?? NO_TACTICS;
 
 export function makeGuard(
   char: Character,
@@ -125,6 +151,16 @@ export function makeGuard(
     fleeGoal: null,
     shoutTimer: 0,
     flashlight: null,
+    usesCover: null,
+    coverSpot: null,
+    coverPhase: 'move',
+    coverTimer: 0,
+    bound: null,
+    boundTimer: 0,
+    boundFlip: false,
+    squadGoal: null,
+    squadAnchor: null,
+    squadFollow: false,
   };
 }
 
@@ -191,10 +227,20 @@ function makeSuspicious(g: Guard, at: Vec2, cfg: AiConfig): void {
   }
 }
 
+/** Forget the fight's cover and squad plans (when it ends or turns into a search). */
+function clearTactics(g: Guard): void {
+  g.usesCover = null;
+  g.coverSpot = null;
+  g.bound = null;
+  g.squadGoal = null;
+  g.squadAnchor = null;
+}
+
 function backToCalm(g: Guard): void {
   g.focus = null;
   g.lastKnown = null;
   g.path = [];
+  clearTactics(g);
   setState(g, g.route.length > 1 ? 'patrol' : 'idle');
 }
 
@@ -220,13 +266,18 @@ export function onAttacked(g: Guard, from: Vec2): void {
   makeAlert(g, from, true);
 }
 
-/** Guards that just became alert by themselves warn allies within the radius. Returns who was warned. */
-export function propagateAlerts(guards: readonly Guard[], radius: number): Guard[] {
+/**
+ * Guards that just became alert by themselves warn allies within the radius. With an rng, a guard
+ * only does so with its tactics' warnChance (fleeing guards shouting the alarm always do).
+ * Returns who was warned.
+ */
+export function propagateAlerts(guards: readonly Guard[], radius: number, rng?: Rng): Guard[] {
   const warned: Guard[] = [];
   for (const src of guards) {
     if (!src.shouldWarnAllies) continue;
     src.shouldWarnAllies = false;
     if (!src.char.alive || !src.lastKnown) continue;
+    if (rng && src.state !== 'flee' && rng.next() >= tacticsOf(src).warnChance) continue;
     for (const g of guards) {
       if (g === src || !g.char.alive || g.state === 'alert' || isBroken(g)) continue;
       if (dist(g.char.pos, src.char.pos) > radius) continue;
@@ -235,6 +286,75 @@ export function propagateAlerts(guards: readonly Guard[], radius: number): Guard
     }
   }
   return warned;
+}
+
+/** Alert guards that can see you tell alert allies with radios (tactics.shareIntel) where you are. */
+export function shareContacts(guards: readonly Guard[], radius: number): void {
+  for (const src of guards) {
+    if (!src.char.alive || src.state !== 'alert' || !src.seesTarget || !src.lastKnown || !tacticsOf(src).shareIntel) continue;
+    for (const g of guards) {
+      if (g === src || !g.char.alive || g.state !== 'alert' || g.seesTarget || !tacticsOf(g).shareIntel) continue;
+      if (dist(g.char.pos, src.char.pos) <= radius) g.lastKnown = { ...src.lastKnown };
+    }
+  }
+}
+
+/**
+ * Squads (tactics.squad) that have lost sight of you move as one: in a fight, half bound toward
+ * your last position while the other half holds and covers, swapping every boundTime; while
+ * searching, the lead picks where to look and the rest stack up on the same spot.
+ */
+export function coordinateSquads(guards: readonly Guard[], world: AiWorld, cfg: AiConfig, dt: number): void {
+  const sc = cfg.squad;
+  const active = (g: Guard) =>
+    g.char.alive && !isBroken(g) && tacticsOf(g).squad && ((g.state === 'alert' && !g.seesTarget) || g.state === 'search');
+  for (const g of guards) {
+    g.squadFollow = false;
+    if (!active(g)) g.bound = null;
+  }
+  const left = guards.filter(active);
+  while (left.length) {
+    const lead = left.shift()!;
+    const team = [lead];
+    for (let i = left.length - 1; i >= 0; i--) {
+      if (dist(left[i].char.pos, lead.char.pos) <= sc.radius) team.push(...left.splice(i, 1));
+    }
+    if (team.length < 2) {
+      lead.bound = null;
+      continue;
+    }
+    if (lead.state === 'alert' && lead.lastKnown) {
+      const target = lead.lastKnown;
+      lead.boundTimer -= dt;
+      if (lead.boundTimer <= 0) {
+        lead.boundTimer = sc.boundTime;
+        lead.boundFlip = !lead.boundFlip;
+      }
+      team.sort((a, b) => dist(a.char.pos, target) - dist(b.char.pos, target));
+      team.forEach((m, i) => {
+        if (m.state !== 'alert') makeAlert(m, target, false);
+        m.lastKnown = { ...target };
+        m.bound = (i % 2 === 0) !== lead.boundFlip ? 'move' : 'hold';
+        if (!m.squadAnchor || !m.squadGoal || dist(m.squadAnchor, target) > cfg.repathDistance) {
+          m.squadAnchor = { ...target };
+          m.squadGoal = i === 0 ? { ...target } : (world.randomFloorNear(target, sc.spread) ?? { ...target });
+        }
+      });
+    } else if (lead.state === 'search') {
+      for (const m of team) {
+        if (m === lead) continue;
+        m.bound = null;
+        m.squadFollow = true;
+        if (m.state !== 'search') continue;
+        m.searchTimer = Math.max(m.searchTimer, lead.searchTimer);
+        if (lead.focus && (!m.squadAnchor || dist(m.squadAnchor, lead.focus) > cfg.repathDistance)) {
+          m.squadAnchor = { ...lead.focus };
+          m.focus = world.randomFloorNear(lead.focus, sc.spread) ?? { ...lead.focus };
+          m.pauseTimer = 0;
+        }
+      }
+    }
+  }
 }
 
 /** Walk the current path toward `goal`, (re)planning when needed. Returns velocity; null when arrived. */
@@ -277,6 +397,94 @@ export function breakGuard(g: Guard, how: 'flee' | 'surrender', world: AiWorld):
   } else {
     g.char.armed = false;
   }
+}
+
+function faceToward(g: Guard, at: Vec2, turn: number, dt: number): void {
+  g.char.facing = turnToward(g.char.facing, Math.atan2(at.y - g.char.pos.y, at.x - g.char.pos.x), turn * dt);
+}
+
+/** Turn onto the target and say whether to fire this frame. */
+function aimAndFire(g: Guard, at: Vec2, world: AiWorld, dt: number): boolean {
+  const want = Math.atan2(at.y - g.char.pos.y, at.x - g.char.pos.x);
+  g.char.facing = turnToward(g.char.facing, want, g.type.turnSpeed * dt);
+  const aimed = Math.abs(wrapAngle(want - g.char.facing)) <= g.type.aimTolerance;
+  const fire = g.char.armed && aimed && g.reaction >= g.type.reactionTime && g.cooldown <= 0 && world.clearShot(g, at);
+  if (fire) g.cooldown = g.fireInterval * g.type.fireIntervalMul;
+  return fire;
+}
+
+const between = (r: readonly [number, number], rng: Rng) => r[0] + rng.next() * (r[1] - r[0]);
+
+/**
+ * The cover cycle: run to cover, hide, lean out to the peek spot and shoot, duck back. Dynamic
+ * guards move to new cover when you flank their spot. Returns null when the guard gives up on
+ * cover (none found, or you went quiet), and the normal alert behaviour takes over.
+ */
+function fightFromCover(
+  g: Guard,
+  target: { pos: Vec2; alive: boolean },
+  sees: boolean,
+  world: AiWorld,
+  cfg: AiConfig,
+  dt: number,
+  walk: number,
+  run: number,
+): AiOutput | null {
+  const t = tacticsOf(g);
+  const cc = cfg.cover;
+  const threat = sees ? target.pos : g.lastKnown;
+  if (!threat || !world.findCover) return null;
+  const drop = (): null => {
+    g.coverSpot = null;
+    g.usesCover = false;
+    return null;
+  };
+  if (!g.coverSpot) {
+    if (!sees) return null; // only dive for cover with you in sight
+    g.coverSpot = world.findCover(g.char.pos, threat, cc.searchRadius);
+    if (!g.coverSpot) return drop();
+    g.coverPhase = 'move';
+  }
+  // Flanked: you can see their cover spot. Dynamic guards find new cover; the rest stay put.
+  if (t.dynamicCover && sees && g.coverPhase === 'hide' && world.los(g.coverSpot.cover, target.pos)) {
+    const fresh = world.findCover(g.char.pos, target.pos, cc.searchRadius);
+    if (!fresh) return drop();
+    g.coverSpot = fresh;
+    g.coverPhase = 'move';
+  }
+  // You went quiet: dynamic guards push on soon, the others hold their cover a good while.
+  if (!sees && g.sinceSeen > cc.giveUpAfter * (t.dynamicCover ? 1 : 3)) return drop();
+
+  const spot = g.coverSpot;
+  if (g.coverPhase === 'move') {
+    const v = moveTo(g, spot.cover, run, world, cfg);
+    if (v) {
+      faceMovement(g, v, g.type.turnSpeed, dt);
+      return { velocity: v, fire: false };
+    }
+    g.coverPhase = 'hide';
+    g.coverTimer = between(cc.hideTime, world.rng);
+  }
+  if (g.coverPhase === 'hide') {
+    g.coverTimer -= dt;
+    if (g.coverTimer <= 0) {
+      g.coverPhase = 'peek';
+      g.coverTimer = between(cc.peekTime, world.rng);
+    }
+    if (sees) return { velocity: STILL, fire: aimAndFire(g, target.pos, world, dt) };
+    faceToward(g, threat, g.type.turnSpeed, dt);
+    return { velocity: STILL, fire: false };
+  }
+  // Peeking: lean out toward the peek spot, shoot while you are in sight, then duck back.
+  g.coverTimer -= dt;
+  if (g.coverTimer <= 0) {
+    g.coverPhase = 'move';
+    g.coverTimer = 0;
+  }
+  if (sees) return { velocity: STILL, fire: aimAndFire(g, target.pos, world, dt) };
+  const v = moveTo(g, spot.peek, walk, world, cfg);
+  faceToward(g, threat, g.type.turnSpeed, dt);
+  return { velocity: v ?? STILL, fire: false };
 }
 
 export interface AiOutput {
@@ -329,6 +537,11 @@ export function updateGuard(
   g.seesTarget = sees;
   if (isBroken(g)) return updateBroken(g, world, cfg, dt);
   if (sees) {
+    // A guard who was slicing toward you, already aimed where you were, gets a head start.
+    if (g.reaction === 0 && g.state === 'alert' && tacticsOf(g).peek) {
+      const toward = Math.atan2(target.pos.y - g.char.pos.y, target.pos.x - g.char.pos.x);
+      if (Math.abs(wrapAngle(toward - g.char.facing)) <= cfg.peek.readyCone) g.reaction = g.type.reactionTime * cfg.peek.readyShare;
+    }
     g.sinceSeen = 0;
     g.reaction += dt;
     if (g.state === 'alert') {
@@ -402,22 +615,32 @@ export function updateGuard(
     }
 
     case 'alert': {
-      if (sees) {
-        const want = Math.atan2(target.pos.y - g.char.pos.y, target.pos.x - g.char.pos.x);
-        g.char.facing = turnToward(g.char.facing, want, g.type.turnSpeed * dt);
-        const aimed = Math.abs(wrapAngle(want - g.char.facing)) <= g.type.aimTolerance;
-        const fire =
-          g.char.armed && aimed && g.reaction >= g.type.reactionTime && g.cooldown <= 0 && world.clearShot(g, target.pos);
-        if (fire) g.cooldown = g.fireInterval * g.type.fireIntervalMul;
-        return { velocity: STILL, fire };
+      const t = tacticsOf(g);
+      if (g.usesCover === null) g.usesCover = t.cover > 0 && !!world.findCover && world.rng.next() < t.cover;
+      if (g.usesCover) {
+        const out = fightFromCover(g, target, sees, world, cfg, dt, walk, run);
+        if (out) return out;
       }
-      const v = g.lastKnown ? moveTo(g, g.lastKnown, run, world, cfg) : null;
-      if (v) {
-        faceMovement(g, v, g.type.turnSpeed, dt);
-        return { velocity: v, fire: false };
+      if (sees) return { velocity: STILL, fire: aimAndFire(g, target.pos, world, dt) };
+      // Lost sight. A squad half on hold covers the others' move.
+      if (g.bound === 'hold' && g.lastKnown) {
+        faceToward(g, g.lastKnown, g.type.turnSpeed, dt);
+        return { velocity: STILL, fire: false };
+      }
+      const goal = (g.bound === 'move' && g.squadGoal) || g.lastKnown;
+      if (goal) {
+        // Close to where you were, careful guards slow down and keep their gun on that spot.
+        const careful = t.peek && !!g.lastKnown && dist(g.char.pos, g.lastKnown) <= cfg.peek.range;
+        const v = moveTo(g, goal, careful ? run * cfg.peek.speedMul : run, world, cfg);
+        if (v) {
+          if (careful) faceToward(g, g.lastKnown!, g.type.turnSpeed, dt);
+          else faceMovement(g, v, g.type.turnSpeed, dt);
+          return { velocity: v, fire: false };
+        }
       }
       // Reached the last known position and nobody is there.
       setState(g, 'search');
+      clearTactics(g);
       g.focus = null;
       g.searchTimer = cfg.searchDuration;
       g.awareness = cfg.suspiciousThreshold;
@@ -437,6 +660,11 @@ export function updateGuard(
       }
       if (g.pauseTimer > 0) {
         g.pauseTimer -= dt;
+        lookAround(g, cfg, dt);
+        return { velocity: STILL, fire: false };
+      }
+      if (!g.focus && g.squadFollow) {
+        // Stacked behind the squad lead: wait for them to pick the next room.
         lookAround(g, cfg, dt);
         return { velocity: STILL, fire: false };
       }

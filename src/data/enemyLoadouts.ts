@@ -15,6 +15,19 @@ export const ENEMY_WEAPONS: Record<string, EnemyWeaponPreset> = {
   carbine: { name: 'Halberd patrol carbine', weapon: 'rifle', parts: {}, ammo: 'fmj' },
   pdw: { name: 'Cordon PDW', weapon: 'pistol', parts: { action: 'p_act_auto', magazine: 'p_mag_33', brace: 'p_br_brace' }, ammo: 'fmj' },
   breacher: { name: 'Northline breaching rifle', weapon: 'rifle', parts: { action: 'r_act_burst' }, barrelIn: 12, ammo: 'ap' },
+  // Mercenary kit: the good stuff.
+  operator: {
+    name: 'Kestrel operator carbine',
+    weapon: 'rifle',
+    parts: { action: 'r_act_select', optic: 'r_op_holo', underbarrel: 'r_ub_vert', muzzle: 'r_mz_comp', magazine: 'r_mag_30q' },
+    ammo: 'ap',
+  },
+  merc_pdw: {
+    name: 'Kestrel compact PDW',
+    weapon: 'pistol',
+    parts: { action: 'p_act_auto', magazine: 'p_mag_33', brace: 'p_br_stock', sight: 'p_sg_reflex', rail: 'p_rail_laser' },
+    ammo: 'ap',
+  },
 };
 
 export interface EnemyKit {

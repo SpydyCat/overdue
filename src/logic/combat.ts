@@ -168,6 +168,7 @@ export function stepBullet(
       { severity: woundSeverity(damage, cfg.ballistics.woundSteps), bleed: r.bleed, lessLethal: r.lessLethal, tranq: r.tranq },
       cfg.wounds,
       rng,
+      c.stomachHits,
     );
     if (outcome.lethal) {
       c.alive = false;
@@ -177,7 +178,7 @@ export function stepBullet(
         : piece
           ? ' (your armor there was already broken)'
           : '';
-      const what = kind === 'head' ? 'Head shot' : kind === 'stomach' ? `Gut shot (${c.wounds.stomach} of ${cfg.wounds.stomach.lethalHits})` : 'Chest shot';
+      const what = kind === 'head' ? 'Head shot' : kind === 'stomach' ? `Gut shot (${c.wounds.stomach} of ${c.stomachHits ?? cfg.wounds.stomach.lethalHits})` : 'Chest shot';
       c.deathCause = `${what} by ${shooterName(b.ownerId)}${why}`;
     }
     if (outcome.dropWeapon) c.armed = false;

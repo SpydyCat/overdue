@@ -74,6 +74,17 @@ The same rules apply to enemies, so a guard hit in the legs can be slowed rather
 | Enemy behaviour | More likely to run away | More likely to surrender |
 | Mission feel | Messier: fleeing guards raise alarms, civilians panic | Tighter and cleaner: fewer complications, calmer civilians |
 
+**Enemy tiers.** Every guard is one of four tiers, mixed by difficulty (Rookie jobs are mostly tweakers, Impossible mostly mercenaries), and their gear also scales with the difficulty. Each tier has its own colours.
+
+| Tier | Fights like | Breaks | Toughness | Gear |
+| --- | --- | --- | --- | --- |
+| Tweaker | Slow to react, bad aim, stands in the open, rarely warns anyone | Runs or surrenders at a weak reputation | Dies to 2 gut shots | Pistols, less armor than the job's kit |
+| Minimum-wage guard | Decent aim, quicker, usually shouts for help, hides behind cover and peeks out to shoot | Still cowardly | 3 gut shots | The job's kit |
+| Grunt | Good aim, always works with allies (radios), changes cover when flanked, slows down and pre-aims corners | Steady | 4 gut shots | Long guns, at least a vest |
+| Mercenary | All of the grunt's tactics, plus squads: half advance while half cover, and they clear rooms as a stack | Very steady | 4 gut shots | Best kit: operator carbines, AP ammo, armor up to tier 3 |
+
+Even grunts and mercenaries react slower than a quick player. Head and chest hits are lethal for every tier.
+
 Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Professionalism). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
 
 **Weapons and armor.** The player owns a rifle and a pistol and builds everything else from parts at the workbench in the hub, clicking parts on a picture of the weapon, cutting the barrel to length and choosing a normal or bullpup magazine layout. A hit does damage from the bullet's power and velocity (set by caliber, ammo and barrel length). Armor is one piece per body zone in four tiers; it slows bullets by a fixed amount, so the same round that kills an unarmored target can be stopped by heavy armor, and its durability wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.

@@ -44,6 +44,13 @@ export const CONFIG = {
     // People: muted, but the player (steel blue) and guards (rust) still read apart under the grade.
     player: { chest: 0x5b8fa8, stomach: 0x4a7790, arm: 0x7aa5ba, leg: 0x2c4654, head: 0xc9ad8c },
     enemy: { chest: 0xa8544a, stomach: 0x8c453d, arm: 0xb9746b, leg: 0x4f2a26, head: 0xc2a483 },
+    /** Enemy tiers, so you can tell who you are up against at a glance. */
+    enemyTiers: {
+      tweaker: { chest: 0x9c9a4e, stomach: 0x7f7d3e, arm: 0xc4a98e, leg: 0x4a4636, head: 0xc9ad8c }, // grubby vest, bare arms
+      wage: { chest: 0x6b6f8a, stomach: 0x585b73, arm: 0x7c809c, leg: 0x2f3142, head: 0xc2a483 }, // grey security uniform
+      grunt: { chest: 0xa8544a, stomach: 0x8c453d, arm: 0xb9746b, leg: 0x4f2a26, head: 0xc2a483 }, // rust fatigues
+      merc: { chest: 0x3d4a3a, stomach: 0x323d30, arm: 0x4c5a48, leg: 0x1f251e, head: 0x2b2b2b }, // dark gear, helmet
+    } as Record<string, { chest: number; stomach: number; arm: number; leg: number; head: number }>,
     wounded: 0xff2a2a,
     dead: 0x55433f,
     bullet: 0xfff3b0,
@@ -174,6 +181,27 @@ export const CONFIG = {
     fleeShoutEvery: 2.5, // s, a fleeing guard shouts the alarm this often
     fleeSpeedMul: 1.1, // fleeing guards run a little faster
     friendlyFireMargin: 6, // px beyond an ally's hit radius that blocks a guard's shot
+    /** Fighting from cover (tactics.cover). */
+    cover: {
+      searchRadius: 200, // px around the guard to look for cover
+      hideTime: [0.8, 1.8] as [number, number], // s behind cover between peeks
+      peekTime: [1.2, 2.4] as [number, number], // s out in the open shooting
+      giveUpAfter: 5, // s without seeing you before a dynamic guard leaves cover to push (others: 3x)
+    },
+    /** Slicing corners after losing sight of you (tactics.peek). */
+    peek: {
+      range: 260, // px from your last known position to start moving carefully
+      speedMul: 0.55, // of run speed
+      readyShare: 0.6, // share of their reaction time already done when you reappear in their aim
+      readyCone: 0.5, // rad: facing within this of your last position counts as aimed
+    },
+    /** Squads clearing rooms together (tactics.squad). */
+    squad: {
+      radius: 360, // px: squad guards this close work as one team
+      boundTime: 1.6, // s each half of the squad moves before the other half goes
+      spread: 50, // px between stack members' goals
+    },
+    shareRadius: 420, // px: tactics.shareIntel passes your position this far (radios)
   },
 
   /** Procedural buildings: a grid of cells, merged into rooms filled from data/prefabs.ts. */
@@ -203,12 +231,13 @@ export const CONFIG = {
    * (the Extra guards modifier is applied on top of the cap).
    */
   difficulty: {
-    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6 },
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75 },
-    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0 },
-    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35 },
-    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6 },
-    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9 },
+    // tiers: how often each enemy tier (data/enemyTiers.ts) turns up.
+    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6, tiers: { tweaker: 8, wage: 2 } },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75, tiers: { tweaker: 4, wage: 6 } },
+    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0, tiers: { tweaker: 1, wage: 6, grunt: 3 } },
+    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35, tiers: { wage: 3, grunt: 6, merc: 1 } },
+    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6, tiers: { grunt: 6, merc: 4 } },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9, tiers: { grunt: 3, merc: 7 } },
   },
 
   doors: {

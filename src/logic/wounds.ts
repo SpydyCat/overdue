@@ -66,14 +66,15 @@ export function applyHit(
   hit: HitInfo,
   cfg: WoundConfig,
   rng: Rng,
+  lethalStomach = cfg.stomach.lethalHits,
 ): HitOutcome {
   if (hit.tranq) return { lethal: false, dropWeapon: false, knockdown: false, sedate: true };
   if (!wounds.zones.includes(zoneId)) wounds.zones.push(zoneId);
-  const out = applyWound(wounds, kind, hit, cfg, rng);
+  const out = applyWound(wounds, kind, hit, cfg, rng, lethalStomach);
   return { ...out, sedate: false };
 }
 
-function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConfig, rng: Rng): Omit<HitOutcome, 'sedate'> {
+function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConfig, rng: Rng, lethalStomach: number): Omit<HitOutcome, 'sedate'> {
   switch (kind) {
     case 'head':
     case 'chest':
@@ -83,7 +84,7 @@ function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConf
       if (hit.lessLethal) return { lethal: false, dropWeapon: false, knockdown: true };
       wounds.stomach++;
       wounds.bleed += cfg.stomach.bleedPerHit * hit.bleed;
-      return { lethal: wounds.stomach >= cfg.stomach.lethalHits, dropWeapon: false, knockdown: false };
+      return { lethal: wounds.stomach >= lethalStomach, dropWeapon: false, knockdown: false };
     case 'arm':
       wounds.arm = Math.min(cfg.arm.maxPoints, wounds.arm + hit.severity);
       wounds.bleed += hit.severity * hit.bleed;

@@ -24,9 +24,12 @@ export interface MoraleConfig {
   maxChance: number;
 }
 
-/** Scale: -100 (Fear) .. +100 (Professionalism). */
-export function breakingPoint(scale: number, cfg: MoraleConfig): number {
-  return cfg.threshold + Math.abs(scale) * cfg.thresholdPerScale;
+/**
+ * Scale: -100 (Fear) .. +100 (Professionalism). `nerve` is the enemy tier's: breakMul scales the
+ * whole breaking point, scaleMul how much your reputation adds to it.
+ */
+export function breakingPoint(scale: number, cfg: MoraleConfig, nerve?: { breakMul: number; scaleMul: number }): number {
+  return (cfg.threshold + Math.abs(scale) * cfg.thresholdPerScale * (nerve?.scaleMul ?? 1)) * (nerve?.breakMul ?? 1);
 }
 
 export function surrenderChance(scale: number, cfg: MoraleConfig): number {
@@ -51,7 +54,7 @@ export function shakeMorale(
 ): 'flee' | 'surrender' | null {
   if (!g.char.alive || isBroken(g)) return null;
   g.morale = Math.max(0, g.morale - amount);
-  if (g.morale >= breakingPoint(scale, cfg)) return null;
+  if (g.morale >= breakingPoint(scale, cfg, g.type.nerve)) return null;
   const how = rng.next() < surrenderChance(scale, cfg) ? 'surrender' : 'flee';
   breakGuard(g, how, world);
   return how;

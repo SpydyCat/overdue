@@ -1,4 +1,18 @@
 // Enemy types: how they see and shoot. Their weapons and armor come from data/enemyLoadouts.ts.
+// Guards are built from the base 'guard' type plus their tier (data/enemyTiers.ts).
+
+/** How a guard fights once alert. */
+export interface Tactics {
+  warnChance: number; // chance that a guard who spots you on their own warns allies nearby
+  shareIntel: boolean; // while alert, passes where you are to alert allies nearby, all the time
+  cover: number; // 0..1 chance they fight from cover (hide, step out to shoot, hide again)
+  dynamicCover: boolean; // move to fresh cover when you flank their spot; push on when you go quiet
+  peek: boolean; // on losing sight, advance slowly aimed at where you were (slicing corners)
+  squad: boolean; // bound (one team moves, one covers) and clear rooms together with squad allies
+}
+
+export const NO_TACTICS: Tactics = { warnChance: 1, shareIntel: false, cover: 0, dynamicCover: false, peek: false, squad: false };
+
 export interface EnemyTypeData {
   id: string;
   sightRange: number; // px
@@ -10,6 +24,11 @@ export interface EnemyTypeData {
   fireIntervalMul: number; // multiplies the weapon's fire interval (guards shoot slower than you)
   extraSpread: number; // rad added to the weapon spread
   loseSightGrace: number; // s they keep reaction "primed" after losing sight
+  tactics?: Tactics; // unset: the old behaviour (stand and shoot, rush your last position)
+  /** Morale breaking point multipliers (see data/enemyTiers.ts nerve). */
+  nerve?: { breakMul: number; scaleMul: number };
+  tier?: string; // the tier id, for display
+  tierName?: string;
 }
 
 export const ENEMY_TYPES: Record<string, EnemyTypeData> = {

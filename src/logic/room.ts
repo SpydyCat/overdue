@@ -28,7 +28,7 @@ export interface Room {
   doors: Door[];
   spawn: Vec2; // pixel centre of spawn tile
   exit: Rect | null; // extraction tile
-  guards: { pos: Vec2; facing: number; route: Vec2[] }[]; // pixels and radians
+  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string }[]; // pixels and radians
   objective: Vec2 | null;
   civilians: Vec2[];
   /** Points on the edge of the map, where anyone fleeing leaves. */
@@ -88,6 +88,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     pos: floor(g.tile, 'guard'),
     facing: (g.facing * Math.PI) / 180,
     route: (g.route ?? []).map((t) => floor(t, 'route')),
+    ...(g.tier ? { tier: g.tier } : {}),
   }));
   const objective = data.objective ? floor(data.objective, 'objective') : null;
   const civilians = (data.civilians ?? []).map((t) => floor(t, 'civilian'));

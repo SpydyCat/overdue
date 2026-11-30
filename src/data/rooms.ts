@@ -13,6 +13,7 @@ export interface GuardSpawn {
   tile: [number, number];
   facing: number;
   route?: [number, number][];
+  tier?: string; // enemy tier id (data/enemyTiers.ts); unset = the plain guard
 }
 
 export interface RoomData {

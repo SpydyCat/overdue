@@ -7,11 +7,13 @@
 // Random streams (see logic/seed.ts):
 //   layout  <- base code only:          rooms, doors, objective spot, entrances, yard, spawn, exit
 //   guards  <- base code + difficulty:  guard count, posts, patrols
+//   tiers   <- base code + difficulty:  who each guard is (tweaker, grunt, ...)
 //   civilians <- base code only:        whether there are any, and where
 // so changing the difficulty or mission tag keeps the same building.
 import type { BuildingTypeData } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
 import type { GuardSpawn, RoomData } from '../data/rooms';
+import { pickTier } from './enemyTier';
 import { Rng } from './rng';
 import { deriveSeed, formatSeed, type SeedInfo } from './seed';
 
@@ -43,6 +45,7 @@ export interface DifficultyParams {
   patrolChance: number;
   minGuards: number;
   maxGuards?: number;
+  tiers?: Readonly<Record<string, number>>; // enemy tier weights (data/enemyTiers.ts)
 }
 
 type Tile = [number, number];
@@ -359,6 +362,11 @@ export function generateBuilding(
       guard.route = [post.t, gRng.pick(plainFloor(rooms[gRng.pick(patrolTo)]))];
     }
     guards.push(guard);
+  }
+  // Who they are comes from its own stream, so tier weights can change without moving anyone.
+  if (diff.tiers) {
+    const tRng = new Rng(deriveSeed(seed.base, `tiers-${seed.difficulty}`));
+    for (const g of guards) g.tier = pickTier(diff.tiers, tRng);
   }
 
   grid[spawn[1]][spawn[0]] = 'P';

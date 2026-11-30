@@ -17,6 +17,8 @@ import { relation } from '../logic/factions';
 import { RECON, MEDICAL, type MedicalZone } from '../data/services';
 import { GADGET } from '../data/gadgets';
 import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
+import { ENEMY_TIERS } from '../data/enemyTiers';
+import { isTier, tierArmor, tierSummary, tierWeapons } from '../logic/enemyTier';
 import type { SeedInfo } from '../logic/seed';
 import { UI_CURSOR, UI_FONT, type UiPiece } from '../data/art';
 import { preloadUi, uiBar, uiBox } from '../ui/uiKit';
@@ -139,6 +141,7 @@ export class HubScene extends Phaser.Scene {
         text(x + 140, y + 86, intel[0], 11, '#d8dde6');
         text(x + 140, y + 102, intel[1], 11, '#8b93a1');
         text(x + 140, y + 118, intel[2], 11, '#8b93a1');
+        text(x + 140, y + 134, intel[3], 11, '#8b93a1');
       }
       RECON.forEach((r, k) => {
         const have = bought.includes(r.id);
@@ -258,13 +261,19 @@ export class HubScene extends Phaser.Scene {
   }
 
   /** Guard count recon: how many, what they carry, what they wear. */
+  /** Guard recon: how many, who they are, and the best armor among them. */
   private guardIntel(seed: SeedInfo): string[] {
     const b = buildingFor(seed);
     const kit = ENEMY_KITS[seed.difficulty];
-    const guns = kit.weapons.map(([id]) => ENEMY_WEAPONS[id].weapon === 'rifle' ? 'rifles' : ENEMY_WEAPONS[id].parts.action ? 'SMGs' : 'pistols');
-    const armor = kit.armor.length ? kit.armor.map((id) => `${ARMOR_BY_ID[id].zone} T${ARMOR_BY_ID[id].tier}`).join(', ') : 'no armor';
-    const civs = b.data.civilians?.length ? `, ${b.data.civilians.length} civilians` : '';
-    return [`${b.data.guards.length} guards${civs}`, [...new Set(guns)].join(', '), armor];
+    const tiers = [...new Set(b.data.guards.map((g) => g.tier).filter(isTier))];
+    const isPistol = (id: string) => ENEMY_WEAPONS[id].weapon === 'pistol';
+    const weaponIds = tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isPistol)) : kit.weapons;
+    const guns = weaponIds.map(([id]) => (ENEMY_WEAPONS[id].weapon === 'rifle' ? 'rifles' : ENEMY_WEAPONS[id].parts.action ? 'SMGs' : 'pistols'));
+    const armorIds = tiers.length ? tiers.flatMap((t) => tierArmor(kit, ENEMY_TIERS[t])) : kit.armor;
+    const best = armorIds.reduce((m, id) => Math.max(m, ARMOR_BY_ID[id].tier), 0);
+    const civs = b.data.civilians?.length ? `, ${b.data.civilians.length} civs` : '';
+    const who = tiers.length ? tierSummary(b.data.guards.map((g) => g.tier)) : [...new Set(guns)].join(', ');
+    return [`${b.data.guards.length} guards${civs}`, who, [...new Set(guns)].join(', '), best ? `armor up to T${best}` : 'no armor'];
   }
 
   private select(i: number): void {

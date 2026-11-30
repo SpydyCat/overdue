@@ -17,6 +17,7 @@ export interface Character {
   sedate: number; // s until a tranquilizer dart puts them to sleep (0: not darted)
   deathCause: string | null;
   swayPhase: number;
+  stomachHits?: number; // gut shots that kill this one (default: config wounds.stomach.lethalHits)
 }
 
 export function makeCharacter(

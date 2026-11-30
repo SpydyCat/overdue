@@ -4,6 +4,9 @@ import type { Building } from '../logic/building';
 import { armorZone, CONFIG } from '../config';
 import { GADGET } from '../data/gadgets';
 import { ENEMY_TYPES, type EnemyTypeData } from '../data/enemies';
+import { ENEMY_TIERS } from '../data/enemyTiers';
+import { isTier, tierArmor, tierMorale, tierType, tierWeapons } from '../logic/enemyTier';
+import { findCover } from '../logic/cover';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
 import { AMMO_VARIANTS, type WeaponKind } from '../data/calibers';
 import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
@@ -25,6 +28,8 @@ import {
   makeGuard,
   onAttacked,
   propagateAlerts,
+  shareContacts,
+  coordinateSquads,
   updateGuard,
   type AiWorld,
   type Guard,
@@ -116,6 +121,7 @@ interface EnemyView {
   isTarget: boolean;
   weaponName: string;
   stats: WeaponStats;
+  baseSight: number; // sight range before a blackout cuts it
 }
 
 /** One of your two guns in a mission. */
@@ -706,6 +712,13 @@ export class GameScene extends Phaser.Scene {
         ),
       findPath: (from, to) => findPath(this.room, this.room.walls, ts, from, to, clearance),
       exitPoint: (from) => this.nearestExit(from),
+      findCover: (from, threat, radius) =>
+        findCover(from, threat, radius, {
+          tileSize: ts,
+          isFloor: (c, r) => c >= 0 && r >= 0 && c < this.room.cols && r < this.room.rows && !this.room.isWall(c, r),
+          los: (a, b) => hasLineOfSight(a, b, this.blockers),
+          reachable: (a, b) => !!findPath(this.room, this.room.walls, ts, a, b, clearance),
+        }),
       randomFloorNear: (c, r) => {
         for (let i = 0; i < 20; i++) {
           const p = { x: c.x + this.rng.range(-r, r), y: c.y + this.rng.range(-r, r) };
@@ -823,17 +836,28 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Guards: each one's tier (from the building) sets how they fight, what they carry and their colours. */
   private createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
-    const type = ENEMY_TYPES[CONFIG.enemy.type];
-    this.room.guards.forEach((spawn, i) =>
-      this.spawnEnemy(spawn, type, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks),
-    );
+    const base = ENEMY_TYPES[CONFIG.enemy.type];
+    const kit = ENEMY_KITS[this.seed.difficulty];
+    this.room.guards.forEach((spawn, i) => {
+      if (!isTier(spawn.tier)) {
+        this.spawnEnemy(spawn, base, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks);
+        return;
+      }
+      const tier = ENEMY_TIERS[spawn.tier];
+      const armor = armorSet(tierArmor(kit, tier).map((id) => ({ id })));
+      const weapon = this.enemyWeapon(tierWeapons(kit, tier, (id) => ENEMY_WEAPONS[id].weapon === 'pistol'));
+      const palette = CONFIG.colors.enemyTiers[tier.id] ?? CONFIG.colors.enemy;
+      const e = this.spawnEnemy(spawn, tierType(base, tier), `${tier.name} ${i + 1}`, palette, false, walls, doorBlocks, { armor, weapon });
+      e.guard.char.stomachHits = tier.stomachHits;
+      e.guard.morale = tierMorale(tier, this.rng);
+    });
   }
 
-  /** A weapon from the difficulty's enemy kit, built from the same parts as yours. */
-  private enemyWeapon(): { name: string; stats: WeaponStats } {
-    const kit = ENEMY_KITS[this.seed.difficulty];
-    const preset = ENEMY_WEAPONS[this.rng.weighted(kit.weapons, ([, w]) => w)[0]];
+  /** A weapon from the difficulty's enemy kit (or a tier's own list), built from the same parts as yours. */
+  private enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): { name: string; stats: WeaponStats } {
+    const preset = ENEMY_WEAPONS[this.rng.weighted(weapons, ([, w]) => w)[0]];
     const base = starterBuild(preset.weapon);
     const build: Build = { ...base, parts: { ...base.parts, ...preset.parts }, barrelIn: preset.barrelIn ?? base.barrelIn, ammo: preset.ammo };
     return { name: preset.name, stats: computeStats(build) };
@@ -882,7 +906,7 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(8);
     this.redraw(char, gfx, palette);
-    const ev: EnemyView = { guard, view, gfx, body, proxy, marker, palette, isTarget, weaponName: weapon.name, stats: weapon.stats };
+    const ev: EnemyView = { guard, view, gfx, body, proxy, marker, palette, isTarget, weaponName: weapon.name, stats: weapon.stats, baseSight: type.sightRange };
     this.enemies.push(ev);
     return ev;
   }
@@ -1314,10 +1338,10 @@ export class GameScene extends Phaser.Scene {
     for (const c of this.civilians) c.civ.char.pos = { x: c.body.center.x, y: c.body.center.y };
     for (const e of this.enemies) this.updateEnemy(e, wdt);
     for (const c of this.civilians) this.updateCivilianView(c, wdt);
-    propagateAlerts(
-      this.enemies.map((e) => e.guard),
-      CONFIG.ai.allyAlertRadius,
-    );
+    const guards = this.enemies.map((e) => e.guard);
+    propagateAlerts(guards, CONFIG.ai.allyAlertRadius, this.rng);
+    shareContacts(guards, CONFIG.ai.shareRadius);
+    coordinateSquads(guards, this.world, CONFIG.ai, wdt);
     if (this.enemies.some((e) => e.guard.char.alive && e.guard.state === 'alert')) {
       raiseAlarm(this.mission);
       if (!this.alarmSounded) {
@@ -1553,7 +1577,7 @@ export class GameScene extends Phaser.Scene {
     if (this.darkRT) {
       // In a blackout, a lit flashlight gives you away from further off.
       const lit = this.held?.stats.flashlight ?? false;
-      const base = ENEMY_TYPES[e.isTarget ? 'target' : CONFIG.enemy.type].sightRange;
+      const base = e.baseSight;
       g.type.sightRange = Math.max(base * CONFIG.modifiers.blackout.sightMul, lit ? CONFIG.modifiers.blackout.flashlightSpot * CONFIG.tileSize : 0);
     }
     const out = updateGuard(g, this.player, this.world, CONFIG.ai, dt, speedMul);
@@ -2902,7 +2926,11 @@ export class GameScene extends Phaser.Scene {
       ...this.enemies
         .filter((e) => e.guard.char.alive && e.guard.state !== 'idle' && e.guard.state !== 'patrol')
         .slice(0, 8)
-        .map((e) => `  ${e.guard.name.padEnd(9)} ${e.guard.state.padEnd(10)} aw ${e.guard.awareness.toFixed(2)}`),
+        .map((e) => {
+          const g = e.guard;
+          const tactic = g.coverSpot ? ` cover:${g.coverPhase}` : g.bound ? ` squad:${g.bound}` : '';
+          return `  ${g.name.padEnd(20)} ${g.state.padEnd(10)} aw ${g.awareness.toFixed(2)} morale ${Math.round(g.morale)}${tactic}`;
+        }),
     ];
     this.debugText.setText(
       [
@@ -2942,6 +2970,18 @@ export class GameScene extends Phaser.Scene {
       if (gd.lastKnown && (gd.state === 'alert' || gd.state === 'search')) {
         g.lineStyle(2, 0xff4040, 0.8);
         g.strokeCircle(gd.lastKnown.x, gd.lastKnown.y, 6);
+      }
+      // Tactics: cover (square) and where they lean out to shoot (dot); squad bound (ring).
+      if (gd.coverSpot) {
+        g.lineStyle(1, 0x4fc3f7, 0.9);
+        g.strokeRect(gd.coverSpot.cover.x - 6, gd.coverSpot.cover.y - 6, 12, 12);
+        g.lineBetween(gd.coverSpot.cover.x, gd.coverSpot.cover.y, gd.coverSpot.peek.x, gd.coverSpot.peek.y);
+        g.fillStyle(0x4fc3f7, 0.9);
+        g.fillCircle(gd.coverSpot.peek.x, gd.coverSpot.peek.y, 3);
+      }
+      if (gd.bound) {
+        g.lineStyle(2, gd.bound === 'move' ? 0x8fe388 : 0xb39ddb, 0.9);
+        g.strokeCircle(gd.char.pos.x, gd.char.pos.y, gd.char.hitRadius + 5);
       }
       if (guardCanSee(gd, this.player.pos, this.world, CONFIG.ai)) {
         g.lineStyle(1, 0xff3333, 0.9);
