@@ -1,3 +1,4 @@
+import { UI_CURSOR } from '../data/art';
 import { DIFFICULTIES, MISSION_TYPES, NO_PARAMS } from '../data/missionTags';
 
 // A small DOM overlay for typing a seed. Lives outside the canvas so normal text editing,
@@ -13,7 +14,7 @@ export interface SeedPromptOptions {
 export function openSeedPrompt(opts: SeedPromptOptions): void {
   const overlay = document.createElement('div');
   overlay.style.cssText =
-    'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;z-index:10;font-family:monospace';
+    'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;z-index:10;font-family:monospace;cursor:' + UI_CURSOR;
   const box = document.createElement('div');
   box.style.cssText = 'background:#1b1d22;border:1px solid #5a5f6b;padding:18px 20px;color:#d8dde6;min-width:420px';
   const label = document.createElement('div');

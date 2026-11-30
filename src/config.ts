@@ -72,6 +72,20 @@ export const CONFIG = {
     },
     /** Hub and menus: same filters, gentler, colours kept for the UI. */
     menuGrade: { saturation: 0.9, contrast: 1.04, brightness: 1, grain: 0.05, vignette: 0.4 },
+    /** Tints for the UI pieces (data/art.ts UI_PIECES): multiplied over their light grey. */
+    ui: {
+      button: 0x3a3e48, // menu buttons and panels at rest
+      hover: 0x5d7f9c, // selected / hovered: a cold blue
+      panel: 0x4a4e58, // section backgrounds (the panel piece is already a darker grey)
+      card: 0x4a4e58, // contract cards: the header keeps a dark version of its colour
+      cardHover: 0x535a68,
+      chip: 0x4a4f5a, // small buttons
+      chipOn: 0x5b87a8, // the main button in a row (the workbench)
+      chipDone: 0x4f8a62, // bought, done
+      chipWarn: 0x8f4f4f, // something is owed
+      glass: 0x2b2e35, // mission banners
+      bar: 0xb0b4bd, // bar fills: only slightly dimmed
+    },
     lighting: {
       ambient: 0x555b68, // unlit rooms: the light map's base (multiplied over the world)
       outdoorAmbient: 0x5c6680, // moonlight in the yard

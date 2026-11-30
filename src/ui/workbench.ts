@@ -53,6 +53,7 @@ import { barrelRange, computeStats, tryInstall, weightSpeedMul, type Build, type
 import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
+import { UI_CURSOR, UI_FONT } from '../data/art';
 
 export type Tab = 'rifle' | 'pistol' | 'presets' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
 
@@ -89,15 +90,18 @@ function addStyle(): void {
   styleAdded = true;
   const css = document.createElement('style');
   css.textContent = `
-  .wb { position: fixed; inset: 0; z-index: 20; background: #121418f2; color: #d8dde6; font: 13px monospace; display: flex; flex-direction: column; }
+  .wb { position: fixed; inset: 0; z-index: 20; background: #121418f2; color: #d8dde6; font: 13px monospace; display: flex; flex-direction: column; cursor: ${UI_CURSOR}; }
   .wb header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid #2c3038; }
-  .wb header h1 { font-size: 18px; margin: 0; color: #fff; }
+  .wb header h1 { font: 17px ${UI_FONT}; margin: 0; color: #fff; letter-spacing: 1px; }
   .wb .cash { color: #8fe388; font-size: 16px; }
   .wb .tabs { display: flex; gap: 6px; }
-  .wb button { font: inherit; background: #262a32; color: #d8dde6; border: 1px solid #3a3f4a; padding: 3px 8px; cursor: pointer; }
-  .wb button:hover:not(:disabled) { border-color: #4fc3f7; }
+  /* Buttons: the UI pack's bevelled bar (public/ui/chip.png), darkened under the text. */
+  .wb button { font: inherit; color: #d8dde6; background: none; border: 0; padding: 4px 10px; cursor: pointer; position: relative; isolation: isolate; }
+  .wb button::before { content: ''; position: absolute; inset: 0; z-index: -1; border: 6px solid transparent; border-image: url(ui/chip.png) 6 fill stretch; filter: brightness(0.32); }
+  .wb button:hover:not(:disabled)::before { filter: brightness(0.42) sepia(0.4) hue-rotate(170deg) saturate(1.4); }
   .wb button:disabled { opacity: 0.4; cursor: default; }
-  .wb button.on { border-color: #4fc3f7; color: #fff; background: #2f3540; }
+  .wb button.on { color: #fff; }
+  .wb button.on::before { filter: brightness(0.5) sepia(0.6) hue-rotate(170deg) saturate(2); }
   .wb .close { margin-left: auto; }
   .wb .body { flex: 1; display: flex; min-height: 0; }
   .wb .col { overflow: auto; padding: 10px 14px; }

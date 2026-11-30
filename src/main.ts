@@ -7,21 +7,29 @@ import { MenuScene } from './scenes/MenuScene';
 import { unlockAudio } from './ui/sfx';
 import { GradePipeline } from './ui/look';
 
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: CONFIG.view.width,
-  height: CONFIG.view.height,
-  backgroundColor: CONFIG.view.background,
-  pixelArt: true,
-  pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  physics: { default: 'arcade', arcade: { debug: false } },
-  scene: [MenuScene, HubScene, GameScene, GameOverScene], // the first one starts
-});
+function start(): void {
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: CONFIG.view.width,
+    height: CONFIG.view.height,
+    backgroundColor: CONFIG.view.background,
+    pixelArt: true,
+    pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    physics: { default: 'arcade', arcade: { debug: false } },
+    scene: [MenuScene, HubScene, GameScene, GameOverScene], // the first one starts
+  });
+  // Dev-only handle for poking at the running game from the console.
+  if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
+}
 
-// Dev-only handle for poking at the running game from the console.
-if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
+// Phaser draws text once, so the heading font must be loaded before the first scene. If it fails,
+// headings fall back to monospace.
+document.fonts
+  .load('32px "Kenney Future"')
+  .catch(() => undefined)
+  .then(start);
 
 // Browsers only start audio after a user gesture.
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, unlockAudio, { capture: true });

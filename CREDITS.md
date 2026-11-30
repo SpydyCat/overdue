@@ -24,3 +24,11 @@ Tilesheets in `public/art` are copied from these packs by `node scripts/import-a
 | --- | --- | --- |
 | Kenney Tiny City (`kenney_tiny-city.zip`), kenney.nl | brick walls, concrete, wood and tile floors, cars, bins, planters | CC0 |
 | Kenney Desert Shooter Pack (`kenney_desert-shooter-pack_1.0.zip`), kenney.nl | carpet, dirt yard, desks, crates, barrels, shelves, cabinets, dropped guns | CC0 |
+
+## UI
+
+Pieces in `public/ui` are copied from this pack by the same `node scripts/import-art.mjs`. They are light grey; the game tints them dark (`look.ui` in `src/config.ts`) and stretches them as nine-slices (`UI_PIECES` in `src/data/art.ts`).
+
+| Pack (file in Assets/) | Used for | License |
+| --- | --- | --- |
+| Kenney UI Pack: Space Expansion (`kenney_ui-pack-space-expansion.zip`), kenney.nl | menu and hub buttons, contract cards, panels, reputation bar, mission banners, workbench buttons, mouse pointer, Kenney Future heading font | CC0 |

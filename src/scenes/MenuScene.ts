@@ -7,6 +7,8 @@ import { abandonMission } from '../logic/run';
 import { continueRun, exportRunLog, loadBest, loadRun, loadRunLog, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
 import { loadPresets } from '../ui/profileStore';
+import { preloadUi, uiBox } from '../ui/uiKit';
+import { UI_CURSOR, UI_FONT } from '../data/art';
 
 interface MenuItem {
   label: string;
@@ -17,7 +19,7 @@ interface MenuItem {
 /** Title screen: new run, continue run, or play a single map from a seed. */
 export class MenuScene extends Phaser.Scene {
   private items: MenuItem[] = [];
-  private rows: { box: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text; detail: Phaser.GameObjects.Text }[] = [];
+  private rows: { box: Phaser.GameObjects.NineSlice; text: Phaser.GameObjects.Text; detail: Phaser.GameObjects.Text }[] = [];
   private selected = 0;
   private notice!: Phaser.GameObjects.Text;
   private promptOpen = false;
@@ -27,8 +29,12 @@ export class MenuScene extends Phaser.Scene {
     super('Menu');
   }
 
+  preload(): void {
+    preloadUi(this);
+  }
+
   create(): void {
-    this.input.setDefaultCursor('default');
+    this.input.setDefaultCursor(UI_CURSOR);
     stopAllLoops();
     applyGrade(this.cameras.main, CONFIG.look.menuGrade);
     this.selected = 0;
@@ -37,7 +43,7 @@ export class MenuScene extends Phaser.Scene {
     this.drawBackdrop();
 
     this.add
-      .text(W / 2, 80, 'OVERDUE', { fontFamily: 'monospace', fontSize: '64px', fontStyle: 'bold', color: '#e8ecf1' })
+      .text(W / 2, 78, 'OVERDUE', { fontFamily: UI_FONT, fontSize: '58px', color: '#e8ecf1' })
       .setOrigin(0.5);
     this.add
       .text(W / 2, 128, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
@@ -63,13 +69,10 @@ export class MenuScene extends Phaser.Scene {
     ];
     this.confirmNewUntil = 0;
     this.rows = this.items.map((item, i) => {
-      const y = 180 + i * 50;
-      const box = this.add
-        .rectangle(W / 2, y, 360, 46, 0x2a2d34)
-        .setStrokeStyle(2, 0x5a5f6b)
-        .setInteractive({ useHandCursor: true });
-      const text = this.add.text(W / 2, y - 9, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
-      const detail = this.add.text(W / 2, y + 13, item.detail, { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
+      const y = 176 + i * 54;
+      const box = uiBox(this, 'button', W / 2, y, 380, 50, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
+      const text = this.add.text(W / 2, y - 10, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
+      const detail = this.add.text(W / 2, y + 11, item.detail, { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
       // Only real mouse movement selects, so a resting cursor does not fight the arrow keys.
       box.on('pointermove', () => this.selected !== i && this.select(i));
       box.on('pointerdown', () => {
@@ -79,7 +82,7 @@ export class MenuScene extends Phaser.Scene {
       return { box, text, detail };
     });
 
-    this.notice = this.add.text(W / 2, 180 + this.items.length * 50 - 8, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
+    this.notice = this.add.text(W / 2, 176 + this.items.length * 54 - 12, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
     this.add
       .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
       .setOrigin(0.5);
@@ -100,8 +103,9 @@ export class MenuScene extends Phaser.Scene {
     this.selected = i;
     this.rows.forEach((r, j) => {
       const on = j === i;
-      r.box.setFillStyle(on ? 0x353a44 : 0x2a2d34).setStrokeStyle(2, on ? 0x4fc3f7 : 0x5a5f6b);
+      r.box.setTint(on ? CONFIG.look.ui.hover : CONFIG.look.ui.button);
       r.text.setColor(on ? '#ffffff' : '#d8dde6');
+      r.detail.setColor(on ? '#d4e2ee' : '#7c8491');
     });
   }
 

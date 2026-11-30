@@ -67,6 +67,7 @@ import { ARMOR_ZONES } from '../data/armor';
 import { accuracy, newTally, rangeBuilding, tallyHit, targetTiles, type RangeTally } from '../logic/range';
 import { loadRangeKit, saveRangeKit } from '../ui/profileStore';
 import { openWorkbench } from '../ui/workbench';
+import { preloadUi, uiBox } from '../ui/uiKit';
 
 /** Objects at or above this depth are HUD: drawn by a second camera, without the screen filters. */
 const HUD_DEPTH = 986;
@@ -395,6 +396,7 @@ export class GameScene extends Phaser.Scene {
 
   preload(): void {
     preloadArt(this);
+    preloadUi(this);
   }
 
   create(): void {
@@ -519,13 +521,28 @@ export class GameScene extends Phaser.Scene {
         fontSize: '16px',
         color: '#ffffff',
         align: 'center',
-        backgroundColor: '#000000aa',
       })
-      .setPadding(14, 8, 14, 8)
+      .setPadding(18, 12, 18, 12)
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(1000);
-    this.tweens.add({ targets: text, alpha: 0, delay: CONFIG.mission.briefingMs, duration: 600, onComplete: () => text.destroy() });
+    const glass = this.glassBehind(text);
+    this.tweens.add({
+      targets: [text, glass],
+      alpha: 0,
+      delay: CONFIG.mission.briefingMs,
+      duration: 600,
+      onComplete: () => (text.destroy(), glass.destroy()),
+    });
+  }
+
+  /** A glass panel behind a HUD text (the briefing, the result), sized to it. */
+  private glassBehind(t: Phaser.GameObjects.Text): Phaser.GameObjects.NineSlice {
+    const b = t.getBounds();
+    return uiBox(this, 'glass', b.centerX, b.centerY, b.width + 6, b.height + 6, CONFIG.look.ui.glass)
+      .setScrollFactor(0)
+      .setDepth(t.depth - 0.5)
+      .setAlpha(0.94);
   }
 
   // ---------------------------------------------------------------- setup
@@ -1227,9 +1244,8 @@ export class GameScene extends Phaser.Scene {
         fontSize: '22px',
         color: '#ffffff',
         align: 'center',
-        backgroundColor: '#000000cc',
       })
-      .setPadding(24, 16, 24, 16)
+      .setPadding(28, 22, 28, 22)
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(1001)
@@ -2511,6 +2527,7 @@ export class GameScene extends Phaser.Scene {
       .setFontSize(18)
       .setColor(ok ? '#8fe388' : '#ff6b6b')
       .setVisible(true);
+    this.glassBehind(this.banner);
   }
 
   private conductLine(): string {

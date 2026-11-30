@@ -6,6 +6,8 @@ import { scaleLabel } from '../logic/morale';
 import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
 import type { BestScore } from '../ui/runStore';
 import { stopAllLoops } from '../ui/sfx';
+import { UI_CURSOR, UI_FONT } from '../data/art';
+import { preloadUi, uiBox } from '../ui/uiKit';
 
 export interface GameOverData {
   over: GameOver;
@@ -23,10 +25,14 @@ export class GameOverScene extends Phaser.Scene {
     super('GameOver');
   }
 
+  preload(): void {
+    preloadUi(this);
+  }
+
   create(data: GameOverData): void {
     stopAllLoops();
     applyGrade(this.cameras.main, CONFIG.look.menuGrade);
-    this.input.setDefaultCursor('default');
+    this.input.setDefaultCursor(UI_CURSOR);
     const { width: W, height: H } = CONFIG.view;
     const { over, previous, isRecord, summary, history = [] } = data;
     this.add.rectangle(W / 2, H / 2, W, H, 0x120f10);
@@ -34,7 +40,7 @@ export class GameOverScene extends Phaser.Scene {
       this.add.text(x, y, s, { fontFamily: 'monospace', fontSize: `${size}px`, color, align: 'center', wordWrap: { width: W - 80 } }).setOrigin(ox, 0.5);
 
     const title = over.kind === 'evicted' ? 'EVICTED' : over.kind === 'shark' ? 'COLLECTED' : 'KILLED';
-    t(W / 2, 56, title, 44, '#ff6b6b');
+    t(W / 2, 58, title, 44, '#ff6b6b').setFontFamily(UI_FONT);
     t(W / 2, 100, over.cause, 14, '#d8dde6');
     t(W / 2, 150, `${over.daysSurvived}`, 52, '#ffffff');
     t(W / 2, 188, `day${over.daysSurvived === 1 ? '' : 's'} survived${summary?.daily ? `  ·  daily run ${summary.daily}` : ''}`, 15, '#8b93a1');
@@ -44,6 +50,7 @@ export class GameOverScene extends Phaser.Scene {
     // ---- recap
     if (summary) {
       const left = 120;
+      uiBox(this, 'panel', W / 2, 314, W - 180, 148, CONFIG.look.ui.panel);
       const lines = [
         `Jobs done ${summary.jobs.done}, failed ${summary.jobs.failed}, aborted ${summary.jobs.aborted}`,
         `Earned ${money(summary.earned)}  ·  ended with ${money(summary.cash)}`,

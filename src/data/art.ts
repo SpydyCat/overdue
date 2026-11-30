@@ -88,3 +88,29 @@ export const COVER = {
   single: ['c:109', 'd:202', 'd:220', 'c:118'] as TileRef[],
   block: ['d:220', 'd:221', 'd:221', 'd:220'] as TileRef[], // 2 x 2: top-left, top-right, bottom-left, bottom-right
 };
+
+/**
+ * UI pieces (public/ui, from the Kenney UI Pack: Space Expansion). They are light grey; the game
+ * tints them dark (config look.ui) and stretches them as nine-slices. `slice` is the border that
+ * does not stretch, in source pixels: [left, right, top, bottom].
+ */
+export const UI_PIECES = {
+  button: { key: 'ui-button', file: 'ui/button.png', slice: [14, 14, 12, 14] }, // screws, deeper bottom edge
+  chip: { key: 'ui-chip', file: 'ui/chip.png', slice: [6, 6, 6, 6] }, // small buttons, no screws
+  panel: { key: 'ui-panel', file: 'ui/panel.png', slice: [14, 14, 14, 14] },
+  glass: { key: 'ui-glass', file: 'ui/glass.png', slice: [16, 16, 16, 16] },
+  track: { key: 'ui-bar-track', file: 'ui/bar_track.png', slice: [5, 5, 5, 5] },
+  barRed: { key: 'ui-bar-red', file: 'ui/bar_red.png', slice: [5, 5, 5, 5] },
+  barBlue: { key: 'ui-bar-blue', file: 'ui/bar_blue.png', slice: [5, 5, 5, 5] },
+  // Cards with a 22 px coloured header band.
+  cardGreen: { key: 'ui-card-green', file: 'ui/card_green.png', slice: [14, 14, 26, 14] },
+  cardYellow: { key: 'ui-card-yellow', file: 'ui/card_yellow.png', slice: [14, 14, 26, 14] },
+  cardRed: { key: 'ui-card-red', file: 'ui/card_red.png', slice: [14, 14, 26, 14] },
+} as const satisfies Record<string, { key: string; file: string; slice: readonly [number, number, number, number] }>;
+
+export type UiPiece = keyof typeof UI_PIECES;
+
+/** The mouse pointer on menus and the workbench (CSS cursor value: image, hotspot, fallback). */
+export const UI_CURSOR = 'url(ui/cursor.png) 3 2, default';
+/** Display font for big headings (all capitals); body text stays monospace. Loaded in index.html. */
+export const UI_FONT = '"Kenney Future", monospace';
