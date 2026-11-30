@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SOUNDS, shotSound, type SoundId } from '../src/data/sounds';
+import { PENDING_RECORDINGS, SOUNDS, shotSound, type SoundId } from '../src/data/sounds';
 import { computeStats, starterBuild } from '../src/logic/weapons';
 
 import manifestJson from '../public/audio/manifest.json';
@@ -9,8 +9,12 @@ const manifest = manifestJson as Record<string, string[]>;
 const files = new Set(Object.keys(import.meta.glob('../public/audio/*')).map((p) => p.split('/').pop()!));
 
 describe('sound files', () => {
-  it('every sound has at least one recording, and every file exists', () => {
-    for (const id of Object.keys(SOUNDS)) {
+  it('every sound has at least one recording (except those listed as pending), and every file exists', () => {
+    for (const id of Object.keys(SOUNDS) as SoundId[]) {
+      if (PENDING_RECORDINGS.includes(id)) {
+        expect(manifest[id], `${id} has a recording now: take it off PENDING_RECORDINGS`).toBeUndefined();
+        continue;
+      }
       expect(manifest[id]?.length, id).toBeGreaterThan(0);
       for (const f of manifest[id]) expect(files.has(f), f).toBe(true);
     }

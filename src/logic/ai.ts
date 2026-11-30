@@ -247,6 +247,7 @@ function backToCalm(g: Guard): void {
 /** A guard hears a noise. Alert guards only care about noises you made. */
 export function hearNoise(g: Guard, noise: Noise, cfg: AiConfig): boolean {
   if (!g.char.alive || isBroken(g) || dist(g.char.pos, noise.pos) > noise.radius) return false;
+  if (g.type.neutral && g.state !== 'alert') return false;
   if (g.state === 'alert') {
     if (!g.seesTarget && noise.source === 'player') g.lastKnown = { ...noise.pos };
     return true;
@@ -533,7 +534,8 @@ export function updateGuard(
   g.stateTime += dt;
 
   // ---- perception
-  const sees = target.alive && guardCanSee(g, target.pos, world, cfg);
+  // Neutral people (the smugglers) leave you alone until someone starts a fight.
+  const sees = target.alive && !(g.type.neutral && g.state !== 'alert') && guardCanSee(g, target.pos, world, cfg);
   g.seesTarget = sees;
   if (isBroken(g)) return updateBroken(g, world, cfg, dt);
   if (sees) {

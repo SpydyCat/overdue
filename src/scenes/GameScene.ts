@@ -89,7 +89,7 @@ const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', stoma
 /** The firing range is not a contract: this seed only names it (and seeds its combat randomness). */
 const RANGE_SEED: SeedInfo = { base: 'RANGE', difficulty: 'ESY', mission: 'SSNT', params: [] };
 
-type SceneMode = 'single' | 'run' | 'range';
+export type SceneMode = 'single' | 'run' | 'range' | 'raid';
 
 /** A thrown grenade, in the air or on the floor, until it goes off. */
 interface Grenade {
@@ -110,7 +110,7 @@ const STATE_COLOR: Record<GuardState, number> = {
 };
 
 /** A guard (or the assassination target) plus its Phaser objects. */
-interface EnemyView {
+export interface EnemyView {
   guard: Guard;
   view: Phaser.GameObjects.Container;
   gfx: Phaser.GameObjects.Graphics;
@@ -125,7 +125,7 @@ interface EnemyView {
 }
 
 /** One of your two guns in a mission. */
-interface PlayerGun {
+export interface PlayerGun {
   kind: WeaponKind;
   build: Build;
   stats: WeaponStats;
@@ -191,132 +191,132 @@ function applyMeleeHit(c: Character, kind: ZoneDef['kind'], zoneId: string, rng:
 }
 
 export class GameScene extends Phaser.Scene {
-  private seed!: SeedInfo;
-  private room!: Room;
-  private rng!: Rng;
-  private doors: DoorView[] = [];
-  private blockers: Rect[] = []; // walls plus closed doors: what stops sight and bullets
-  private mission!: Mission;
+  protected seed!: SeedInfo;
+  protected room!: Room;
+  protected rng!: Rng;
+  protected doors: DoorView[] = [];
+  protected blockers: Rect[] = []; // walls plus closed doors: what stops sight and bullets
+  protected mission!: Mission;
   /** Intel missions: the item lying in the objective room, until picked up. */
-  private intelView: Phaser.GameObjects.Container | null = null;
-  private hostage: HostageView | null = null;
-  private equipment: EquipmentView | null = null;
+  protected intelView: Phaser.GameObjects.Container | null = null;
+  protected hostage: HostageView | null = null;
+  protected equipment: EquipmentView | null = null;
   /** Seconds E has been held on the current interaction (planting, untying). */
-  private holdTime = 0;
-  private holdGfx!: Phaser.GameObjects.Graphics;
-  private keyE!: Phaser.Input.Keyboard.Key;
-  private exitPad: Phaser.GameObjects.Rectangle | null = null;
-  private exitArmed = false;
-  private resultShown = false;
-  private promptOpen = false;
+  protected holdTime = 0;
+  protected holdGfx!: Phaser.GameObjects.Graphics;
+  protected keyE!: Phaser.Input.Keyboard.Key;
+  protected exitPad: Phaser.GameObjects.Rectangle | null = null;
+  protected exitArmed = false;
+  protected resultShown = false;
+  protected promptOpen = false;
   /**
    * 'single': one map from a seed. 'run': a contract in a run, which reports back to the run.
    * 'range': the firing range, with targets to shoot and the workbench on Tab (every part free).
    */
-  private mode: SceneMode = 'single';
-  private tally: RangeTally = newTally();
-  private targetArmor = 0; // range: armor tier every target wears (0 = none)
-  private targetFacing = 0; // range: index into TARGET_FACINGS
-  private targetData = new Map<EnemyView, RangeTargetData & { home: Vec2; downFor: number }>();
-  private benchOpen = false;
-  private escArmedAt = -Infinity; // run mode: Esc twice within a moment to walk away
-  private combat!: CombatConfig;
-  private world!: AiWorld;
-  private keys!: WasdKeys;
-  private elapsed = 0;
+  protected mode: SceneMode = 'single';
+  protected tally: RangeTally = newTally();
+  protected targetArmor = 0; // range: armor tier every target wears (0 = none)
+  protected targetFacing = 0; // range: index into TARGET_FACINGS
+  protected targetData = new Map<EnemyView, RangeTargetData & { home: Vec2; downFor: number }>();
+  protected benchOpen = false;
+  protected escArmedAt = -Infinity; // run mode: Esc twice within a moment to walk away
+  protected combat!: CombatConfig;
+  protected world!: AiWorld;
+  protected keys!: WasdKeys;
+  protected elapsed = 0;
 
-  private player!: Character;
-  private kit: Kit | null = null; // run mode: your weapons, ammo and armor
-  private guns: Partial<Record<WeaponKind, PlayerGun>> = {};
-  private hand: WeaponKind = 'pistol';
-  private sneaking = false;
-  private sprinting = false;
-  private aimT = 0; // 0..1, how settled the aim is while holding right mouse
-  private stillFor = 0; // s standing still (bipods)
-  private stepTimer = 0;
-  private meleeCooldown = 0;
-  private armorPen = { speedMul: 1, noiseMul: 1, swayMul: 1 };
-  private lightGfx!: Phaser.GameObjects.Graphics;
-  private lightMap: LightMap | null = null;
-  private beamPoly: Vec2[] | null = null;
-  private visionPoly: Vec2[] | null = null;
+  protected player!: Character;
+  protected kit: Kit | null = null; // run mode: your weapons, ammo and armor
+  protected guns: Partial<Record<WeaponKind, PlayerGun>> = {};
+  protected hand: WeaponKind = 'pistol';
+  protected sneaking = false;
+  protected sprinting = false;
+  protected aimT = 0; // 0..1, how settled the aim is while holding right mouse
+  protected stillFor = 0; // s standing still (bipods)
+  protected stepTimer = 0;
+  protected meleeCooldown = 0;
+  protected armorPen = { speedMul: 1, noiseMul: 1, swayMul: 1 };
+  protected lightGfx!: Phaser.GameObjects.Graphics;
+  protected lightMap: LightMap | null = null;
+  protected beamPoly: Vec2[] | null = null;
+  protected visionPoly: Vec2[] | null = null;
   /** Shots and blasts in a blackout: they punch through the darkness for a moment. */
-  private darkFlashes: { pos: Vec2; radius: number; ms: number; left: number }[] = [];
-  private playerProxy!: Phaser.GameObjects.Arc;
-  private playerBody!: Phaser.Physics.Arcade.Body;
-  private playerView!: Phaser.GameObjects.Container;
-  private playerGfx!: Phaser.GameObjects.Graphics;
-  private shotBuffer = 0; // s left in which a click still fires once the gun can
+  protected darkFlashes: { pos: Vec2; radius: number; ms: number; left: number }[] = [];
+  protected playerProxy!: Phaser.GameObjects.Arc;
+  protected playerBody!: Phaser.Physics.Arcade.Body;
+  protected playerView!: Phaser.GameObjects.Container;
+  protected playerGfx!: Phaser.GameObjects.Graphics;
+  protected shotBuffer = 0; // s left in which a click still fires once the gun can
 
-  private enemies: EnemyView[] = [];
-  private civilians: CivilianView[] = [];
-  private recon: string[] = []; // recon bought for this contract
-  private upgrades: string[] = []; // upgrades owned this run
-  private worldScale = 1; // < 1 during a slow-motion burst (you are not slowed)
-  private slowFor = 0;
-  private slowCooldown = 0;
-  private pulseFor = 0;
-  private pulseCooldown = 0;
-  private decoys = 0;
-  private dressingUsed = false;
+  protected enemies: EnemyView[] = [];
+  protected civilians: CivilianView[] = [];
+  protected recon: string[] = []; // recon bought for this contract
+  protected upgrades: string[] = []; // upgrades owned this run
+  protected worldScale = 1; // < 1 during a slow-motion burst (you are not slowed)
+  protected slowFor = 0;
+  protected slowCooldown = 0;
+  protected pulseFor = 0;
+  protected pulseCooldown = 0;
+  protected decoys = 0;
+  protected dressingUsed = false;
   /** The gadget slot (G): what is in it, uses left this mission, and consumables used. */
-  private gadget: string | null = null;
-  private gadgetLeft = 0;
-  private gadgetUsed = 0;
-  private taserCooldown = 0;
-  private medHold = 0; // s G has been held with a medkit
-  private keyG!: Phaser.Input.Keyboard.Key;
-  private grenades: Grenade[] = [];
-  private blindFor = 0; // s left dazzled by your own flashbang
-  private blindRect!: Phaser.GameObjects.Rectangle;
-  private timeLeft: number | null = null; // TIME modifier
-  private loudShots = 0; // for heat
-  private hasRevive = false; // run mode: a single-use revive in your pocket
-  private usedRevive = false;
-  private aborted = false; // left at the exit before finishing
-  private alarmSounded = false;
-  private darkRT: Phaser.GameObjects.RenderTexture | null = null;
+  protected gadget: string | null = null;
+  protected gadgetLeft = 0;
+  protected gadgetUsed = 0;
+  protected taserCooldown = 0;
+  protected medHold = 0; // s G has been held with a medkit
+  protected keyG!: Phaser.Input.Keyboard.Key;
+  protected grenades: Grenade[] = [];
+  protected blindFor = 0; // s left dazzled by your own flashbang
+  protected blindRect!: Phaser.GameObjects.Rectangle;
+  protected timeLeft: number | null = null; // TIME modifier
+  protected loudShots = 0; // for heat
+  protected hasRevive = false; // run mode: a single-use revive in your pocket
+  protected usedRevive = false;
+  protected aborted = false; // left at the exit before finishing
+  protected alarmSounded = false;
+  protected darkRT: Phaser.GameObjects.RenderTexture | null = null;
   /** Your vision: a dark layer over the map with the cone you can see cut out of it. */
-  private fogRect!: Phaser.GameObjects.Rectangle;
-  private fogMaskGfx!: Phaser.GameObjects.Graphics;
+  protected fogRect!: Phaser.GameObjects.Rectangle;
+  protected fogMaskGfx!: Phaser.GameObjects.Graphics;
   /** Walls, cover and doors only draw where you can see them (your view pushed out a tile). */
-  private wallMaskGfx!: Phaser.GameObjects.Graphics;
-  private seen = new Set<Character>(); // people you can see this frame
-  private revealAll = false; // the result screen shows everyone
-  private lightBrush!: Phaser.GameObjects.Graphics;
-  private rainGfx: Phaser.GameObjects.Graphics | null = null;
-  private fxGfx!: Phaser.GameObjects.Graphics; // pulse outlines, thermal, decoys
-  private mapOpen = false;
-  private mapGfx!: Phaser.GameObjects.Graphics;
-  private bodyGfx!: Phaser.GameObjects.Graphics;
-  private objectiveRoomRect: Rect | null = null;
-  private civWorld!: CivilianWorld;
+  protected wallMaskGfx!: Phaser.GameObjects.Graphics;
+  protected seen = new Set<Character>(); // people you can see this frame
+  protected revealAll = false; // the result screen shows everyone
+  protected lightBrush!: Phaser.GameObjects.Graphics;
+  protected rainGfx: Phaser.GameObjects.Graphics | null = null;
+  protected fxGfx!: Phaser.GameObjects.Graphics; // pulse outlines, thermal, decoys
+  protected mapOpen = false;
+  protected mapGfx!: Phaser.GameObjects.Graphics;
+  protected bodyGfx!: Phaser.GameObjects.Graphics;
+  protected objectiveRoomRect: Rect | null = null;
+  protected civWorld!: CivilianWorld;
   /** Fear (-100) to Professionalism (+100): your reputation, which shapes how people react. */
-  private reputation = 0;
-  private conduct: Conduct = noConduct();
-  private knockedDown = new Set<Character>(); // enemies you have knocked down at some point
-  private mourned = new Set<Character>(); // deaths already witnessed
-  private tiedFrom = new Map<Character, 'surrender' | 'down'>();
-  private bullets: Bullet[] = [];
-  private impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
-  private drops: DroppedWeapon[] = [];
-  private noises: NoiseRing[] = [];
-  private camTarget!: Phaser.GameObjects.Zone;
+  protected reputation = 0;
+  protected conduct: Conduct = noConduct();
+  protected knockedDown = new Set<Character>(); // enemies you have knocked down at some point
+  protected mourned = new Set<Character>(); // deaths already witnessed
+  protected tiedFrom = new Map<Character, 'surrender' | 'down'>();
+  protected bullets: Bullet[] = [];
+  protected impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
+  protected drops: DroppedWeapon[] = [];
+  protected noises: NoiseRing[] = [];
+  protected camTarget!: Phaser.GameObjects.Zone;
 
-  private bulletGfx!: Phaser.GameObjects.Graphics;
-  private stainGfx!: Phaser.GameObjects.Graphics;
-  private indicatorGfx!: Phaser.GameObjects.Graphics;
-  private crosshair!: Phaser.GameObjects.Graphics;
-  private hud!: Phaser.GameObjects.Text;
-  private banner!: Phaser.GameObjects.Text;
+  protected bulletGfx!: Phaser.GameObjects.Graphics;
+  protected stainGfx!: Phaser.GameObjects.Graphics;
+  protected indicatorGfx!: Phaser.GameObjects.Graphics;
+  protected crosshair!: Phaser.GameObjects.Graphics;
+  protected hud!: Phaser.GameObjects.Text;
+  protected banner!: Phaser.GameObjects.Text;
 
-  private debugText!: Phaser.GameObjects.Text;
-  private debugGfx!: Phaser.GameObjects.Graphics;
-  private debugVisible: boolean = CONFIG.debug.startVisible;
-  private lastHit: { target: string; res: HitResolution } | null = null;
+  protected debugText!: Phaser.GameObjects.Text;
+  protected debugGfx!: Phaser.GameObjects.Graphics;
+  protected debugVisible: boolean = CONFIG.debug.startVisible;
+  protected lastHit: { target: string; res: HitResolution } | null = null;
 
-  constructor() {
-    super('Game');
+  constructor(key = 'Game') {
+    super(key);
   }
 
   init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[] }): void {
@@ -357,7 +357,7 @@ export class GameScene extends Phaser.Scene {
     this.decoys = this.upgrades.includes('decoy') ? CONFIG.upgrades.decoy.charges : 0;
     this.escArmedAt = -Infinity;
     // Keep the address bar in sync so a reload, or a copied link, gives the same building.
-    if (this.mode !== 'range') {
+    if (this.mode === 'single' || this.mode === 'run') {
       const url = new URL(window.location.href);
       url.searchParams.set('seed', formatSeed(this.seed));
       window.history.replaceState(null, '', url);
@@ -418,7 +418,7 @@ export class GameScene extends Phaser.Scene {
       wounds: CONFIG.wounds,
       ballistics: CONFIG.ballistics,
     };
-    const building = this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed);
+    const building = this.makeBuilding();
     this.objectiveRoomRect = null;
     const r = building.rooms[building.objectiveRoom];
     if (r) {
@@ -495,8 +495,24 @@ export class GameScene extends Phaser.Scene {
     this.showBriefing();
   }
 
+  /** The map to play on. The raid scene builds a wasteland instead. */
+  protected makeBuilding(): Building {
+    return this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed);
+  }
+
+  /** Extra multipliers the raid scene applies (load, heat); 1 here. */
+  protected extraSpeedMul(): number {
+    return 1;
+  }
+  protected extraSwayMul(): number {
+    return 1;
+  }
+  protected extraVisionMul(): number {
+    return 1;
+  }
+
   /** Contract modifiers: blackout, rain, extra guards (already in the building) and time limit. */
-  private setupModifiers(rooms: number): void {
+  protected setupModifiers(rooms: number): void {
     const params = this.seed.params;
     this.fxGfx = this.add.graphics().setDepth(985);
     if (params.includes('TIME')) this.timeLeft = CONFIG.modifiers.time.base + CONFIG.modifiers.time.perRoom * rooms;
@@ -516,7 +532,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', stopAllLoops);
   }
 
-  private showBriefing(): void {
+  protected showBriefing(): void {
     const title =
       this.mode === 'range'
         ? 'FIRING RANGE\nTab: build your weapons (every part free) and save presets'
@@ -543,7 +559,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A glass panel behind a HUD text (the briefing, the result), sized to it. */
-  private glassBehind(t: Phaser.GameObjects.Text): Phaser.GameObjects.NineSlice {
+  protected glassBehind(t: Phaser.GameObjects.Text): Phaser.GameObjects.NineSlice {
     const b = t.getBounds();
     return uiBox(this, 'glass', b.centerX, b.centerY, b.width + 6, b.height + 6, CONFIG.look.ui.glass)
       .setScrollFactor(0)
@@ -553,7 +569,7 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- setup
 
-  private seedFromUrl(): SeedInfo | null {
+  protected seedFromUrl(): SeedInfo | null {
     const text = new URLSearchParams(window.location.search).get('seed');
     if (!text) return null;
     const parsed = parseSeedString(text);
@@ -561,11 +577,11 @@ export class GameScene extends Phaser.Scene {
     return parsed.ok ? parsed.seed : null;
   }
 
-  private loadSeed(seed: SeedInfo): void {
+  protected loadSeed(seed: SeedInfo): void {
     this.scene.restart({ seed });
   }
 
-  private openPrompt(): void {
+  protected openPrompt(): void {
     if (this.promptOpen) return;
     this.promptOpen = true;
     const kb = this.input.keyboard!;
@@ -587,7 +603,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private createDoors(): Phaser.Physics.Arcade.StaticGroup {
+  protected createDoors(): Phaser.Physics.Arcade.StaticGroup {
     const group = this.physics.add.staticGroup();
     for (const door of this.room.doors) {
       const r = door.rect;
@@ -603,7 +619,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Put the mission's objective on the objective spot the generator chose. */
-  private createObjective(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
+  protected createObjective(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const at = this.room.objective;
     if (!at) throw new Error('building has no objective spot');
     const type = missionType(this.seed.mission);
@@ -662,16 +678,16 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateBlockers(): void {
+  protected updateBlockers(): void {
     this.blockers = [...this.room.walls, ...this.doors.filter((d) => !d.open).map((d) => d.door.rect)];
   }
 
   /** Sound volume for something at a point, by distance from you. */
-  private heard(at: Vec2): number {
+  protected heard(at: Vec2): number {
     return atDistance(Math.hypot(at.x - this.player.pos.x, at.y - this.player.pos.y));
   }
 
-  private setDoor(d: DoorView, open: boolean): void {
+  protected setDoor(d: DoorView, open: boolean): void {
     if (d.open !== open) sfx.door(open, this.heard(d.door.centre));
     if (d.open === open) return;
     d.open = open;
@@ -681,7 +697,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** E: open or close the nearest door in reach, unless someone is standing in it. */
-  private toggleNearestDoor(): void {
+  protected toggleNearestDoor(): void {
     if (!this.player.alive) return;
     let best: DoorView | null = null;
     let bestD: number = CONFIG.doors.interactRadius;
@@ -698,7 +714,7 @@ export class GameScene extends Phaser.Scene {
     this.setDoor(best, !best.open);
   }
 
-  private makeAiWorld(): AiWorld {
+  protected makeAiWorld(): AiWorld {
     const ts = CONFIG.tileSize;
     const clearance = CONFIG.pathfinding.clearance;
     return {
@@ -735,7 +751,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** The closest point on the edge of the map: where anyone fleeing heads. */
-  private nearestExit(from: Vec2): Vec2 | null {
+  protected nearestExit(from: Vec2): Vec2 | null {
     let best: Vec2 | null = null;
     let bestD = Infinity;
     for (const e of this.room.exits) {
@@ -745,7 +761,7 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  private createCivilians(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
+  protected createCivilians(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     this.civWorld = {
       findPath: (a, b) => this.world.findPath(a, b),
       randomFloorNear: (c, r) => this.world.randomFloorNear(c, r),
@@ -773,7 +789,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private createPlayer(walls: Phaser.Physics.Arcade.StaticGroup): void {
+  protected createPlayer(walls: Phaser.Physics.Arcade.StaticGroup): void {
     const p = CONFIG.player;
     // In a run you bring your own kit; a single map uses the starter guns with plenty of ammo.
     const kit = this.kit ?? newKit(CONFIG.shop);
@@ -818,7 +834,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Your two guns from the kit (or the starter guns on a single map), loaded and ready. */
-  private loadGuns(): void {
+  protected loadGuns(): void {
     const kit = this.kit ?? newKit(CONFIG.shop);
     for (const kind of ['rifle', 'pistol'] as WeaponKind[]) {
       const build = this.kit ? kit.builds[kind] : starterBuild(kind);
@@ -837,7 +853,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Guards: each one's tier (from the building) sets how they fight, what they carry and their colours. */
-  private createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
+  protected createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const base = ENEMY_TYPES[CONFIG.enemy.type];
     const kit = ENEMY_KITS[this.seed.difficulty];
     this.room.guards.forEach((spawn, i) => {
@@ -856,14 +872,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A weapon from the difficulty's enemy kit (or a tier's own list), built from the same parts as yours. */
-  private enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): { name: string; stats: WeaponStats } {
+  protected enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): { name: string; stats: WeaponStats } {
     const preset = ENEMY_WEAPONS[this.rng.weighted(weapons, ([, w]) => w)[0]];
     const base = starterBuild(preset.weapon);
     const build: Build = { ...base, parts: { ...base.parts, ...preset.parts }, barrelIn: preset.barrelIn ?? base.barrelIn, ammo: preset.ammo };
     return { name: preset.name, stats: computeStats(build) };
   }
 
-  private spawnEnemy(
+  protected spawnEnemy(
     spawn: { pos: Vec2; facing: number; route: Vec2[] },
     type: EnemyTypeData,
     name: string,
@@ -914,7 +930,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- the firing range
 
   /** Unarmed dummies at set distances, wearing the range's chosen armor tier. */
-  private createTargets(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
+  protected createTargets(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const ts = CONFIG.tileSize;
     const unarmed = { name: 'none', stats: computeStats(starterBuild('pistol')) };
     targetTiles().forEach(([c, r], i) => {
@@ -931,12 +947,12 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private targetArmorSet(): ArmorSet {
+  protected targetArmorSet(): ArmorSet {
     return this.targetArmor > 0 ? armorSet(ARMOR_ZONES.map((z) => ({ id: `${z}_${this.targetArmor}` }))) : {};
   }
 
   /** A target stands back up: fresh, unhurt, in fresh armor, back where it started (movers keep going). */
-  private resetTarget(e: EnemyView): void {
+  protected resetTarget(e: EnemyView): void {
     const d = this.targetData.get(e)!;
     const pos = d.mover ? { ...e.guard.char.pos } : { ...d.home };
     const char = makeCharacter(e.guard.char.id, 'enemy', pos, TARGET_FACINGS[this.targetFacing].angle, CONFIG.enemy.hitRadius, e.guard.char.swayPhase, this.targetArmorSet());
@@ -950,7 +966,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Range targets do not think: they stand (or walk their line), and get back up after a moment. */
-  private updateTarget(e: EnemyView, dt: number): void {
+  protected updateTarget(e: EnemyView, dt: number): void {
     const d = this.targetData.get(e);
     if (!d) return;
     const c = e.guard.char;
@@ -975,7 +991,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Change what the targets wear or which way they face: every target is reset. */
-  private cycleTargets(what: 'armor' | 'facing'): void {
+  protected cycleTargets(what: 'armor' | 'facing'): void {
     if (what === 'armor') this.targetArmor = (this.targetArmor + 1) % 5;
     else this.targetFacing = (this.targetFacing + 1) % TARGET_FACINGS.length;
     for (const e of this.enemies) this.resetTarget(e);
@@ -984,7 +1000,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Backspace on the range: targets back up, the score and the blood cleared. */
-  private resetRange(): void {
+  protected resetRange(): void {
     for (const e of this.enemies) this.resetTarget(e);
     this.tally = newTally();
     this.stainGfx.clear();
@@ -992,7 +1008,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Tab on the range: the workbench, with every part free. The guns are rebuilt when you come back. */
-  private openRangeBench(): void {
+  protected openRangeBench(): void {
     if (this.benchOpen || !this.kit) return;
     this.benchOpen = true;
     const kb = this.input.keyboard!;
@@ -1023,7 +1039,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Distance lines on the ground every few tiles from the firing line, labelled. */
-  private drawRangeMarks(): void {
+  protected drawRangeMarks(): void {
     const ts = CONFIG.tileSize;
     const { spawn, markEvery } = RANGE_LAYOUT;
     const g = this.add.graphics().setDepth(0.3);
@@ -1043,7 +1059,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private setupInput(): void {
+  protected setupInput(): void {
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = { up: kb.addKey(K.W), down: kb.addKey(K.S), left: kb.addKey(K.A), right: kb.addKey(K.D) };
@@ -1102,17 +1118,17 @@ export class GameScene extends Phaser.Scene {
     this.input.mouse?.disableContextMenu();
   }
 
-  private keySprint!: Phaser.Input.Keyboard.Key;
+  protected keySprint!: Phaser.Input.Keyboard.Key;
 
   // ---------------------------------------------------------------- your guns
 
-  private get held(): PlayerGun | null {
+  protected get held(): PlayerGun | null {
     const g = this.guns[this.hand];
     return g && this.player.armed ? g : null;
   }
 
   /** Switch weapons: the new one has to be raised before it fires. */
-  private draw(kind: WeaponKind): void {
+  protected draw(kind: WeaponKind): void {
     if (!this.player.alive || this.hand === kind) return;
     this.hand = kind;
     const g = this.guns[kind];
@@ -1125,7 +1141,7 @@ export class GameScene extends Phaser.Scene {
     this.redraw(this.player, this.playerGfx, CONFIG.colors.player);
   }
 
-  private reload(): void {
+  protected reload(): void {
     const g = this.held;
     if (!g || !this.player.alive) return;
     if (startReload(g.gun, g.stats)) {
@@ -1135,7 +1151,7 @@ export class GameScene extends Phaser.Scene {
     else if (totalRounds(g.gun) === g.gun.mag && g.gun.mag < g.stats.capacity) this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'NO AMMO', '#ff6b6b');
   }
 
-  private toggleFireMode(): void {
+  protected toggleFireMode(): void {
     const g = this.held;
     if (!g || g.stats.mode !== 'select') return;
     g.gun.auto = !g.gun.auto;
@@ -1143,7 +1159,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Bayonet (V): silent; an instant kill from behind, a normal hit from the front. */
-  private bayonetStab(): void {
+  protected bayonetStab(): void {
     const g = this.held;
     if (!g?.stats.bayonet || !this.player.alive || this.meleeCooldown > 0) return;
     const b = CONFIG.firearms.bayonet;
@@ -1179,7 +1195,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Rounds you take home, armor wear and suppressor use, for the run. */
-  private kitUsage(): KitUsage {
+  protected kitUsage(): KitUsage {
     const u: KitUsage = { roundsLeft: {}, armor: {}, suppressorShots: {} };
     for (const g of Object.values(this.guns)) {
       u.roundsLeft[g.kind] = totalRounds(g.gun);
@@ -1191,7 +1207,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Run mode, Esc: the first press warns, a second press soon after walks away from the job. */
-  private walkAway(): void {
+  protected walkAway(): void {
     if (this.resultShown) return;
     if (this.elapsed - this.escArmedAt > 2) {
       this.escArmedAt = this.elapsed;
@@ -1208,7 +1224,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Run mode, after the result screen: pay out, end the day, go to the hub or game over. */
-  private reportToRun(): void {
+  protected reportToRun(): void {
     const run = loadRun();
     if (!run?.active) {
       this.scene.start('Menu');
@@ -1230,13 +1246,20 @@ export class GameScene extends Phaser.Scene {
     continueRun(this, run);
   }
 
-  private createHud(): void {
+  protected createHud(): void {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
     this.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000);
     this.mapGfx = this.add.graphics().setScrollFactor(0).setDepth(990);
     this.blindRect = this.add.rectangle(0, 0, CONFIG.view.width, CONFIG.view.height, 0xffffff, 1).setOrigin(0).setScrollFactor(0).setDepth(989).setAlpha(0);
-    const keysHelp = this.mode === 'run' ? 'Esc x2 walk away' : this.mode === 'range' ? 'Tab workbench | T target armor  Y turn targets | Bksp reset | Esc menu' : 'Bksp restart | Esc menu';
+    const keysHelp =
+      this.mode === 'run'
+        ? 'Esc x2 walk away'
+        : this.mode === 'raid'
+          ? 'H drink  U bandage  F fast pickup | arrows + Space loot | M map | Esc x2 abandon'
+          : this.mode === 'range'
+            ? 'Tab workbench | T target armor  Y turn targets | Bksp reset | Esc menu'
+            : 'Bksp restart | Esc menu';
     this.add
       .text(
         CONFIG.view.width - 8,
@@ -1252,7 +1275,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         CONFIG.view.height - 8,
-        this.mode === 'range' ? 'FIRING RANGE\nunlimited ammo' :
+        this.mode === 'range' ? 'FIRING RANGE\nunlimited ammo' : this.mode === 'raid' ? 'DESERT RAID\nRedwell wasteland' :
         `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}` +
           (s.params.length ? `\n${s.params.map((p) => MISSION_PARAMS[p]).join(' · ')}` : '') +
           (this.mode === 'run' ? `  |  Day ${loadRun()?.day ?? '?'}` : '  |  Enter: type seed  N: new'),
@@ -1384,7 +1407,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- your vision
 
   /** How far and how wide you see right now. In a blackout only your light (or thermal) reaches. */
-  private visionCfg(): VisionConfig {
+  protected visionCfg(): VisionConfig {
     const v = CONFIG.vision;
     const ts = CONFIG.tileSize;
     const cfg: VisionConfig = { fov: (v.fov * Math.PI) / 180, range: v.range * ts, nearRadius: v.nearRadius * ts, rayStep: (v.rayStepDeg * Math.PI) / 180 };
@@ -1401,11 +1424,12 @@ export class GameScene extends Phaser.Scene {
         cfg.range = cfg.nearRadius;
       }
     }
+    cfg.range *= this.extraVisionMul();
     return cfg;
   }
 
   /** Hide everyone you cannot see and cut your view out of the fog. F1 and the result screen show all. */
-  private updateVision(): void {
+  protected updateVision(): void {
     const all = this.debugVisible || this.revealAll || !this.player.alive;
     const cfg = this.visionCfg();
     const o = this.player.pos;
@@ -1467,16 +1491,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Your aim wobble right now, in radians: the weapon's sway, wounds, armor and bipod. */
-  private swayNow(): number {
+  protected swayNow(): number {
     const g = this.held;
     if (!g) return 0;
-    let sway = g.stats.sway * this.armorPen.swayMul;
+    let sway = g.stats.sway * this.armorPen.swayMul * this.extraSwayMul();
     if (g.stats.bipod && this.stillFor >= g.stats.bipod.after) sway *= 1 + g.stats.bipod.sway;
     return aimSway(this.elapsed, sway, this.player.wounds, CONFIG.wounds, this.player.swayPhase, g.stats.woundSway);
   }
 
   /** Current spread of your held gun, full cone in degrees. */
-  private spreadNow(holdSpread = 0): number {
+  protected spreadNow(holdSpread = 0): number {
     const g = this.held;
     if (!g) return 0;
     const s = g.stats;
@@ -1489,7 +1513,7 @@ export class GameScene extends Phaser.Scene {
     return (s.spread * (1 + mods) * aimMul + g.gun.bloom) * woundSpreadMul(this.player.wounds, CONFIG.wounds);
   }
 
-  private updatePlayer(dt: number, aim: Vec2): void {
+  protected updatePlayer(dt: number, aim: Vec2): void {
     const input: MoveInput = {
       up: this.keys.up.isDown,
       down: this.keys.down.isDown,
@@ -1512,7 +1536,7 @@ export class GameScene extends Phaser.Scene {
     const mode = this.sprinting ? pc.sprintMul : this.sneaking ? pc.sneakMul : 1;
     const weight = g ? weightSpeedMul(g.stats.weight, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg) : 1;
     const aimMul = aiming ? pc.aimMoveMul : 1 + (g?.stats.notAimingMove ?? 0);
-    const base = { ...pc, maxSpeed: pc.maxSpeed * mode * weight * aimMul * this.armorPen.speedMul };
+    const base = { ...pc, maxSpeed: pc.maxSpeed * mode * weight * aimMul * this.armorPen.speedMul * this.extraSpeedMul() };
     const params = woundedMoveParams(base, this.player.wounds, CONFIG.wounds);
     // Read back the body velocity so wall collisions (which zero it) are respected.
     const v = stepVelocity(this.playerBody.velocity, input, params, dt);
@@ -1566,7 +1590,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateEnemy(e: EnemyView, dt: number): void {
+  protected updateEnemy(e: EnemyView, dt: number): void {
     if (this.mode === 'range') return this.updateTarget(e, dt);
     const g = e.guard;
     if (!g.char.alive) {
@@ -1603,7 +1627,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Guards and the hostage open closed doors they walk into; they do not close them behind them. */
-  private openDoorsInWay(pos: Vec2, velocity: Vec2): void {
+  protected openDoorsInWay(pos: Vec2, velocity: Vec2): void {
     if (velocity.x === 0 && velocity.y === 0) return;
     for (const d of this.doors) {
       if (!d.open && Math.hypot(d.door.centre.x - pos.x, d.door.centre.y - pos.y) <= CONFIG.doors.guardOpenRadius) {
@@ -1612,7 +1636,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private allCharacters(): Character[] {
+  protected allCharacters(): Character[] {
     return [
       this.player,
       ...this.enemies.map((e) => e.guard.char),
@@ -1624,7 +1648,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- objectives
 
   /** What holding E would do right now, if anything. */
-  private interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort'; at: Vec2; seconds: number; who?: EnemyView } | null {
+  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'raid'; at: Vec2; seconds: number; who?: EnemyView } | null {
     if (!this.player.alive || this.mission.status !== 'active') return null;
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     const step = currentStep(this.mission).id;
@@ -1653,7 +1677,7 @@ export class GameScene extends Phaser.Scene {
     return null;
   }
 
-  private updateObjective(dt: number): void {
+  protected updateObjective(dt: number): void {
     // Hold E to plant or untie, with a progress ring.
     const act = this.interaction();
     this.holdGfx.clear();
@@ -1709,7 +1733,7 @@ export class GameScene extends Phaser.Scene {
     if (h) h.view.setPosition(h.char.pos.x, h.char.pos.y).setRotation(h.char.facing);
   }
 
-  private plantCharge(): void {
+  protected plantCharge(): void {
     const eq = this.equipment!;
     completeStep(this.mission, 'plant');
     eq.fuse = CONFIG.mission.fuseSeconds;
@@ -1719,7 +1743,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** The blast: loud, and it kills anyone in the open nearby, you included. */
-  private detonate(eq: EquipmentView): void {
+  protected detonate(eq: EquipmentView): void {
     const r = CONFIG.mission.blastRadius;
     const flash = this.add.circle(eq.pos.x, eq.pos.y, r, 0xffc04d, 0.8).setDepth(7);
     this.tweens.add({ targets: flash, alpha: 0, scale: 1.4, duration: 450, onComplete: () => flash.destroy() });
@@ -1742,7 +1766,7 @@ export class GameScene extends Phaser.Scene {
     completeStep(this.mission, 'detonate');
   }
 
-  private plantBug(): void {
+  protected plantBug(): void {
     const at = this.room.objective!;
     completeStep(this.mission, 'bug');
     this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(3);
@@ -1750,7 +1774,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Wipe out: done when nobody in the building is still able and willing to fight. */
-  private checkWipeout(): void {
+  protected checkWipeout(): void {
     if (currentStep(this.mission).id !== 'clear') return;
     const fighting = this.enemies.some((e) => e.guard.char.alive && !isBroken(e.guard) && e.guard.char.downFor <= 0);
     const standing = this.enemies.some((e) => e.guard.char.alive && e.guard.state !== 'tied' && e.guard.state !== 'surrender');
@@ -1760,7 +1784,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- gadgets (G)
 
   /** G pressed: throw, fire the taser. A medkit is held instead (see updateGadget). */
-  private useGadget(): void {
+  protected useGadget(): void {
     if (!this.player.alive || this.player.downFor > 0 || this.resultShown || !this.gadget) return;
     const say = (t: string) => this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, t, '#bbbbbb');
     const name = GADGET[this.gadget].name;
@@ -1770,7 +1794,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Grenade fuses, your flashbang glare, and holding G with a medkit. */
-  private updateGadget(dt: number, wdt: number): void {
+  protected updateGadget(dt: number, wdt: number): void {
     this.taserCooldown = Math.max(0, this.taserCooldown - dt);
     for (const g of this.grenades) {
       g.fuse -= wdt;
@@ -1804,7 +1828,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Throw a grenade at the cursor: it stops short of walls and goes off when the fuse runs out. */
-  private throwGrenade(kind: 'frag' | 'flash'): void {
+  protected throwGrenade(kind: 'frag' | 'flash'): void {
     const c = CONFIG.gadgets;
     const ts = CONFIG.tileSize;
     const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
@@ -1827,7 +1851,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A grenade goes off. Walls (and closed doors) shield whoever is behind them. */
-  private burst(g: Grenade): void {
+  protected burst(g: Grenade): void {
     g.view.destroy();
     const ts = CONFIG.tileSize;
     const p = g.pos;
@@ -1891,7 +1915,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** The taser: the first person along your aim, within reach and not behind a wall, drops. */
-  private fireTaser(): void {
+  protected fireTaser(): void {
     const t = CONFIG.gadgets.taser;
     if (this.taserCooldown > 0) return;
     this.taserCooldown = t.cooldown;
@@ -1932,7 +1956,7 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- upgrades
 
-  private useUpgrade(id: string): void {
+  protected useUpgrade(id: string): void {
     if (!this.player.alive || this.resultShown || !this.upgrades.includes(id)) return;
     const u = CONFIG.upgrades;
     const ts = CONFIG.tileSize;
@@ -1996,7 +2020,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Your heart: slow when wounded or in slow-mo, racing when badly hurt or down. */
-  private updateHeartbeat(): void {
+  protected updateHeartbeat(): void {
     const w = this.player.wounds;
     const hb = CONFIG.sound.heartbeat;
     const score = w.stomach * hb.stomach + w.torso * hb.torso + (w.arm + w.leg) * hb.limb;
@@ -2006,7 +2030,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Darkness, rain, the pulse, thermal sight. */
-  private drawModifiers(dt: number): void {
+  protected drawModifiers(dt: number): void {
     const ts = CONFIG.tileSize;
     const cam = this.cameras.main;
     const view = cam.worldView;
@@ -2097,7 +2121,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Tied up: out of the fight for good, and no blood spilled. */
-  private tieUp(e: EnemyView): void {
+  protected tieUp(e: EnemyView): void {
     const g = e.guard;
     this.tiedFrom.set(g.char, g.state === 'surrender' ? 'surrender' : 'down');
     if (g.char.armed) this.dropWeapon(g.char);
@@ -2112,7 +2136,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- morale and civilians
 
   /** Lower a guard's morale; they may run or surrender. */
-  private shake(e: EnemyView, amount: number): void {
+  protected shake(e: EnemyView, amount: number): void {
     if (this.mode === 'range') return; // range targets have no nerves to lose
     const g = e.guard;
     const how = shakeMorale(g, amount, this.reputation, CONFIG.morale, this.rng, this.world);
@@ -2127,7 +2151,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A fleeing enemy got off the map. */
-  private escaped(e: EnemyView): void {
+  protected escaped(e: EnemyView): void {
     if (e.guard.char.deathCause === 'escaped') return;
     e.view.setVisible(false);
     e.marker.setVisible(false);
@@ -2139,7 +2163,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Someone died: guards who saw it lose heart, civilians who saw it panic. */
-  private witnesses(victim: Character): void {
+  protected witnesses(victim: Character): void {
     const t = CONFIG.tileSize;
     for (const e of this.enemies) {
       const c = e.guard.char;
@@ -2156,7 +2180,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** You killed someone: it counts against (or for) your reputation. */
-  private recordKill(victim: Character): void {
+  protected recordKill(victim: Character): void {
     if (victim.team === 'civilian') this.conduct.civilianKills++;
     else if (victim.team === 'enemy') {
       const e = this.enemies.find((x) => x.guard.char === victim);
@@ -2166,7 +2190,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** At the end: surrenders you accepted and enemies you took down without killing. */
-  private finalConduct(): Conduct {
+  protected finalConduct(): Conduct {
     const c = { ...this.conduct };
     for (const e of this.enemies) {
       const ch = e.guard.char;
@@ -2178,7 +2202,7 @@ export class GameScene extends Phaser.Scene {
     return c;
   }
 
-  private updateCivilianView(c: CivilianView, dt: number): void {
+  protected updateCivilianView(c: CivilianView, dt: number): void {
     const ch = c.civ.char;
     if (!ch.alive || c.civ.state === 'escaped') {
       c.body.setVelocity(0, 0);
@@ -2205,7 +2229,7 @@ export class GameScene extends Phaser.Scene {
     c.marker.setPosition(ch.pos.x, ch.pos.y - 22).setText(c.civ.state === 'flee' ? 'SCREAMING' : c.civ.state === 'cower' ? 'cowering' : '');
   }
 
-  private freeHostage(): void {
+  protected freeHostage(): void {
     const h = this.hostage!;
     h.freed = true;
     h.ropes.destroy();
@@ -2214,7 +2238,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Redraw someone who was hit (or killed) and apply the consequences of a death. */
-  private afterHit(c: Character): void {
+  protected afterHit(c: Character): void {
     if (!c.alive && c.deathCause !== 'escaped' && !this.mourned.has(c)) {
       this.mourned.add(c);
       this.witnesses(c);
@@ -2263,7 +2287,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** One round leaves the barrel: random within the spread cone, plus the current sway. */
-  private fireShot(shooter: Character, s: WeaponStats, spreadDeg: number, sway: number): void {
+  protected fireShot(shooter: Character, s: WeaponStats, spreadDeg: number, sway: number): void {
     const half = ((spreadDeg / 2) * Math.PI) / 180;
     const angle = shooter.facing + sway + this.rng.range(-half, half);
     const ts = CONFIG.tileSize;
@@ -2295,7 +2319,7 @@ export class GameScene extends Phaser.Scene {
   }
 
 
-  private emitNoise(n: Noise): void {
+  protected emitNoise(n: Noise): void {
     this.noises.push({ ...n, age: 0 });
     for (const e of this.enemies) hearNoise(e.guard, n, CONFIG.ai);
     if (n.source !== 'impact') {
@@ -2305,7 +2329,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private updateBullets(dt: number): void {
+  protected updateBullets(dt: number): void {
     const chars = this.allCharacters();
     for (const b of this.bullets) {
       for (const ev of stepBullet(b, dt, this.blockers, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
@@ -2315,7 +2339,7 @@ export class GameScene extends Phaser.Scene {
     this.bullets = this.bullets.filter((b) => b.alive);
   }
 
-  private onBulletEvent(b: Bullet, ev: BulletEvent): void {
+  protected onBulletEvent(b: Bullet, ev: BulletEvent): void {
     if (this.mode === 'range' && b.ownerId === this.player.id && (ev.type === 'hit' || ev.type === 'blocked') && ev.target.team === 'enemy') {
       const outcome = ev.type === 'blocked' ? 'blocked' : ev.sedate ? 'dart' : ev.knockdown ? 'down' : ev.lethal ? 'kill' : 'wound';
       const distance = Math.hypot(ev.point.x - this.player.pos.x, ev.point.y - this.player.pos.y) / CONFIG.tileSize;
@@ -2379,7 +2403,7 @@ export class GameScene extends Phaser.Scene {
     this.afterHit(t);
   }
 
-  private dropWeapon(owner: Character): void {
+  protected dropWeapon(owner: Character): void {
     let own: PlayerGun | null = null;
     if (owner === this.player) {
       own = this.guns[this.hand] ?? null;
@@ -2404,7 +2428,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Walk over a dropped gun to take it, if you have an empty slot. */
-  private updatePickups(): void {
+  protected updatePickups(): void {
     if (!this.player.alive) return;
     const reach = CONFIG.player.pickupRadius;
     const intel = this.intelView;
@@ -2434,7 +2458,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private checkEnd(): void {
+  protected checkEnd(): void {
     const m = this.mission;
     if (m.status === 'active' && !this.player.alive && this.hasRevive && !this.usedRevive) {
       // The revive: you go down, then get back up. Once.
@@ -2468,14 +2492,14 @@ export class GameScene extends Phaser.Scene {
     this.showResult();
   }
 
-  private hostageWithYou(): boolean {
+  protected hostageWithYou(): boolean {
     const h = this.hostage;
     if (!h || !h.char.alive) return false;
     return Math.hypot(h.char.pos.x - this.player.pos.x, h.char.pos.y - this.player.pos.y) <= CONFIG.mission.hostage.extractRadius;
   }
 
   /** The fee on success; a share of it if you aborted at the exit; nothing otherwise. */
-  private missionPay(): { fee: number; total: number } {
+  protected missionPay(): { fee: number; total: number } {
     const payMulNow = CONFIG.difficulty[this.seed.difficulty].payMul;
     const bonus = modifierBonus(this.seed.params, CONFIG.modifiers.pay);
     if (this.aborted && this.player.alive) {
@@ -2486,7 +2510,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** How much attention this job drew: kills, civilians, the alarm, loud shooting. */
-  private missionHeat(): number {
+  protected missionHeat(): number {
     const h = CONFIG.heat;
     const c = this.finalConduct();
     return (
@@ -2498,7 +2522,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** One line for the HUD saying what to do next. */
-  private objectiveHint(): string {
+  protected objectiveHint(): string {
     const m = this.mission;
     if (this.equipment?.fuse != null) return `${hint(m)} ${Math.max(0, this.equipment.fuse).toFixed(1)}s`;
     if (readyToExtract(m) && this.hostage && !this.hostageWithYou()) return 'Wait for the hostage to catch up';
@@ -2511,7 +2535,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Freeze the world and show success or failure with the payout breakdown. */
-  private showResult(): void {
+  protected showResult(): void {
     this.resultShown = true;
     this.revealAll = true;
     this.updateVision();
@@ -2554,7 +2578,7 @@ export class GameScene extends Phaser.Scene {
     this.glassBehind(this.banner);
   }
 
-  private conductLine(): string {
+  protected conductLine(): string {
     const c = this.finalConduct();
     const parts = [
       `${c.combatantKills} killed`,
@@ -2566,13 +2590,13 @@ export class GameScene extends Phaser.Scene {
     return parts.join(', ');
   }
 
-  private shiftLine(): string {
+  protected shiftLine(): string {
     const shift = scaleShift(this.finalConduct(), this.mission.status === 'success', CONFIG.morality);
     if (shift === 0) return 'no change';
     return shift > 0 ? `Professionalism +${shift}` : `Fear +${-shift}`;
   }
 
-  private nameOf(id: string): string {
+  protected nameOf(id: string): string {
     if (id === this.player.id) return 'you';
     if (this.hostage && id === this.hostage.char.id) return 'the hostage';
     const e = this.enemies.find((x) => x.guard.char.id === id);
@@ -2582,7 +2606,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- drawing
 
   /** Draw a character's body zones in its local frame, bottom layer first, wounded zones in red. */
-  private redraw(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): void {
+  protected redraw(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): void {
     g.clear();
     const sorted = [...ZONES].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
@@ -2613,7 +2637,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** The gun in hand: longer for a rifle, in your chosen finish. */
-  private drawGun(g: Phaser.GameObjects.Graphics, c: Character): void {
+  protected drawGun(g: Phaser.GameObjects.Graphics, c: Character): void {
     let color: number = CONFIG.colors.weapon;
     let length = 11;
     if (c === this.player) {
@@ -2633,7 +2657,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Blood drips behind anyone bleeding from limb wounds (it never kills). */
-  private drawBleeding(dt: number): void {
+  protected drawBleeding(dt: number): void {
     for (const c of this.allCharacters()) {
       if (!c.alive || c.wounds.bleed <= 0) continue;
       if (this.rng.next() < Math.min(1, c.wounds.bleed * 0.8 * dt)) {
@@ -2647,7 +2671,7 @@ export class GameScene extends Phaser.Scene {
    * Laser: a dot where you aim, which guards within a few tiles can see and come to check.
    * Flashlight: a cone of light ahead (only a visual until dark missions arrive).
    */
-  private drawLaserAndLight(): void {
+  protected drawLaserAndLight(): void {
     const g = this.lightGfx;
     g.clear();
     this.beamPoly = null;
@@ -2693,7 +2717,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** "?" / "!" over guards and an awareness bar while they are noticing you. Always visible. */
-  private drawIndicators(): void {
+  protected drawIndicators(): void {
     const g = this.indicatorGfx;
     g.clear();
     for (const e of this.enemies) {
@@ -2727,14 +2751,14 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private splatter(p: Vec2, amount: number): void {
+  protected splatter(p: Vec2, amount: number): void {
     this.stainGfx.fillStyle(CONFIG.colors.blood, 0.7);
     for (let i = 0; i < 3 * amount; i++) {
       this.stainGfx.fillCircle(p.x + this.rng.range(-8, 8), p.y + this.rng.range(-8, 8), this.rng.range(1, 3));
     }
   }
 
-  private floatText(p: Vec2, text: string, color: string): void {
+  protected floatText(p: Vec2, text: string, color: string): void {
     const t = this.add
       .text(p.x, p.y - 10, text, { fontFamily: 'monospace', fontSize: '11px', color, stroke: '#000000', strokeThickness: 3 })
       .setOrigin(0.5)
@@ -2742,7 +2766,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: t, y: p.y - 30, alpha: 0, duration: CONFIG.feedback.floatTextMs, onComplete: () => t.destroy() });
   }
 
-  private drawBullets(): void {
+  protected drawBullets(): void {
     const g = this.bulletGfx;
     g.clear();
     for (const b of this.bullets) {
@@ -2755,7 +2779,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Crosshair whose gap shows the current spread (including arm-wound penalties). */
-  private drawCrosshair(aim: Vec2): void {
+  protected drawCrosshair(aim: Vec2): void {
     const g = this.crosshair;
     g.clear();
     const dist = Math.hypot(aim.x - this.player.pos.x, aim.y - this.player.pos.y);
@@ -2790,7 +2814,7 @@ export class GameScene extends Phaser.Scene {
    * A small body diagram above the HUD: each zone coloured by its wounds (green fine, yellow hurt,
    * red badly hurt), with a ring showing the armor on it (dark when broken).
    */
-  private drawBodyDiagram(): void {
+  protected drawBodyDiagram(): void {
     const g = this.bodyGfx;
     g.clear();
     const x = 30;
@@ -2825,7 +2849,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Floor plans (recon): the building from above, with entrances and the objective room. */
-  private drawMap(): void {
+  protected drawMap(): void {
     const g = this.mapGfx;
     g.clear();
     if (!this.mapOpen) return;
@@ -2853,7 +2877,7 @@ export class GameScene extends Phaser.Scene {
     g.fillCircle(ox + this.player.pos.x * scale, oy + this.player.pos.y * scale, 4);
   }
 
-  private updateHud(): void {
+  protected updateHud(): void {
     const w = this.player.wounds;
     const guards = this.enemies.filter((e) => !e.isTarget);
     const alive = guards.filter((e) => e.guard.char.alive).length;
@@ -2902,7 +2926,7 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  private setDebug(visible: boolean): void {
+  protected setDebug(visible: boolean): void {
     this.debugVisible = visible;
     this.debugText.setVisible(visible);
     this.debugGfx.setVisible(visible);
@@ -2910,7 +2934,7 @@ export class GameScene extends Phaser.Scene {
     else this.debugGfx.clear();
   }
 
-  private drawDebug(): void {
+  protected drawDebug(): void {
     const b = this.playerBody;
     const hit = this.lastHit
       ? `${this.lastHit.target}: ${this.lastHit.res.candidates.map((c) => `${c.id} ${c.weight.toFixed(0)}`).join(', ') || 'none'}`
@@ -3010,7 +3034,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Vision cone clipped against walls with a fan of rays. */
-  private drawCone(g: Phaser.GameObjects.Graphics, gd: Guard, color: number): void {
+  protected drawCone(g: Phaser.GameObjects.Graphics, gd: Guard, color: number): void {
     const rays = 28;
     const { fov, sightRange } = gd.type;
     const o = gd.char.pos;
@@ -3031,7 +3055,7 @@ export class GameScene extends Phaser.Scene {
    * Lighting and screen filters. The light map is skipped in a blackout (the darkness overlay does
    * that job). The HUD gets its own camera so the grade, grain and vignette leave it readable.
    */
-  private setupLook(building: Building): void {
+  protected setupLook(building: Building): void {
     const ts = CONFIG.tileSize;
     if (!this.darkRT && this.mode !== 'range') {
       const isFloor = (x: number, y: number) => {
@@ -3070,7 +3094,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A flashlight cone from `o`, cut off by walls and closed doors: `o` first, then the far edge. */
-  private beamFrom(o: Vec2, facing: number, fov: number, range: number): Vec2[] {
+  protected beamFrom(o: Vec2, facing: number, fov: number, range: number): Vec2[] {
     const pts: Vec2[] = [{ ...o }];
     const n = 12;
     for (let i = 0; i <= n; i++) {
@@ -3083,18 +3107,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A blast lights up the area for a moment. */
-  private blastLight(p: Vec2, color = 0xffc070): void {
+  protected blastLight(p: Vec2, color = 0xffc070): void {
     const b = CONFIG.look.lighting.blast;
     this.flashLight(p, b.radius * CONFIG.tileSize, b.alpha, b.ms, color);
   }
 
   /** A short-lived light: into the light map, or through the blackout darkness. */
-  private flashLight(p: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
+  protected flashLight(p: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
     if (this.lightMap) this.lightMap.flash(p, radius, alpha, ms, color);
     else if (this.darkRT) this.darkFlashes.push({ pos: { ...p }, radius: radius * 0.8, ms, left: ms });
   }
 
-  private drawFloor(art: boolean): void {
+  protected drawFloor(art: boolean): void {
     const ts = CONFIG.tileSize;
     const g = this.add.graphics().setDepth(0.2);
     if (art) {
@@ -3117,7 +3141,7 @@ export class GameScene extends Phaser.Scene {
     this.drawPads(g);
   }
 
-  private drawPads(g: Phaser.GameObjects.Graphics): void {
+  protected drawPads(g: Phaser.GameObjects.Graphics): void {
     const ts = CONFIG.tileSize;
     // Start: a faint blue square. Extraction: a green pad, dim until you have been inside.
     const s = this.room.spawn;
@@ -3144,7 +3168,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Closed: a solid panel across the gap. Open: the panel swung against the wall. */
-  private drawDoor(d: DoorView): void {
+  protected drawDoor(d: DoorView): void {
     const g = d.gfx;
     const r = d.door.rect;
     const ts = CONFIG.tileSize;

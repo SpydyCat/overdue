@@ -55,7 +55,7 @@ export function shakeMorale(
   if (!g.char.alive || isBroken(g)) return null;
   g.morale = Math.max(0, g.morale - amount);
   if (g.morale >= breakingPoint(scale, cfg, g.type.nerve)) return null;
-  const how = rng.next() < surrenderChance(scale, cfg) ? 'surrender' : 'flee';
+  const how = rng.next() < surrenderChance(scale, cfg) * (g.type.nerve?.surrenderMul ?? 1) ? 'surrender' : 'flee';
   breakGuard(g, how, world);
   return how;
 }

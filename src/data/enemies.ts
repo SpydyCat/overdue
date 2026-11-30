@@ -26,9 +26,11 @@ export interface EnemyTypeData {
   loseSightGrace: number; // s they keep reaction "primed" after losing sight
   tactics?: Tactics; // unset: the old behaviour (stand and shoot, rush your last position)
   /** Morale breaking point multipliers (see data/enemyTiers.ts nerve). */
-  nerve?: { breakMul: number; scaleMul: number };
+  nerve?: { breakMul: number; scaleMul: number; surrenderMul?: number };
   tier?: string; // the tier id, for display
   tierName?: string;
+  neutral?: boolean; // will not start a fight: ignores you until attacked or warned
+  flashbangs?: boolean; // throws flashbangs at where it last saw you
 }
 
 export const ENEMY_TYPES: Record<string, EnemyTypeData> = {

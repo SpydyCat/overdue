@@ -22,6 +22,36 @@ export const ENEMY_WEAPONS: Record<string, EnemyWeaponPreset> = {
     parts: { action: 'r_act_select', optic: 'r_op_holo', underbarrel: 'r_ub_vert', muzzle: 'r_mz_comp', magazine: 'r_mag_30q' },
     ammo: 'ap',
   },
+  // ---- desert extraction factions and bosses (data/extraction/world.ts)
+  old_rifle: { name: 'Worn hunting rifle', weapon: 'rifle', parts: { action: 'r_act_bolt', chambering: 'r_ch_762x51' }, ammo: 'fmj' },
+  sawnoff: { name: 'Cut-down raider carbine', weapon: 'rifle', parts: { action: 'r_act_auto', stock: 'r_stk_none' }, barrelIn: 10, ammo: 'hp' },
+  marksman: {
+    name: 'Rooftop marksman rifle',
+    weapon: 'rifle',
+    parts: { action: 'r_act_marksman', chambering: 'r_ch_762x51', barrel: 'r_bar_long', optic: 'r_op_4x' },
+    barrelIn: 20,
+    ammo: 'fmj',
+  },
+  sbr: { name: 'Syndicate short rifle', weapon: 'rifle', parts: { action: 'r_act_auto', barrel: 'r_bar_heavy', optic: 'r_op_dot', underbarrel: 'r_ub_angled' }, barrelIn: 10, ammo: 'ap' },
+  warlord_rifle: {
+    name: "Warlord's Guard rifle",
+    weapon: 'rifle',
+    parts: { action: 'r_act_select', muzzle: 'r_mz_sup', optic: 'r_op_holo', underbarrel: 'r_ub_angled', magazine: 'r_mag_30q' },
+    ammo: 'ap',
+  },
+  mayor_rifle: {
+    name: '"Mayor\'s Mercy" marksman rifle',
+    weapon: 'rifle',
+    parts: { action: 'r_act_marksman', chambering: 'r_ch_762x51', barrel: 'r_bar_long', optic: 'r_op_4x', muzzle: 'r_mz_brake', underbarrel: 'r_ub_bipod' },
+    barrelIn: 22,
+    ammo: 'ap',
+  },
+  warlord_named: {
+    name: '"Salt King" assault rifle',
+    weapon: 'rifle',
+    parts: { action: 'r_act_select', chambering: 'r_ch_300blk', muzzle: 'r_mz_suph', optic: 'r_op_thermal', underbarrel: 'r_ub_combo', magazine: 'r_mag_40' },
+    ammo: 'ap',
+  },
   merc_pdw: {
     name: 'Kestrel compact PDW',
     weapon: 'pistol',

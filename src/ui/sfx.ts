@@ -183,7 +183,21 @@ function tone(dur: number, from: number, to: number, vol: number, type: Oscillat
 /** Volume falling off with distance from the listener (px). */
 export const atDistance = (d: number, range = 900) => Math.max(0, 1 - d / range);
 
+const warned = new Set<SoundId>();
+
 export const sfx = {
+  /**
+   * A sound event by id. Recordings come from public/audio/manifest.json; one with no recording
+   * logs a warning once (so missing assets show up) and plays a soft fallback tone.
+   */
+  event(id: SoundId, vol = 1): void {
+    if (play(id, vol)) return;
+    if (!warned.has(id)) {
+      warned.add(id);
+      console.warn(`Sound "${id}" has no recording in public/audio/manifest.json`);
+    }
+    if (ctx) tone(0.12, 520, 380, 0.08 * vol, 'sine');
+  },
   /** A shot. `id` comes from shotSound(stats); noise (tiles) only shapes the synthesised fallback. */
   shot(id: SoundId, noiseTiles: number, vol = 1): void {
     if (play(id, vol)) return;

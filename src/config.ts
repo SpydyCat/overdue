@@ -523,6 +523,162 @@ export const CONFIG = {
   presets: {
     max: 40,
   },
+
+  /**
+   * Desert extraction mode (EXTRACTION.md). Content (loot, POIs, chunks, factions) lives in
+   * data/extraction/; every tunable number is here.
+   */
+  extraction: {
+    // ---- day cycle and rent
+    startingCash: 600,
+    rentBase: 400,
+    rentGrowthPerCycle: 0.1, // rent grows this much every rent cycle
+    rentCycleDays: 3,
+    rentCap: 2000, // per cycle; reached at payment 18 (day 54)
+    debtInterestPerCycle: 0.1, // debt grows this much at each rent cycle
+    // ---- death and the clinic
+    billBase: 250,
+    billPerWoundedZone: 75,
+    billKitPercent: 0.1, // of the value of the kit and loot lost
+    billKitCap: 500,
+    billMax: 1200,
+    charityCashBelow: 100, // cash under this when the bill comes: waived, a lingering wound instead
+    charityWoundDays: 2,
+    woundPrices: { arm: 60, leg: 80, torso: 120, stomach: 180 } as Record<string, number>, // per wound point
+    // ---- trading
+    traderBuyRate: 0.7, // of an item's value
+    traderBuyPerLevel: 0.02, // added per trader level above 1 (70% .. 78%)
+    traderSellMarkup: 1.2, // the trader sells at this times the value
+    debtBuyPenalty: 0.1, // while in debt the trader pays this much less
+    fenceBuyRate: 1.0, // contraband only
+    fenceGap: [2, 3] as [number, number], // days between the fence's visits
+    smugglerBuyRate: 0.5, // the Smuggler Camp stall, cash banked on the spot
+    reputationAt: 70, // Professionalism or Fear at or past this changes prices
+    profTraderBonus: 0.05,
+    fearFenceBonus: 0.1,
+    fearClinicMul: 1.1,
+    traderLevels: [0, 3000, 8000, 16000, 30000], // total sold to reach levels 1..5
+    // ---- inventory and upgrades
+    stashSlots: 12,
+    stashUpgrades: [
+      { add: 8, price: 300 },
+      { add: 8, price: 600 },
+      { add: 8, price: 1200 },
+    ],
+    backpackSlots: 8,
+    backpackUpgrades: [
+      { add: 2, price: 250 },
+      { add: 3, price: 500 },
+      { add: 3, price: 900 },
+    ],
+    canteenSips: 3,
+    canteenUpgrades: [
+      { add: 1, price: 200 },
+      { add: 1, price: 200 },
+    ],
+    freeSlots: 6, // backpack slots carried without slowing you
+    slotSpeedPenalty: 0.02, // speed lost per slot carried beyond freeSlots
+    fastPickupPrice: 150,
+    insurance: { level: 3, maxItems: 2, premium: 0.25 },
+    loanerRounds: 30, // the clinic's loaner pistol: two magazines and a spare
+    // ---- raids
+    raid: {
+      grid: 7, // chunks across
+      smallGrid: 5, // for the first raids
+      smallRaids: 3, // raids on the small map with only tier 1 POIs
+      /**
+       * Tiles per chunk side. The design says 64; Phaser keeps an object per tile per map layer,
+       * and 448 x 448 tiles is too heavy, so the default is 40 (280 tiles across a 7 x 7 map).
+       */
+      chunkTiles: 40,
+      minutes: 20, // the raid closes
+      calmSeconds: 30, // no enemies near the drop for this long
+      callSeconds: 5, // hold E in the zone to call the pickup
+      pickupSeconds: 30,
+      fastPickupSeconds: 10,
+      zoneTiles: 10, // the extraction zone is this square at the centre
+      poiCount: [5, 6] as [number, number],
+      maxHighTierInRing1: 1, // tier 3 or 4 POIs that may land next to the drop
+      reachRerolls: 30, // layouts tried before giving up on a seed
+      activeChunks: 2, // enemies further than this many chunks away are frozen
+      maxActive: 30,
+      flareRadius: 70, // tiles: squads this close come to a called pickup
+      searchSeconds: 1.2, // hold E on a container
+      interactTiles: 1.4,
+    },
+    /** Danger by ring (0 = the drop zone). Patrols per chunk and who they are. */
+    rings: [
+      { danger: 'none', patrols: [0, 0], factions: {} },
+      { danger: 'low', patrols: [0, 1], factions: { scavengers: 1 } },
+      { danger: 'medium', patrols: [1, 2], factions: { raiders: 2, scavengers: 1 } },
+      { danger: 'high', patrols: [1, 2], factions: { raiders: 5, warlord: 1 } },
+    ] as { danger: string; patrols: [number, number]; factions: Record<string, number> }[],
+    patrolSize: [2, 3] as [number, number],
+    reinforcements: {
+      waves: [3, 5, 6], // squad size for the 1st, 2nd and 3rd wave
+      loudShots: 12, // this many loud shots also calls a wave
+      cooldown: 60, // s between waves
+    },
+    // ---- hazards
+    heat: {
+      walk: 0.5, // per second
+      sprint: 1.0,
+      sprintScorching: 2.0, // sprinting at midday in scorching weather
+      still: 0.15,
+      shade: -2,
+      sip: 25,
+      max: 100,
+      tiredAt: 50, // sprinting gives less speed
+      tiredSprintMul: 0.5, // share of the sprint bonus left
+      swayAt: 75,
+      swayMul: 1.3,
+      strokeAt: 100,
+      strokeSpeedMul: 0.7,
+      strokeClearAt: 85, // heatstroke ends when you cool below this
+      armorMul: [1, 1.15, 1.4, 1.8, 2.3], // by the heaviest armor tier worn
+    },
+    time: {
+      dawn: { heat: 0.6, sight: 1.0 },
+      midday: { heat: 1.5, sight: 1.2 },
+      dusk: { heat: 0.6, sight: 0.75 },
+      night: { heat: 0.3, sight: 1.0 }, // night uses the blackout rules: flashlights matter
+    } as Record<string, { heat: number; sight: number }>,
+    storm: {
+      fromMinute: 10,
+      toMinute: 14,
+      warning: 60, // s of warning before it hits
+      closeAfter: 180, // s after onset the pickup is cancelled
+      sightMul: 0.5,
+      noiseMul: 0.5,
+      spreadMul: 1.35,
+    },
+    rumors: { scout: 100, patrol: 200, storm: 75, boss: 250 } as Record<string, number>,
+    /**
+     * The balance harness (scripts/extraction-harness.ts): bots play raids in the abstract. Death
+     * risk per POI visit for a careful player in starter kit (the design's risk column), cut by
+     * armor and a good gun, raised by untreated wounds and by greed (each POI past the second).
+     */
+    harness: {
+      risk: { oasis: 0.015, wells: 0.025, camp: 0.04, convoy: 0.05, marrow: 0.09, radar: 0.12, mine: 0.16, airfield: 0.24 } as Record<string, number>,
+      travelRisk: 0.01, // per POI visited: getting there and back
+      armorCut: 0.13, // risk cut per armor tier on the chest (and half that on the head)
+      gunCut: 0.2, // risk cut with a rifle that has had real money spent on it
+      woundRisk: 0.25, // risk added per untreated wound point (multiplier)
+      greedRisk: 0.5, // risk multiplier added per POI beyond the second
+      woundChance: 0.35, // chance a survived POI visit leaves a wound point
+      lootShare: 0.85, // share of a POI's containers a bot actually gets to
+      wildCrates: 2, // wilderness crates looted per chunk crossed on the way to a POI
+      recklessMul: 2.5, // the risk table is for careful play; charging in loud multiplies it
+    },
+    // ---- co-op (rules only until the multiplayer server exists)
+    coop: {
+      rentMul: [1, 1.5, 2.0, 2.5], // for 1..4 players
+      enemiesPerPlayer: 0.15,
+      lootPerPlayer: 0.1,
+      bagSeconds: 90,
+      downedSeconds: 20,
+    },
+  },
 } as const;
 
 export type ZoneKind = 'head' | 'chest' | 'stomach' | 'arm' | 'leg';

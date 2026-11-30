@@ -9,6 +9,8 @@ import { stopAllLoops, toggleMute } from '../ui/sfx';
 import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
 import { UI_CURSOR, UI_FONT } from '../data/art';
+import { finishRaid } from '../logic/extraction/run';
+import { loadXBest, loadXRun, saveXRun } from '../ui/extractionStore';
 
 interface MenuItem {
   label: string;
@@ -59,6 +61,16 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.continueGame(),
       },
       { label: 'Daily run', detail: `${today()}  ·  the same run for everyone today`, action: () => this.dailyRun() },
+      {
+        label: 'Desert extraction',
+        detail: (() => {
+          const x = loadXRun();
+          const best = loadXBest();
+          if (x && !x.over) return `Continue: day ${x.day} in Redwell  ·  $${Math.floor(x.cash).toLocaleString('en-US')}`;
+          return best ? `Scavenge the wasteland, pay the rent  ·  best ${best.days} days` : 'Scavenge the wasteland, pay the rent';
+        })(),
+        action: () => this.extraction(),
+      },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
       {
         label: 'Firing range',
@@ -68,9 +80,10 @@ export class MenuScene extends Phaser.Scene {
       { label: 'Export run log', detail: `${loadRunLog().length} finished runs, for balance tuning`, action: () => this.exportLog() },
     ];
     this.confirmNewUntil = 0;
+    const step = 48;
     this.rows = this.items.map((item, i) => {
-      const y = 176 + i * 54;
-      const box = uiBox(this, 'button', W / 2, y, 380, 50, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
+      const y = 164 + i * step;
+      const box = uiBox(this, 'button', W / 2, y, 380, 44, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
       const text = this.add.text(W / 2, y - 10, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
       const detail = this.add.text(W / 2, y + 11, item.detail, { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
       // Only real mouse movement selects, so a resting cursor does not fight the arrow keys.
@@ -82,7 +95,7 @@ export class MenuScene extends Phaser.Scene {
       return { box, text, detail };
     });
 
-    this.notice = this.add.text(W / 2, 176 + this.items.length * 54 - 12, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
+    this.notice = this.add.text(W / 2, 164 + this.items.length * step - 18, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
     this.add
       .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
       .setOrigin(0.5);
@@ -124,6 +137,26 @@ export class MenuScene extends Phaser.Scene {
     }
     startDailyRun();
     this.scene.start('Hub');
+  }
+
+  /** Desert extraction: continue in Redwell, or start a new run there. */
+  private extraction(): void {
+    const run = loadXRun();
+    // Quit in the middle of a raid last time: that raid counts as dying in it.
+    if (run?.raidActive) {
+      finishRaid(run, {
+        extracted: false,
+        cause: 'Walked out of a raid',
+        loadout: run.loadout,
+        wounds: run.wounds,
+        banked: 0,
+        kills: 0,
+        poisCleared: 0,
+        seconds: 0,
+      });
+      saveXRun(run);
+    }
+    this.scene.start('XHub');
   }
 
   private exportLog(): void {
