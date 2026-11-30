@@ -82,6 +82,11 @@ export interface Guard {
   escaped: boolean; // fled off the map
   fleeGoal: Vec2 | null;
   shoutTimer: number; // fleeing guards shout the alarm every few seconds
+  /**
+   * In the dark (blackout): the guard carries a flashlight and sees far only along its beam.
+   * Outside the beam it sees only as far as type.sightRange (cut short by the dark). null = lights on.
+   */
+  flashlight: { fov: number; range: number } | null;
 }
 
 export function makeGuard(
@@ -119,6 +124,7 @@ export function makeGuard(
     escaped: false,
     fleeGoal: null,
     shoutTimer: 0,
+    flashlight: null,
   };
 }
 
@@ -149,7 +155,10 @@ export function lineOfFireClear(from: Vec2, to: Vec2, others: readonly Vec2[], m
 export function guardCanSee(g: Guard, target: Vec2, world: AiWorld, cfg: AiConfig): boolean {
   const d = dist(g.char.pos, target);
   const near = d <= cfg.closeSenseRadius;
-  if (!near && !inVisionCone(g.char.pos, g.char.facing, target, g.type.fov, g.type.sightRange)) return false;
+  const inSight = inVisionCone(g.char.pos, g.char.facing, target, g.type.fov, g.type.sightRange);
+  const fl = g.flashlight;
+  const inBeam = !!fl && inVisionCone(g.char.pos, g.char.facing, target, fl.fov, fl.range);
+  if (!near && !inSight && !inBeam) return false;
   return world.los(g.char.pos, target);
 }
 

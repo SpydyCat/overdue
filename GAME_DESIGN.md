@@ -52,7 +52,7 @@ A failed job (hostage killed, walking away from the job, or quitting the game in
 
 The same rules apply to enemies, so a guard hit in the legs can be slowed rather than killed. Zone sizes, weights and effects live in the config file.
 
-**Your vision.** You see a cone ahead of you (110 degrees, 16 tiles) plus a small ring of awareness all round, both cut off by walls and closed doors. Anyone outside it is hidden; the map itself stays visible under a dark fog. In a blackout you see only what your light shows. The wall-sight pulse upgrade shows guards through walls. The debug overlay (F1) and the result screen show everyone.
+**Your vision.** You see a cone ahead of you (110 degrees, 16 tiles) plus a small ring of awareness all round, both cut off by walls and closed doors. Anyone outside it is hidden; the map itself stays visible under a dark fog. In a blackout you see only what your light shows, and so do the guards: each carries a flashlight and sees far only along its narrow beam (a couple of tiles outside it). Their beams are visible sweeping the dark, and your own flashlight or muzzle flash gives you away from further off. The wall-sight pulse upgrade shows guards through walls. The debug overlay (F1) and the result screen show everyone.
 
 **Enemy AI.** Vision cones with line-of-sight blocked by walls and doors. States: idle or patrol, suspicious (heard noise), alert (saw player), search. Alerted enemies alert nearby allies.
 

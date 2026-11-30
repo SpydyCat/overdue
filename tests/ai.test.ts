@@ -48,6 +48,28 @@ function run(g: Guard, target: { pos: Vec2; alive: boolean }, seconds: number, w
   return fired;
 }
 
+describe('guard flashlight (blackout)', () => {
+  const dark = (facing = 0) => {
+    const g = guardAt({ x: 0, y: 0 }, facing);
+    g.type = { ...type, sightRange: 60 };
+    g.flashlight = { fov: (40 * Math.PI) / 180, range: 300 };
+    return g;
+  };
+  it('sees far along the beam', () => {
+    expect(guardCanSee(dark(), { x: 280, y: 0 }, openWorld(), AI)).toBe(true);
+  });
+  it('does not see far outside the beam, even inside its normal cone', () => {
+    // 45 degrees off: inside the 110 degree cone, outside the 40 degree beam, beyond dark sight.
+    expect(guardCanSee(dark(), { x: 150, y: 150 }, openWorld(), AI)).toBe(false);
+  });
+  it('still sees close by outside the beam', () => {
+    expect(guardCanSee(dark(), { x: 35, y: 35 }, openWorld(), AI)).toBe(true);
+  });
+  it('the beam does not go through walls', () => {
+    expect(guardCanSee(dark(), { x: 280, y: 0 }, { ...openWorld(), los: () => false }, AI)).toBe(false);
+  });
+});
+
 describe('vision', () => {
   it('cone checks angle and range', () => {
     expect(inVisionCone({ x: 0, y: 0 }, 0, { x: 100, y: 10 }, type.fov, 380)).toBe(true);

@@ -462,7 +462,12 @@ export class GameScene extends Phaser.Scene {
     if (params.includes('TIME')) this.timeLeft = CONFIG.modifiers.time.base + CONFIG.modifiers.time.perRoom * rooms;
     if (params.includes('BLKT')) {
       // Guards see less far in the dark; each gets its own copy of their type to change.
-      for (const e of this.enemies) e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
+      // Guards carry flashlights: far sight along the beam, very little outside it.
+      const fl = CONFIG.modifiers.blackout.guardFlashlight;
+      for (const e of this.enemies) {
+        e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
+        e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
+      }
       this.darkRT = this.add.renderTexture(0, 0, CONFIG.view.width, CONFIG.view.height).setOrigin(0).setScrollFactor(0).setDepth(980);
       this.lightBrush = this.make.graphics({}, false);
     }
@@ -1790,6 +1795,17 @@ export class GameScene extends Phaser.Scene {
       g.fillStyle(0xffffff, 1);
       const o = this.player.pos;
       g.fillCircle(sx(o.x), sy(o.y), b.lightRadius * ts);
+      // Guards' flashlight beams: you see them sweep the rooms (light shows through the dark,
+      // so a beam behind a doorway warns you before the guard rounds the corner).
+      for (const e of this.enemies) {
+        const c = e.guard.char;
+        const fl = e.guard.flashlight;
+        if (!fl || !c.alive || c.downFor > 0 || e.guard.state === 'tied' || e.guard.escaped) continue;
+        const beam = this.beamFrom(c.pos, c.facing, fl.fov, fl.range);
+        g.fillStyle(0xffffff, 0.75);
+        g.fillPoints(beam.map((p) => ({ x: sx(p.x), y: sy(p.y) })), true);
+        g.fillStyle(0xffffff, 1);
+      }
       const held = this.held;
       if (held?.stats.flashlight && this.player.alive) {
         const a = this.player.facing;
@@ -2781,6 +2797,19 @@ export class GameScene extends Phaser.Scene {
     split();
     this.events.on(Phaser.Scenes.Events.PRE_RENDER, split);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.PRE_RENDER, split));
+  }
+
+  /** A flashlight cone from `o`, cut off by walls and closed doors: `o` first, then the far edge. */
+  private beamFrom(o: Vec2, facing: number, fov: number, range: number): Vec2[] {
+    const pts: Vec2[] = [{ ...o }];
+    const n = 12;
+    for (let i = 0; i <= n; i++) {
+      const ang = facing - fov / 2 + (fov * i) / n;
+      const end = { x: o.x + Math.cos(ang) * range, y: o.y + Math.sin(ang) * range };
+      const t = segmentWallsT(o, end, this.blockers) ?? 1;
+      pts.push({ x: o.x + (end.x - o.x) * t, y: o.y + (end.y - o.y) * t });
+    }
+    return pts;
   }
 
   /** A blast lights up the area for a moment. */

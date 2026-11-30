@@ -304,7 +304,8 @@ export const CONFIG = {
     blackout: {
       darkness: 0.9, // how dark the screen is outside your light
       lightRadius: 3.5, // tiles you can see around you without a flashlight
-      sightMul: 0.45, // guards see this much less far
+      sightMul: 0.2, // outside their flashlight beam, guards see this much less far
+      guardFlashlight: { fov: 40, range: 9 }, // degrees, tiles: every guard carries one
       flashlightSpot: 8, // tiles: guards spot you this far if your flashlight is on
       flashlightReach: 9, // tiles you see along your flashlight
       noNightSightSpread: 0.25, // spread penalty in the dark without night sights or a light
