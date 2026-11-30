@@ -18,7 +18,7 @@ interface MenuItem {
   action: () => void;
 }
 
-/** Title screen: new run, continue run, or play a single map from a seed. */
+/** Title screen: survival mode (new, continue, daily), extraction mode, a single map, the range. */
 export class MenuScene extends Phaser.Scene {
   private items: MenuItem[] = [];
   private rows: { box: Phaser.GameObjects.NineSlice; text: Phaser.GameObjects.Text; detail: Phaser.GameObjects.Text }[] = [];
@@ -54,19 +54,21 @@ export class MenuScene extends Phaser.Scene {
     const run = loadRun();
     const best = loadBest();
     this.items = [
-      { label: 'New game', detail: best ? `Start a new run  ·  best ${best.days} days` : 'Start a new run', action: () => this.newGame() },
+      ...(run
+        ? [{ label: 'Continue survival', detail: `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}`, action: () => this.continueGame() }]
+        : []),
       {
-        label: 'Continue run',
-        detail: run ? `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}` : 'No run in progress',
-        action: () => this.continueGame(),
+        label: 'Survival Mode',
+        detail: `Take contracts, pay the rent, last as long as you can${best ? `  ·  best ${best.days} days` : ''}`,
+        action: () => this.newGame(),
       },
-      { label: 'Daily run', detail: `${today()}  ·  the same run for everyone today`, action: () => this.dailyRun() },
+      { label: 'Daily survival', detail: `${today()}  ·  the same survival run for everyone today`, action: () => this.dailyRun() },
       {
-        label: 'Desert extraction',
+        label: 'Extraction Mode',
         detail: (() => {
           const x = loadXRun();
           if (x) return `Continue: day ${x.day} in Redwell  ·  $${Math.floor(x.cash).toLocaleString('en-US')}  ·  ${x.deaths} deaths`;
-          return 'Scavenge the wasteland, sell what you find, gear up'
+          return 'Raid the desert, bring loot back to Redwell, gear up';
         })(),
         action: () => this.extraction(),
       },
@@ -76,7 +78,6 @@ export class MenuScene extends Phaser.Scene {
         detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
         action: () => this.scene.start('Game', { mode: 'range' }),
       },
-      { label: 'Export run log', detail: `${loadRunLog().length} finished runs, for balance tuning`, action: () => this.exportLog() },
     ];
     this.confirmNewUntil = 0;
     const step = 48;
@@ -96,7 +97,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.notice = this.add.text(W / 2, 164 + this.items.length * step - 18, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
     this.add
-      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
+      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off  |  L export run log', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
       .setOrigin(0.5);
 
     const kb = this.input.keyboard!;
@@ -108,6 +109,7 @@ export class MenuScene extends Phaser.Scene {
     kb.addKey(K.S).on('down', () => move(1));
     kb.addKey(K.ENTER).on('down', () => !this.promptOpen && this.items[this.selected].action());
     kb.addKey(K.K).on('down', () => this.say(toggleMute() ? 'Sound off' : 'Sound on'));
+    kb.addKey(K.L).on('down', () => !this.promptOpen && this.exportLog());
     this.select(0);
   }
 
@@ -131,7 +133,7 @@ export class MenuScene extends Phaser.Scene {
   private dailyRun(): void {
     if (loadRun() && this.time.now > this.confirmNewUntil) {
       this.confirmNewUntil = this.time.now + 3000;
-      this.say('You have a run in progress. Select Daily run again to abandon it.');
+      this.say('You have a survival run in progress. Select Daily survival again to abandon it.');
       return;
     }
     startDailyRun();
@@ -160,17 +162,17 @@ export class MenuScene extends Phaser.Scene {
 
   private exportLog(): void {
     if (loadRunLog().length === 0) {
-      this.say('No finished runs yet.');
+      this.say('No finished survival runs to export yet.');
       return;
     }
     exportRunLog();
-    this.say('Run log downloaded.');
+    this.say(`Run log downloaded (${loadRunLog().length} runs).`);
   }
 
   private newGame(): void {
     if (loadRun() && this.time.now > this.confirmNewUntil) {
       this.confirmNewUntil = this.time.now + 3000;
-      this.say('You have a run in progress. Select New game again to abandon it.');
+      this.say('You have a survival run in progress. Select Survival Mode again to abandon it.');
       return;
     }
     startNewRun();
@@ -180,7 +182,7 @@ export class MenuScene extends Phaser.Scene {
   private continueGame(): void {
     const run = loadRun();
     if (!run) {
-      this.say('There is no run in progress. Start a new game.');
+      this.say('There is no survival run in progress.');
       return;
     }
     // Quit in the middle of a job last time: that job counts as walked away from.

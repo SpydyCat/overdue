@@ -524,6 +524,24 @@ export const CONFIG = {
     max: 40,
   },
 
+  /** The walkable places between missions: your flat (survival) and Redwell (extraction). */
+  place: {
+    reach: 28, // px from a station's edge that you can use it from
+    speed: 165, // px/s walking around at home (no sprinting, no aiming)
+    hudTop: 64, // px of screen kept above the map for the status bar
+    hudBottom: 34, // px below it for the key hints
+    flat: {
+      floor: ['c:44', 'c:44', 'c:43'] as `${'d' | 'c'}:${number}`[],
+      wall: ['c:37', 'c:38'] as `${'d' | 'c'}:${number}`[],
+      furniture: ['d:216', 'd:217', 'd:218'] as `${'d' | 'c'}:${number}`[],
+    },
+    town: {
+      wall: ['c:37', 'c:38'] as `${'d' | 'c'}:${number}`[],
+      scenery: ['c:109', 'c:118'] as `${'d' | 'c'}:${number}`[],
+      sand: 0xfff2b0, // tint over the sand
+    },
+  },
+
   /**
    * Desert extraction mode (EXTRACTION.md). Content (loot, POIs, chunks, factions) lives in
    * data/extraction/; every tunable number is here.
