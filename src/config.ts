@@ -194,14 +194,21 @@ export const CONFIG = {
     entranceMinDepth: 0.6,
     outdoorCover: [8, 16], // min, max pieces of cover (cars, bins) outside
     coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
+    sizes: { small: 6, medium: 12 }, // cells: up to 6 is a Small building, up to 12 Medium, else Large
   },
 
-  /** Per seed difficulty tag. Guards are placed per room; the objective room always gets one. */
+  /**
+   * Per seed difficulty tag. Guards are placed per room; the objective room always gets one.
+   * maxGuards caps the count so a big building does not turn a Medium job into a massacre
+   * (the Extra guards modifier is applied on top of the cap).
+   */
   difficulty: {
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, payMul: 0.75 },
-    MDM: { guardsPerRoom: 1.0, patrolChance: 0.35, minGuards: 3, payMul: 1.0 },
-    HRD: { guardsPerRoom: 1.5, patrolChance: 0.45, minGuards: 5, payMul: 1.35 },
-    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 8, payMul: 1.8 },
+    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6 },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75 },
+    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0 },
+    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35 },
+    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6 },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9 },
   },
 
   doors: {
@@ -362,10 +369,21 @@ export const CONFIG = {
     boardSize: 3, // contracts offered each day
     /**
      * Difficulty tier rises every `tierDays` days. The board offers the tier below, the tier and
-     * the tier above (0 = ESY ... 3 = PSB), so there is always a safer and a riskier choice.
+     * the tier above (0 = RKE, 1 = ESY ... 5 = PSB), so there is always a safer and a riskier choice.
      */
-    tierDays: 4,
+    tierDays: 3,
     startTier: 1,
+    /**
+     * Hard limits on the board in the early days, whatever heat or the loan shark would add.
+     * Each applies from its day until the next. maxGuards rerolls the building until it fits.
+     */
+    dayCaps: [
+      { fromDay: 1, maxDifficulty: 'MDM', maxModifiers: 0, maxGuards: 7, noKinds: ['wipeout'] },
+      { fromDay: 2, maxDifficulty: 'MDM', maxModifiers: 1, maxGuards: 9, noKinds: ['wipeout'] },
+      { fromDay: 4, maxDifficulty: 'HRD', maxModifiers: 1, maxGuards: 13 },
+      { fromDay: 7, maxDifficulty: 'VTR', maxModifiers: 2, maxGuards: 18 },
+      { fromDay: 10, maxDifficulty: 'PSB', maxModifiers: 3 },
+    ] as const,
     logLength: 6, // recent events shown in the hub
     upkeep: 45, // living costs every evening
     upkeepPerWound: 8, // painkillers per untreated wound point, per day

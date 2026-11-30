@@ -27,6 +27,7 @@ export function rangeBuilding(): Building {
     objectiveRoom: -1,
     type: 'range',
     typeName: 'Firing range',
+    size: 'Small',
     objective: spawn,
     depth: new Map(),
     spawn,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { DIFFICULTIES } from '../src/data/missionTags';
 import { PREFABS } from '../src/data/prefabs';
+import { BUILDING_TYPES } from '../src/data/buildingTypes';
 import { guardCanSee, makeGuard } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
 import { ENEMY_TYPES } from '../src/data/enemies';
@@ -14,8 +15,8 @@ import { building } from './helpers';
 
 const TS = CONFIG.tileSize;
 const DIFFS = Object.keys(DIFFICULTIES);
-// 200 seeds spread over all four difficulties.
-const SEEDS = Array.from({ length: 200 }, (_, i) => `${baseCode(i * 2654435761 + 17)}-${DIFFS[i % 4]}-SSNT-NLL`);
+// 200 seeds spread over all the difficulties.
+const SEEDS = Array.from({ length: 200 }, (_, i) => `${baseCode(i * 2654435761 + 17)}-${DIFFS[i % DIFFS.length]}-SSNT-NLL`);
 
 /** Every non-wall tile reachable from (x, y), walking through doors. */
 function flood(room: Room, start: [number, number]): Set<string> {
@@ -185,21 +186,36 @@ describe('building generation over 200 seeds', () => {
 });
 
 describe('building types and modifiers', () => {
-  it('offices, warehouses and mansions all come up, and differ', () => {
+  it('each difficulty caps its guard count, with extra guards on top', () => {
+    for (const s of SEEDS) {
+      const b = building(s);
+      const d = CONFIG.difficulty[s.split('-')[1] as keyof typeof CONFIG.difficulty];
+      expect(b.data.guards.length, s).toBeLessThanOrEqual(d.maxGuards);
+    }
+    const x = CONFIG.modifiers.extraGuards;
+    const big = building(`${baseCode(17)}-PSB-SSNT-XGRD`);
+    expect(big.data.guards.length).toBeLessThanOrEqual(Math.round(CONFIG.difficulty.PSB.maxGuards * x.mul) + x.add);
+  });
+
+  it('every building type comes up, and they differ', () => {
     const byType: Record<string, number[]> = {};
     for (const s of SEEDS) {
       const b = building(s);
       (byType[b.type] ??= []).push(b.rooms.length);
     }
-    expect(Object.keys(byType).sort()).toEqual(['mansion', 'office', 'warehouse']);
+    expect(Object.keys(byType).sort()).toEqual(BUILDING_TYPES.map((t) => t.id).sort());
     const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
     expect(avg(byType.mansion)).toBeGreaterThan(avg(byType.warehouse)); // many small rooms vs big floors
+    expect(avg(byType.safehouse)).toBeLessThan(avg(byType.office));
+    expect(avg(byType.compound)).toBeGreaterThan(avg(byType.safehouse));
   });
 
-  it('only uses prefabs made for the building type', () => {
+  it('only uses prefabs made for the building type (or the types it borrows from)', () => {
     for (const s of SEEDS.slice(0, 60)) {
       const b = building(s);
-      for (const r of b.rooms) expect(PREFABS.find((p) => p.id === r.prefab)!.types, s).toContain(b.type);
+      const t = BUILDING_TYPES.find((x) => x.id === b.type)!;
+      const uses = [t.id, ...(t.prefabTypes ?? [])];
+      for (const r of b.rooms) expect(PREFABS.find((p) => p.id === r.prefab)!.types.some((x) => uses.includes(x)), `${s} ${r.prefab}`).toBe(true);
     }
   });
 

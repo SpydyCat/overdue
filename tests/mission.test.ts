@@ -93,7 +93,7 @@ describe('payout', () => {
   });
 
   it('harder difficulties pay more', () => {
-    const pays = (['ESY', 'MDM', 'HRD', 'PSB'] as const).map(
+    const pays = (Object.keys(CONFIG.difficulty) as (keyof typeof CONFIG.difficulty)[]).map(
       (d) => payout(done('NTLA', true), CONFIG.difficulty[d].payMul).total,
     );
     for (let i = 1; i < pays.length; i++) expect(pays[i]).toBeGreaterThan(pays[i - 1]);

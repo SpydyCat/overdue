@@ -28,12 +28,21 @@ export interface BuildingParams {
   entranceMinDepth: number;
   outdoorCover: readonly [number, number];
   coverClearance: number;
+  /** Size labels by cell count: up to `small` cells is Small, up to `medium` Medium, else Large. */
+  sizes?: { small: number; medium: number };
+}
+
+export type BuildingSize = 'Small' | 'Medium' | 'Large';
+
+export function buildingSize(cells: number, sizes = { small: 6, medium: 12 }): BuildingSize {
+  return cells <= sizes.small ? 'Small' : cells <= sizes.medium ? 'Medium' : 'Large';
 }
 
 export interface DifficultyParams {
   guardsPerRoom: number;
   patrolChance: number;
   minGuards: number;
+  maxGuards?: number;
 }
 
 type Tile = [number, number];
@@ -61,6 +70,7 @@ export interface Building {
   objectiveRoom: number;
   type: string;
   typeName: string;
+  size: BuildingSize;
   objective: Tile;
   /** Rooms walked from the objective room to each room, through inside doors. */
   depth: Map<number, number>;
@@ -99,7 +109,8 @@ export function generateBuilding(
     ...(type?.shapeWeights ? { shapeWeights: type.shapeWeights } : {}),
     ...(type?.extraDoorChance !== undefined ? { extraDoorChance: type.extraDoorChance } : {}),
   };
-  const prefabs = type ? allPrefabs.filter((pf) => pf.types.includes(type.id)) : allPrefabs;
+  const uses = type ? [type.id, ...(type.prefabTypes ?? [])] : [];
+  const prefabs = type ? allPrefabs.filter((pf) => pf.types.some((t) => uses.includes(t))) : allPrefabs;
   const civ = { chance: type?.civilianChance ?? opts.civ?.chance ?? 0, count: opts.civ?.count ?? ([0, 0] as const) };
   const cols = layout.int(p.cols[0], p.cols[1]);
   const rows = layout.int(p.rows[0], p.rows[1]);
@@ -327,7 +338,8 @@ export function generateBuilding(
   // ---- guards: one always watches the objective, the rest spread over the building
   const xg = seed.params.includes('XGRD') && opts.extraGuards ? opts.extraGuards : null;
   const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}${xg ? '-XGRD' : ''}`));
-  const count = Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom)) * (xg?.mul ?? 1) + (xg?.add ?? 0);
+  const capped = Math.min(diff.maxGuards ?? Infinity, Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom)));
+  const count = Math.round(capped * (xg?.mul ?? 1)) + (xg?.add ?? 0);
   const postsIn = (rs: PlacedRoom[]) => [
     ...gRng.shuffle(rs.flatMap((r) => r.guardSpots.map((t) => ({ t, room: r.id })))),
     ...gRng.shuffle(rs.flatMap((r) => r.floor.filter((t) => !nearDoor(t)).map((t) => ({ t, room: r.id })))),
@@ -362,6 +374,7 @@ export function generateBuilding(
     objectiveRoom,
     type: type?.id ?? 'office',
     typeName: type?.name ?? 'Office',
+    size: buildingSize(cols * rows, p.sizes),
     objective,
     depth,
     spawn,

@@ -4,7 +4,8 @@ import type Phaser from 'phaser';
 import { CONFIG } from '../config';
 import type { DifficultyCode } from '../data/missionTags';
 import { isRunState, newRun, runSummary, type GameOver, type RunState } from '../logic/run';
-import { baseCode } from '../logic/seed';
+import { baseCode, type SeedInfo } from '../logic/seed';
+import { buildingFor } from '../buildingFor';
 import { migrateBuild, migrateOwnedParts } from '../logic/weapons';
 import { parseSeed, randomSeed } from '../logic/rng';
 
@@ -14,7 +15,14 @@ const BEST_KEY = 'overdue.best';
 export const payMul = (d: DifficultyCode): number => CONFIG.difficulty[d].payMul;
 
 /** The run rules the game plays with: CONFIG.run plus heat and contract modifiers. */
-export const RUN_CFG = { ...CONFIG.run, heat: CONFIG.heat, modifiers: CONFIG.modifiers, loan: CONFIG.loan, factions: CONFIG.factions };
+export const RUN_CFG = {
+  ...CONFIG.run,
+  heat: CONFIG.heat,
+  modifiers: CONFIG.modifiers,
+  loan: CONFIG.loan,
+  factions: CONFIG.factions,
+  guardCount: (s: SeedInfo) => buildingFor(s).data.guards.length,
+};
 
 export interface BestScore {
   days: number;

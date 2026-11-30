@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import type { DifficultyCode } from '../src/data/missionTags';
+import { DIFFICULTIES, MISSION_TYPES, type DifficultyCode } from '../src/data/missionTags';
+import { buildingFor } from '../src/buildingFor';
 import { completeStep, contractFee, extract, payout, startMission } from '../src/logic/mission';
 import {
   abandonMission,
@@ -20,6 +21,8 @@ import {
   buyRevive,
   runSummary,
   tierForDay,
+  withSharkJob,
+  capForDay,
   type MissionOutcome,
   type RunState,
 } from '../src/logic/run';
@@ -61,7 +64,7 @@ describe('contract board', () => {
 
   it('gets harder as the days go on', () => {
     expect(tierForDay(1, R)).toBeLessThan(tierForDay(R.tierDays * 2 + 1, R));
-    const order = ['ESY', 'MDM', 'HRD', 'PSB'];
+    const order = Object.keys(DIFFICULTIES);
     const avg = (day: number) =>
       generateBoard('RUNSEED', day, R, payMul).reduce((s, c) => s + order.indexOf(c.seed.difficulty), 0) / R.boardSize;
     expect(avg(R.tierDays * 2 + 1)).toBeGreaterThan(avg(1));
@@ -195,9 +198,47 @@ describe('costs between missions', () => {
   });
 });
 
+describe('early days', () => {
+  const order = Object.keys(DIFFICULTIES);
+  const guardCount = (s: Parameters<typeof buildingFor>[0]) => buildingFor(s).data.guards.length;
+  const RC = { ...R, heat: CONFIG.heat, modifiers: CONFIG.modifiers, loan: CONFIG.loan, guardCount };
+  const runSeeds = Array.from({ length: 15 }, (_, i) => `EARLY${i}`);
+
+  it('never offers a job past the day cap, even with heat or a shark job', () => {
+    for (const rs of runSeeds) {
+      for (let day = 1; day <= 6; day++) {
+        const cap = capForDay(day, RC)!;
+        const board = withSharkJob(generateBoard(rs, day, RC, payMul, CONFIG.heat.max), rs, day, RC, payMul);
+        for (const c of board) {
+          expect(order.indexOf(c.seed.difficulty), `${rs} day ${day} ${formatSeed(c.seed)}`).toBeLessThanOrEqual(order.indexOf(cap.maxDifficulty));
+          expect(cap.noKinds ?? []).not.toContain(MISSION_TYPES[c.seed.mission].kind);
+          if (!c.shark) expect(c.seed.params.length).toBeLessThanOrEqual(cap.maxModifiers);
+        }
+      }
+    }
+  }, 30000);
+
+  it('day 1 jobs are small: no modifiers and few guards', () => {
+    const cap = capForDay(1, RC)!;
+    const boards = runSeeds.map((rs) => generateBoard(rs, 1, RC, payMul));
+    for (const c of boards.flat()) {
+      expect(c.seed.params).toEqual([]);
+      expect(guardCount(c.seed), formatSeed(c.seed)).toBeLessThanOrEqual(cap.maxGuards!);
+    }
+    // Every day-1 board has a Rookie or Easy option.
+    for (const b of boards) expect(b.some((c) => order.indexOf(c.seed.difficulty) <= order.indexOf('ESY'))).toBe(true);
+  }, 30000);
+
+  it('the board still climbs to Impossible later in a run', () => {
+    const late = runSeeds.flatMap((rs) => generateBoard(rs, 14, RC, payMul));
+    expect(late.some((c) => c.seed.difficulty === 'PSB')).toBe(true);
+    expect(late.some((c) => c.seed.difficulty === 'VTR')).toBe(true);
+  });
+});
+
 describe('heat, modifiers and upgrades', () => {
   const RC = { ...R, heat: CONFIG.heat, modifiers: CONFIG.modifiers };
-  const order = ['ESY', 'MDM', 'HRD', 'PSB'];
+  const order = Object.keys(DIFFICULTIES);
   const avgTier = (heat: number) => {
     let sum = 0;
     for (let d = 1; d <= 20; d++) for (const c of generateBoard('RUNSEED', d, RC, payMul, heat)) sum += order.indexOf(c.seed.difficulty);

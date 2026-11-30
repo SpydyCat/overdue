@@ -17,7 +17,7 @@ You are a veteran just trying to pay rent in a city that keeps getting more expe
 
 ## Core loop and rules
 
-Each day you pick one contract, play it, and get paid. A mission takes one in-game day. Rent comes due every 3 days and rises 35% each cycle (first rent $800 on day 3). The board's difficulty, and its pay, rise every 4 days.
+Each day you pick one contract, play it, and get paid. A mission takes one in-game day. Rent comes due every 3 days and rises 35% each cycle (first rent $800 on day 3). The board's difficulty, and its pay, rise every 3 days. The first days are capped so a new run never opens on a job you cannot win: days 1 to 3 offer nothing above Medium, few guards, no Wipe out jobs and no modifiers on day 1; Hard comes in on day 4, Veteran on day 7 and Impossible on day 10 (heat and the loan shark cannot push past these caps).
 
 1. **Morning:** review cash, wounds and the rent countdown, then choose a contract from the board.
 2. **Loadout:** buy or equip gear and optional recon, within your budget.
@@ -92,11 +92,13 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 | Tag | Values |
 | --- | --- |
-| Difficulty | Easy `ESY`, Medium `MDM`, Hard `HRD`, Impossible `PSB` |
+| Difficulty | Rookie `RKE`, Easy `ESY`, Medium `MDM`, Hard `HRD`, Veteran `VTR`, Impossible `PSB` |
 | Mission type | Rescue `RSCU`, Assassinate `SSNT`, Destroy `DSTYR`, and one Intel code per item to find: hard drive `NTLA`, documents `NTLB`, laptop `NTLC` (more items get the next letters) |
 | Special parameters | `NLL` for none. Later ones (for example a time limit or armed civilians) are joined with `+` |
 
-The code before the tags decides the building layout and the objective's spot on its own, so a player can change the difficulty or mission type and keep the same building. The difficulty tag decides the guards.
+The code before the tags decides the building layout and the objective's spot on its own, so a player can change the difficulty or mission type and keep the same building. The difficulty tag decides the guards: how many per room, with a cap per difficulty so a big building stays fair, and what they carry.
+
+**Building types.** Office, Warehouse, Mansion, Safehouse (small and quick), Apartment block (many flats off long hallways, nearly always civilians) and Compound (sprawling, mixes office and warehouse rooms). Each building is labelled Small, Medium or Large. The type and size come from the code. **Play a map** opens a setup screen to pick the difficulty, mission and modifiers, and to roll a new code that matches a chosen building type and size.
 
 **Map layout.** The player starts outdoors in a yard around the building, with cover to move between, and can circle the building looking for a way in. The objective sits in a room at one end of the building and the entrances are only in outside rooms at the far end, so reaching the objective means crossing most of the building. A guard always holds the objective room. Extraction is in the yard near the start. There is no loot lying around: what you are looking for is the mission objective.
 

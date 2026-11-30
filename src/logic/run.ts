@@ -6,7 +6,7 @@
 import { CLIENTS } from '../data/clients';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
 import { applyJob, factionPayMul, hitTonight, newStanding, offering, pickClient, rivalsOf, type FactionConfig, type Standing } from './factions';
-import { DIFFICULTIES, MISSION_PARAMS, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
+import { DIFFICULTIES, MISSION_PARAMS, MISSION_TYPES, type DifficultyCode, type MissionCode, type MissionKind } from '../data/missionTags';
 import { newKit, type Kit, type ShopConfig } from './kit';
 import { contractFee } from './mission';
 import { applyShift, scaleShift, type Conduct, type MoralityConfig } from './morale';
@@ -28,6 +28,48 @@ export interface RunConfig {
   modifiers?: ModifierConfig;
   loan?: LoanConfig;
   factions?: FactionConfig;
+  /** Limits on the board in the first days, so a new run never opens on a job you cannot win. */
+  dayCaps?: readonly DayCap[];
+  /** How many guards a contract's building would have. Lets the board keep early jobs small. */
+  guardCount?: (seed: SeedInfo) => number;
+}
+
+/** The board's limits from `fromDay` until the next cap takes over. */
+export interface DayCap {
+  fromDay: number;
+  maxDifficulty: DifficultyCode;
+  maxModifiers: number;
+  maxGuards?: number; // the board rerolls the building until it has no more guards than this
+  noKinds?: readonly MissionKind[]; // mission kinds not offered yet
+}
+
+/** The cap in force on a day (none = no limits). */
+export function capForDay(day: number, cfg: RunConfig): DayCap | null {
+  let cap: DayCap | null = null;
+  for (const c of cfg.dayCaps ?? []) if (c.fromDay <= day && (!cap || c.fromDay >= cap.fromDay)) cap = c;
+  return cap;
+}
+
+/** Highest difficulty index allowed on a day. */
+function maxTierForDay(day: number, cfg: RunConfig): number {
+  const cap = capForDay(day, cfg);
+  return cap ? DIFF_ORDER.indexOf(cap.maxDifficulty) : DIFF_ORDER.length - 1;
+}
+
+/**
+ * A base code for a contract. Under a guard cap, reroll the building a few times and keep the
+ * first that fits (or the smallest seen), so early jobs are not in a huge, crowded building.
+ */
+function pickBase(rng: Rng, seedOf: (base: string) => SeedInfo, cfg: RunConfig, cap: DayCap | null): string {
+  let base = baseCode(rng.int(0, 0xffffffff));
+  if (!cap?.maxGuards || !cfg.guardCount) return base;
+  let best = { base, guards: cfg.guardCount(seedOf(base)) };
+  for (let i = 0; i < 16 && best.guards > cap.maxGuards; i++) {
+    base = baseCode(rng.int(0, 0xffffffff));
+    const guards = cfg.guardCount(seedOf(base));
+    if (guards < best.guards) best = { base, guards };
+  }
+  return best.base;
 }
 
 /** The loan shark: fast cash, brutal terms. */
@@ -171,7 +213,9 @@ export function generateBoard(
   standing: Standing = newStanding(),
 ): Contract[] {
   const rng = new Rng(deriveSeed(runSeed, `board-${day}`));
-  const tier = tierForDay(day, cfg) + heatTiers(heat, cfg.heat);
+  const cap = capForDay(day, cfg);
+  const maxTier = maxTierForDay(day, cfg);
+  const tier = Math.min(maxTier, tierForDay(day, cfg) + heatTiers(heat, cfg.heat));
   // With too much heat, the security firms will not touch you.
   const clients = cfg.heat && heat >= cfg.heat.securityRefuseAt ? CLIENTS.filter((c) => c.kind !== 'security') : CLIENTS;
   const fc = cfg.factions;
@@ -182,12 +226,12 @@ export function generateBoard(
   const rivalSlot = fc && rivalHirers.length && rng.next() < fc.rivalChance ? rng.int(0, cfg.boardSize - 1) : -1;
   const paramCodes = Object.keys(MISSION_PARAMS);
   const codes = Object.keys(MISSION_TYPES) as MissionCode[];
-  const kinds = [...new Set(codes.map((c) => MISSION_TYPES[c].kind))];
+  const kinds = [...new Set(codes.map((c) => MISSION_TYPES[c].kind))].filter((k) => !cap?.noKinds?.includes(k));
   const board: Contract[] = [];
   for (let i = 0; i < cfg.boardSize; i++) {
     // Spread around the day's tier: one safer, one on par, one riskier (clamped at the ends).
     const offset = (i % 3) - 1;
-    const difficulty = DIFF_ORDER[Math.max(0, Math.min(DIFF_ORDER.length - 1, tier + offset))];
+    const difficulty = DIFF_ORDER[Math.max(0, Math.min(maxTier, tier + offset))];
     const kind = rng.pick(kinds);
     const mission = rng.pick(codes.filter((c) => MISSION_TYPES[c].kind === kind));
     // Modifiers: more likely as the days go on.
@@ -196,8 +240,10 @@ export function generateBoard(
       const roll = rng.next();
       count = cfg.modifiers.chance.filter((c) => roll < c + cfg.modifiers!.chancePerDay * (day - 1)).length;
     }
+    if (cap) count = Math.min(count, cap.maxModifiers);
     const params = rng.shuffle(paramCodes).slice(0, count).sort();
-    const seed: SeedInfo = { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params };
+    const base = pickBase(rng, (b) => ({ base: b, difficulty, mission, params }), cfg, cap);
+    const seed: SeedInfo = { base, difficulty, mission, params };
     if (!fc || willHire.length === 0) {
       const fee = contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay));
       board.push({ seed, client: rng.pick(clients).name, fee });
@@ -418,11 +464,14 @@ export function treatWounds(
  */
 export function withSharkJob(board: Contract[], runSeed: string, day: number, cfg: RunConfig, payMul: (d: DifficultyCode) => number): Contract[] {
   const rng = new Rng(deriveSeed(runSeed, `shark-${day}`));
-  const hardest = Math.min(DIFF_ORDER.length - 1, Math.max(...board.map((c) => DIFF_ORDER.indexOf(c.seed.difficulty))) + 1);
+  // A step harder than anything else on the board, but never past the day's cap.
+  const cap = capForDay(day, cfg);
+  const hardest = Math.min(maxTierForDay(day, cfg), Math.max(...board.map((c) => DIFF_ORDER.indexOf(c.seed.difficulty))) + 1);
   const difficulty = DIFF_ORDER[hardest];
-  const mission = rng.pick(Object.keys(MISSION_TYPES) as MissionCode[]);
+  const mission = rng.pick((Object.keys(MISSION_TYPES) as MissionCode[]).filter((m) => !cap?.noKinds?.includes(MISSION_TYPES[m].kind)));
   const params = rng.shuffle(Object.keys(MISSION_PARAMS)).slice(0, rng.int(1, 2)).sort();
-  const seed: SeedInfo = { base: baseCode(rng.int(0, 0xffffffff)), difficulty, mission, params };
+  const base = pickBase(rng, (b) => ({ base: b, difficulty, mission, params }), cfg, cap);
+  const seed: SeedInfo = { base, difficulty, mission, params };
   const fee = Math.round(contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay)) * 1.5);
   const out = [...board];
   out[rng.int(0, out.length - 1)] = { seed, client: 'The loan shark', fee, shark: true };

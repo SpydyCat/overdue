@@ -23,8 +23,10 @@ export interface EnemyKit {
 }
 
 export const ENEMY_KITS: Record<DifficultyCode, EnemyKit> = {
+  RKE: { weapons: [['sidearm', 1]], armor: [] },
   ESY: { weapons: [['sidearm', 1]], armor: [] },
   MDM: { weapons: [['sidearm', 7], ['carbine', 3]], armor: ['chest_1'] },
   HRD: { weapons: [['sidearm', 3], ['carbine', 6], ['pdw', 1]], armor: ['head_2', 'chest_2'] },
+  VTR: { weapons: [['carbine', 6], ['breacher', 1], ['pdw', 2]], armor: ['head_2', 'chest_3', 'arm_2'] },
   PSB: { weapons: [['carbine', 5], ['breacher', 3], ['pdw', 2]], armor: ['head_3', 'chest_3', 'arm_2', 'leg_2'] },
 };

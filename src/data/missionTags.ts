@@ -1,10 +1,13 @@
 // The tags at the end of a seed, e.g. K7Q2XM-MDM-SSNT-NLL.
 // Tunable numbers for each difficulty live in config.ts under `difficulty`.
 
+// Listed from easiest to hardest: the contract board climbs this ladder as the days go by.
 export const DIFFICULTIES = {
+  RKE: 'Rookie',
   ESY: 'Easy',
   MDM: 'Medium',
   HRD: 'Hard',
+  VTR: 'Veteran',
   PSB: 'Impossible',
 } as const;
 

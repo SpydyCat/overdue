@@ -21,9 +21,9 @@ import type { SeedInfo } from '../logic/seed';
 import { UI_CURSOR, UI_FONT, type UiPiece } from '../data/art';
 import { preloadUi, uiBar, uiBox } from '../ui/uiKit';
 
-const DIFF_COLOR: Record<string, string> = { ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', PSB: '#ff5555' };
+const DIFF_COLOR: Record<string, string> = { RKE: '#8fd0ff', ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', VTR: '#ff7a45', PSB: '#ff5555' };
 /** Contract cards: the header colour says how hard the job is (the loan shark's are red). */
-const DIFF_CARD: Record<string, UiPiece> = { ESY: 'cardGreen', MDM: 'cardYellow', HRD: 'cardRed', PSB: 'cardRed' };
+const DIFF_CARD: Record<string, UiPiece> = { RKE: 'cardGreen', ESY: 'cardGreen', MDM: 'cardYellow', HRD: 'cardRed', VTR: 'cardRed', PSB: 'cardRed' };
 const UI = CONFIG.look.ui;
 
 /** Morning: where you stand, and today's contract board. */
@@ -119,8 +119,8 @@ export class HubScene extends Phaser.Scene {
       text(x + 14, y + 5, c.shark ? `${i + 1}  THE SHARK'S JOB` : `${i + 1}`, 12, '#d8dde6');
       text(x + 14, y + 30, type.name, 18, '#ffffff');
       // Client, building type, and any contract modifiers.
-      const site = buildingFor(c.seed).typeName;
-      text(x + 14, y + 56, `${c.client} · ${site}`, 12, '#8b93a1');
+      const site = buildingFor(c.seed);
+      text(x + 14, y + 56, `${c.client} · ${site.typeName}`, 12, '#8b93a1');
       if (c.faction && c.target) {
         const target = FACTION_BY_ID[c.target];
         text(x + 14, y + 71, `${c.rival ? 'RIVAL JOB · ' : ''}against the ${target.short}`, 10, c.rival ? '#ff9f43' : '#7c8491');
@@ -131,6 +131,7 @@ export class HubScene extends Phaser.Scene {
       text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
       text(x + 14, y + 114, money(c.fee), 22, '#8fe388');
       text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
+      text(x + cw - 14, y + 184, `${site.size} site`, 11, '#8b93a1').setOrigin(1, 0);
       // Recon: buy intel on this job before taking it.
       const bought = run.recon[i] ?? [];
       if (bought.includes('guards')) {
