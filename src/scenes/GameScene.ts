@@ -64,7 +64,7 @@ import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, wo
 import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
-import { WEAPON_ICON, WEAPON_SHEET } from '../data/art';
+import { SHEETS, WEAPON_ICON, WEAPON_SHEET } from '../data/art';
 import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings } from '../ui/look';
 import { buildWorldArt, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
@@ -177,7 +177,11 @@ interface DoorView {
   open: boolean;
   block: Phaser.GameObjects.Rectangle; // static physics body while closed
   gfx: Phaser.GameObjects.Graphics;
+  img: Phaser.GameObjects.Image | null; // the door art; null without the art sheets
 }
+
+/** Doors draw with the walls: above the fog, so a closed door reads as a door and not fogged floor. */
+const DOOR_DEPTH = 7.6;
 
 /** A bayonet stab from the front: tier 2 armor and up stops it, otherwise a normal hit. */
 function applyMeleeHit(c: Character, kind: ZoneDef['kind'], zoneId: string, rng: Rng): boolean {
@@ -456,7 +460,10 @@ export class GameScene extends Phaser.Scene {
         .setMask(wallMask);
     }
     const doorBlocks = this.createDoors();
-    for (const d of this.doors) d.gfx.setMask(wallMask);
+    for (const d of this.doors) {
+      d.gfx.setMask(wallMask);
+      d.img?.setMask(wallMask);
+    }
 
     this.createPlayer(walls);
     this.physics.add.collider(this.playerProxy, doorBlocks);
@@ -628,8 +635,10 @@ export class GameScene extends Phaser.Scene {
       const r = door.rect;
       const block = this.add.rectangle(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, 0x000000, 0);
       group.add(block);
-      const gfx = this.add.graphics().setDepth(4);
-      const view: DoorView = { door, open: false, block, gfx };
+      const gfx = this.add.graphics().setDepth(DOOR_DEPTH);
+      const hasArt = this.textures.exists(SHEETS.d.key) && this.textures.get(SHEETS.d.key).has('door-edge');
+      const img = hasArt ? this.add.image(0, 0, SHEETS.d.key, 'door-edge').setDepth(DOOR_DEPTH).setTint(0xb4aeaa) : null;
+      const view: DoorView = { door, open: false, block, gfx, img };
       this.doors.push(view);
       this.drawDoor(view);
     }
@@ -1493,17 +1502,21 @@ export class GameScene extends Phaser.Scene {
     this.visionPoly = poly;
     g.fillStyle(0xffffff, 1);
     g.fillPoints(poly, true);
-    // Walls: every wall tile a sight line ends on is shown whole (plus what lies inside the view,
-    // such as open doors), so walls never show up half drawn.
+    // Walls and closed doors: every such tile a sight line ends on is shown whole (plus what lies
+    // inside the view, such as open doors), so they never show up half drawn.
     wg.fillPoints(poly, true);
     const ts = CONFIG.tileSize;
+    const closedDoors = new Set<number>();
+    for (const dv of this.doors) {
+      if (!dv.open) closedDoors.add(Math.floor(dv.door.rect.y / ts) * this.room.cols + Math.floor(dv.door.rect.x / ts));
+    }
     const shown = new Set<number>();
     for (const p of poly) {
       const d = Math.hypot(p.x - o.x, p.y - o.y) || 1;
       const c = Math.floor((p.x + ((p.x - o.x) / d) * 2) / ts);
       const r = Math.floor((p.y + ((p.y - o.y) / d) * 2) / ts);
       const k = r * this.room.cols + c;
-      if (shown.has(k) || !this.room.isWall(c, r)) continue;
+      if (shown.has(k) || !(this.room.isWall(c, r) || closedDoors.has(k))) continue;
       shown.add(k);
       wg.fillRect(c * ts, r * ts, ts, ts);
     }
@@ -3186,13 +3199,37 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Closed: a solid panel across the gap. Open: the panel swung against the wall. */
+  /**
+   * Closed: the door tile fills the gap, like a wall tile. Open: the panel swung against the wall,
+   * seen edge-on. Without the art sheets, plain shapes.
+   */
   protected drawDoor(d: DoorView): void {
     const g = d.gfx;
     const r = d.door.rect;
     const ts = CONFIG.tileSize;
     const thick = 6;
     g.clear();
+    if (d.img) {
+      // Seen from above, a door is a plank: closed, it spans the gap; open, it lies along the wall
+      // next to the gap. A strip of the door texture with a dark edge.
+      const v = d.door.inVerticalWall;
+      const len = d.open ? ts - 4 : ts;
+      const w = d.open ? 5 : thick;
+      const box = d.open
+        ? v
+          ? { x: r.x + ts - w, y: r.y - ts + 4, w, h: len }
+          : { x: r.x - ts + 4, y: r.y + ts - w, w: len, h: w }
+        : v
+          ? { x: r.x + (ts - w) / 2, y: r.y, w, h: len }
+          : { x: r.x, y: r.y + (ts - w) / 2, w: len, h: w };
+      d.img
+        .setRotation(v ? 0 : Math.PI / 2)
+        .setPosition(box.x + box.w / 2, box.y + box.h / 2)
+        .setDisplaySize(w, len); // the frame stands upright; rotation lays it flat in a horizontal wall
+      g.lineStyle(1, 0x1a1410, 1);
+      g.strokeRect(box.x - 0.5, box.y - 0.5, box.w + 1, box.h + 1);
+      return;
+    }
     if (!d.open) {
       g.fillStyle(0x5a4a40, 1);
       g.lineStyle(1, 0x1a1410, 1);

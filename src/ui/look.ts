@@ -3,7 +3,7 @@
 // Rendering only: nothing here changes what anyone can see or hit.
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
-import { SHEETS, WEAPON_SHEET } from '../data/art';
+import { DOOR_FRAMES, SHEETS, WEAPON_SHEET } from '../data/art';
 import type { Vec2 } from '../logic/movement';
 
 // ---------------------------------------------------------------- sheets
@@ -56,6 +56,11 @@ export function gradeSheets(scene: Phaser.Scene): void {
     if (s === SHEETS.d && !scene.textures.exists(RAID_DESERT_KEY)) scene.textures.addCanvas(RAID_DESERT_KEY, gradeImage(img, CONFIG.extraction.look.sheet));
     const tex = scene.textures.addCanvas(s.key, gradeImage(img, g))!;
     scene.textures.remove(RAW(s.key));
+    if (s === SHEETS.d) {
+      for (const [name, [tile, x, y, w, h]] of Object.entries(DOOR_FRAMES)) {
+        tex.add(name, 0, (tile % SHEETS.d.cols) * 16 + x, Math.floor(tile / SHEETS.d.cols) * 16 + y, w, h);
+      }
+    }
     if (s === WEAPON_SHEET) {
       // One frame per gun, named by its index on the sheet.
       const n = WEAPON_SHEET.size;

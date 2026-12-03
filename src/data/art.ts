@@ -10,6 +10,15 @@ export const SHEETS = {
   c: { key: 'art-city', file: 'art/city_tiles.png', cols: 12, rows: 11 },
 } as const;
 
+/**
+ * Doors are seen from above, so they draw as a plank: the plain orange left edge of the door on
+ * desert-sheet tile 208 (no window or handle), standing upright. [tile, x, y, w, h] in sheet
+ * pixels inside the tile.
+ */
+export const DOOR_FRAMES = {
+  'door-edge': [208, 3, 4, 2, 11],
+} as const;
+
 /** The guns sheet (24 px tiles, 10 across): what a dropped gun looks like. */
 export const WEAPON_SHEET = { key: 'art-weapons', file: 'art/desert_weapons.png', size: 24 };
 export const WEAPON_ICON = { pistol: 11, rifle: 13 } as const;
