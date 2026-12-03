@@ -8,14 +8,14 @@ import { ENEMY_TIERS } from '../data/enemyTiers';
 import { isTier, tierArmor, tierMorale, tierType, tierWeapons } from '../logic/enemyTier';
 import { findCover } from '../logic/cover';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
-import { AMMO_VARIANTS, type WeaponKind } from '../data/calibers';
-import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
+import { AMMO_VARIANTS } from '../data/calibers';
+import { ENEMY_KITS, ENEMY_WEAPONS, isSidearmPreset } from '../data/enemyLoadouts';
 import { COSMETIC } from '../data/weaponParts';
 import { armorHit, armorPenalties, armorSet, type ArmorSet } from '../logic/armor';
 import { ARMOR_BY_ID } from '../data/armor';
 import { firingMode, newGun, raise, startReload, totalRounds, updateGun, type GunState } from '../logic/firearm';
-import { applyUsage, cosmeticIn, gadgetUses, kitStats, newKit, roundsFor, wornArmor, type Kit, type KitUsage } from '../logic/kit';
-import { computeStats, starterBuild, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
+import { applyUsage, cosmeticIn, gadgetUses, kitStats, loadoutRounds, newKit, wornArmor, type Kit, type KitUsage } from '../logic/kit';
+import { SLOT_LABEL, WEAPON_SLOTS, computeStats, starterBuild, templateWith, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { continueRun, loadRun, payMul, RUN_CFG } from '../ui/runStore';
@@ -126,7 +126,7 @@ export interface EnemyView {
 
 /** One of your two guns in a mission. */
 export interface PlayerGun {
-  kind: WeaponKind;
+  kind: WeaponSlot; // which of the two it is
   build: Build;
   stats: WeaponStats;
   gun: GunState;
@@ -231,8 +231,8 @@ export class GameScene extends Phaser.Scene {
 
   protected player!: Character;
   protected kit: Kit | null = null; // run mode: your weapons, ammo and armor
-  protected guns: Partial<Record<WeaponKind, PlayerGun>> = {};
-  protected hand: WeaponKind = 'pistol';
+  protected guns: Partial<Record<WeaponSlot, PlayerGun>> = {};
+  protected hand: WeaponSlot = 'secondary';
   protected sneaking = false;
   protected sprinting = false;
   protected aimT = 0; // 0..1, how settled the aim is while holding right mouse
@@ -394,7 +394,7 @@ export class GameScene extends Phaser.Scene {
     this.noises = [];
     this.kit = this.mode === 'run' ? (loadRun()?.kit ?? null) : this.mode === 'range' ? loadRangeKit() : null;
     this.guns = {};
-    this.hand = 'pistol';
+    this.hand = 'secondary';
     this.sneaking = false;
     this.sprinting = false;
     this.aimT = 0;
@@ -847,7 +847,7 @@ export class GameScene extends Phaser.Scene {
       this.gadgetLeft = GADGET[gc.singleMap].consumable ? GADGET[gc.singleMap].carry : gc.taser.charges;
     }
     this.loadGuns();
-    this.hand = 'rifle';
+    this.hand = 'primary';
 
     this.playerProxy = this.add.circle(this.room.spawn.x, this.room.spawn.y, p.collisionRadius, 0x000000, 0);
     this.physics.add.existing(this.playerProxy);
@@ -864,7 +864,8 @@ export class GameScene extends Phaser.Scene {
   /** Your two guns from the kit (or the starter guns on a single map), loaded and ready. */
   protected loadGuns(): void {
     const kit = this.kit ?? newKit(CONFIG.shop);
-    for (const kind of ['rifle', 'pistol'] as WeaponKind[]) {
+    const carried = loadoutRounds(kit);
+    for (const kind of WEAPON_SLOTS) {
       const build = this.kit ? kit.builds[kind] : starterBuild(kind);
       const stats = this.kit ? kitStats(kit, kind) : computeStats(build);
       if (this.upgrades.includes('quick')) {
@@ -875,7 +876,7 @@ export class GameScene extends Phaser.Scene {
         if (stats.perRoundReload !== null) stats.perRoundReload *= q;
       }
       if (this.upgrades.includes('steady')) stats.woundSway *= CONFIG.upgrades.steadyMul;
-      const rounds = this.mode === 'range' ? CONFIG.range.rounds : this.kit ? roundsFor(kit, kind) : CONFIG.firearms.singleMapRounds;
+      const rounds = this.mode === 'range' ? CONFIG.range.rounds : this.kit ? carried[kind] : CONFIG.firearms.singleMapRounds;
       this.guns[kind] = { kind, build, stats, gun: newGun(stats, rounds), startRounds: rounds, supShots: 0 };
     }
   }
@@ -891,7 +892,7 @@ export class GameScene extends Phaser.Scene {
       }
       const tier = ENEMY_TIERS[spawn.tier];
       const armor = armorSet(tierArmor(kit, tier).map((id) => ({ id })));
-      const weapon = this.enemyWeapon(tierWeapons(kit, tier, (id) => ENEMY_WEAPONS[id].weapon === 'pistol'));
+      const weapon = this.enemyWeapon(tierWeapons(kit, tier, isSidearmPreset));
       const palette = CONFIG.colors.enemyTiers[tier.id] ?? CONFIG.colors.enemy;
       const e = this.spawnEnemy(spawn, tierType(base, tier), `${tier.name} ${i + 1}`, palette, false, walls, doorBlocks, { armor, weapon });
       e.guard.char.stomachHits = tier.stomachHits;
@@ -902,9 +903,7 @@ export class GameScene extends Phaser.Scene {
   /** A weapon from the difficulty's enemy kit (or a tier's own list), built from the same parts as yours. */
   protected enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): { name: string; stats: WeaponStats } {
     const preset = ENEMY_WEAPONS[this.rng.weighted(weapons, ([, w]) => w)[0]];
-    const base = starterBuild(preset.weapon);
-    const build: Build = { ...base, parts: { ...base.parts, ...preset.parts }, barrelIn: preset.barrelIn ?? base.barrelIn, ammo: preset.ammo };
-    return { name: preset.name, stats: computeStats(build) };
+    return { name: preset.name, stats: computeStats(templateWith(preset)) };
   }
 
   protected spawnEnemy(
@@ -960,7 +959,7 @@ export class GameScene extends Phaser.Scene {
   /** Unarmed dummies at set distances, wearing the range's chosen armor tier. */
   protected createTargets(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const ts = CONFIG.tileSize;
-    const unarmed = { name: 'none', stats: computeStats(starterBuild('pistol')) };
+    const unarmed = { name: 'none', stats: computeStats(starterBuild('secondary')) };
     targetTiles().forEach(([c, r], i) => {
       const data = RANGE_TARGETS[i];
       const pos = { x: (c + 0.5) * ts, y: (r + 0.5) * ts };
@@ -1121,9 +1120,9 @@ export class GameScene extends Phaser.Scene {
     this.keyE.on('down', () => {
       if (!this.interaction()) this.toggleNearestDoor();
     });
-    kb.addKey(K.ONE).on('down', () => this.draw('rifle'));
-    kb.addKey(K.TWO).on('down', () => this.draw('pistol'));
-    kb.addKey(K.Q).on('down', () => this.draw(this.hand === 'rifle' ? 'pistol' : 'rifle'));
+    kb.addKey(K.ONE).on('down', () => this.draw('primary'));
+    kb.addKey(K.TWO).on('down', () => this.draw('secondary'));
+    kb.addKey(K.Q).on('down', () => this.draw(this.hand === 'primary' ? 'secondary' : 'primary'));
     kb.addKey(K.C).on('down', () => (this.sneaking = !this.sneaking));
     this.keySprint = kb.addKey(K.SHIFT);
     kb.addKey(K.B).on('down', () => this.toggleFireMode());
@@ -1156,7 +1155,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Switch weapons: the new one has to be raised before it fires. */
-  protected draw(kind: WeaponKind): void {
+  protected draw(kind: WeaponSlot): void {
     if (!this.player.alive || this.hand === kind) return;
     this.hand = kind;
     const g = this.guns[kind];
@@ -2318,16 +2317,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** One round leaves the barrel: random within the spread cone, plus the current sway. */
+  /**
+   * One round leaves the barrel: random within the spread cone, plus the current sway. A shell
+   * throws its pellets around that line, each its own projectile.
+   */
   protected fireShot(shooter: Character, s: WeaponStats, spreadDeg: number, sway: number): void {
     const half = ((spreadDeg / 2) * Math.PI) / 180;
     const angle = shooter.facing + sway + this.rng.range(-half, half);
     const ts = CONFIG.tileSize;
-    const round: RoundInfo = { power: s.power, velocity: s.velocity, armorMul: s.armorMul, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, range: s.range * ts };
-    const bullet = spawnBullet(shooter, angle, s.speed * ts, round);
+    const round: RoundInfo = { power: s.power, velocity: s.velocity, armorMul: s.armorMul, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, breach: s.breach, range: s.range * ts };
+    const cone = ((s.cone / 2) * Math.PI) / 180;
+    for (let i = 0; i < s.pellets; i++) {
+      const a = s.pellets > 1 ? angle + this.rng.range(-cone, cone) : angle;
+      // Pellets fly at slightly different speeds, so a cloud of them reads as a spray.
+      const bullet = spawnBullet(shooter, a, s.speed * ts * (s.pellets > 1 ? this.rng.range(0.9, 1.05) : 1), round);
+      this.bullets.push(bullet);
+      if (i === 0) this.impactNoise.set(bullet, CONFIG.firearms.impactNoise * ts); // one thud per shot, not per pellet
+    }
     sfx.shot(shotSound(s), s.noise, shooter === this.player ? 1 : this.heard(shooter.pos));
-    this.bullets.push(bullet);
-    this.impactNoise.set(bullet, CONFIG.firearms.impactNoise * ts);
     // Muzzle flash scales with the flash stat (suppressors and flash hiders all but hide it).
     const m = toWorld({ x: CONFIG.bullets.muzzleOffset, y: 0 }, angle);
     const size = 2 + Math.min(1, s.flash / 12) * 5;
@@ -2336,7 +2343,7 @@ export class GameScene extends Phaser.Scene {
     this.flashLight({ x: shooter.pos.x + m.x, y: shooter.pos.y + m.y }, ml.radius * ts * Math.max(0.15, Math.min(1.2, s.flash / 10)), ml.alpha, ml.ms);
     this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
     this.emitNoise({ pos: { ...shooter.pos }, radius: s.noise * ts, source: shooter === this.player ? 'player' : 'guard' });
-    if (shooter === this.player && this.mode === 'range') this.tally.shots++;
+    if (shooter === this.player && this.mode === 'range') this.tally.shots += s.pellets; // accuracy counts pellets for shells
     if (shooter === this.player) {
       if (s.noise >= CONFIG.heat.loudShotTiles) this.loudShots++;
       // In the dark a muzzle flash gives you away to anyone who can see it.
@@ -2361,6 +2368,18 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** A breaching round hit something: if it is a closed door, the lock goes and the door swings open. */
+  protected breachDoor(at: Vec2): void {
+    const d = this.doors.find((x) => {
+      const r = x.door.rect;
+      return !x.open && at.x >= r.x - 2 && at.x <= r.x + r.w + 2 && at.y >= r.y - 2 && at.y <= r.y + r.h + 2;
+    });
+    if (!d) return;
+    this.setDoor(d, true);
+    this.floatText(d.door.centre, 'BREACHED', '#ffa23d');
+    this.emitNoise({ pos: { ...d.door.centre }, radius: CONFIG.firearms.impactNoise * 2 * CONFIG.tileSize, source: 'impact' });
+  }
+
   protected updateBullets(dt: number): void {
     const chars = this.allCharacters();
     for (const b of this.bullets) {
@@ -2382,6 +2401,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: puff, alpha: 0, scale: 2, duration: 180, onComplete: () => puff.destroy() });
       const r = this.impactNoise.get(b);
       if (r) this.emitNoise({ pos: ev.point, radius: r, source: 'impact' });
+      if (b.round.breach) this.breachDoor(ev.point);
       return;
     }
     if (ev.type === 'graze' || ev.type === 'hit' || ev.type === 'blocked') {
@@ -2449,7 +2469,7 @@ export class GameScene extends Phaser.Scene {
     let pos = { x: owner.pos.x + Math.cos(a) * d, y: owner.pos.y + Math.sin(a) * d };
     const ts = CONFIG.tileSize;
     if (this.room.isWall(Math.floor(pos.x / ts), Math.floor(pos.y / ts))) pos = { ...owner.pos };
-    const kind = own?.kind ?? this.enemies.find((x) => x.guard.char === owner)?.stats.weapon ?? 'pistol';
+    const kind = own?.stats.shape ?? this.enemies.find((x) => x.guard.char === owner)?.stats.shape ?? 'pistol';
     const angle = this.rng.range(0, Math.PI);
     const view = this.textures.exists(WEAPON_SHEET.key)
       ? this.add.image(pos.x, pos.y, WEAPON_SHEET.key, String(WEAPON_ICON[kind])).setRotation(angle).setDepth(3)
@@ -2676,11 +2696,11 @@ export class GameScene extends Phaser.Scene {
       const held = this.guns[this.hand];
       if (held) {
         color = COSMETIC[cosmeticIn(held.build, 'finish').id]?.color ?? color;
-        length = held.kind === 'rifle' ? 8 + (held.stats.oal ?? 29) * 0.45 : 9;
+        length = held.stats.shape === 'rifle' ? 8 + held.stats.oal * 0.45 : 9;
       }
     } else {
       const e = this.enemies.find((x) => x.guard.char === c);
-      if (e) length = e.stats.weapon === 'rifle' ? 21 : 10;
+      if (e) length = e.stats.shape === 'rifle' ? 8 + e.stats.oal * 0.45 : 10;
     }
     g.fillStyle(color, 1);
     g.lineStyle(1, 0x000000, 0.6);
@@ -2915,7 +2935,7 @@ export class GameScene extends Phaser.Scene {
     const alive = guards.filter((e) => e.guard.char.alive).length;
     const alarm = this.mission.alarmRaised ? 'ALARM RAISED' : 'no alarm';
     const g = this.guns[this.hand];
-    const name = this.hand === 'rifle' ? '1 Rifle' : '2 Pistol';
+    const name = this.hand === 'primary' ? `1 ${SLOT_LABEL.primary}` : `2 ${SLOT_LABEL.secondary}`;
     const gunLine = g
       ? `${name} ${g.stats.caliber.name} ${AMMO_VARIANTS[g.stats.ammo].short}  ${g.gun.mag}${g.gun.spare ? `+${g.gun.spare}` : ''}/${g.gun.reserve}` +
         `  ${firingMode(g.gun, g.stats).toUpperCase()}${g.gun.reloading > 0 ? '  RELOADING' : g.gun.readyLeft > 0 ? '  raising' : ''}`

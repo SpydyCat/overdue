@@ -46,7 +46,7 @@ import type { Kit } from '../logic/kit';
 import type { Vec2 } from '../logic/movement';
 import type { Rect } from '../logic/room';
 import { baseCode } from '../logic/seed';
-import { computeStats, starterBuild, type WeaponStats } from '../logic/weapons';
+import { WEAPON_SLOTS, computeStats, starterBuild, type WeaponStats } from '../logic/weapons';
 import { loadXRun, saveXRun } from '../ui/extractionStore';
 import { sfx, setLoop } from '../ui/sfx';
 import { GameScene, type EnemyView } from './GameScene';
@@ -225,7 +225,7 @@ export class RaidScene extends GameScene {
     const medkits = l.pack.filter((it) => it.kind === 'loot' && it.id === 'medkit').length;
     return {
       owned: [],
-      builds: { rifle: l.rifle?.build ?? starterBuild('rifle'), pistol: l.pistol?.build ?? starterBuild('pistol') },
+      builds: { primary: l.primary?.build ?? starterBuild('primary'), secondary: l.secondary?.build ?? starterBuild('secondary') },
       ammo,
       armor: { owned, equipped },
       cosmetics: [],
@@ -427,13 +427,13 @@ export class RaidScene extends GameScene {
 
   protected loadGuns(): void {
     super.loadGuns();
-    if (!this.loadoutIn.rifle) delete this.guns.rifle;
-    if (!this.loadoutIn.pistol) delete this.guns.pistol;
+    if (!this.loadoutIn.primary) delete this.guns.primary;
+    if (!this.loadoutIn.secondary) delete this.guns.secondary;
   }
 
   protected createPlayer(walls: Phaser.Physics.Arcade.StaticGroup): void {
     super.createPlayer(walls);
-    if (!this.guns.rifle) this.hand = 'pistol';
+    if (!this.guns.primary) this.hand = 'secondary';
     const w = this.player.wounds;
     const carried = this.run.wounds;
     w.arm = carried.arm;
@@ -826,7 +826,7 @@ export class RaidScene extends GameScene {
     for (const g of Object.values(this.guns)) {
       if (!g) continue;
       const key = ammoFor(g.build);
-      const rounds = g.kind === 'rifle' ? 30 : 30;
+      const rounds = g.stats.caliber.family === 'shotgun' ? 12 : 30;
       const probe: Item = { uid: '', kind: 'ammo', id: key, rounds };
       out.push({ name: `${rounds} rds ${g.stats.caliber.name} ${AMMO_VARIANTS[g.build.ammo]?.short ?? ''}`, price: Math.round(itemValue(probe) * STALL_MARKUP), item: () => ammoItem(this.run, key, rounds) });
     }
@@ -1379,7 +1379,7 @@ export class RaidScene extends GameScene {
   protected updateHud(): void {
     const X = CONFIG.extraction;
     const g = this.guns[this.hand];
-    const name = this.hand === 'rifle' ? '1 Rifle' : '2 Pistol';
+    const name = this.hand === 'primary' ? '1 Primary' : '2 Secondary';
     const gunLine = g
       ? `${name} ${g.stats.caliber.name} ${AMMO_VARIANTS[g.stats.ammo]?.short ?? ''}  ${g.gun.mag}${g.gun.spare ? `+${g.gun.spare}` : ''}/${g.gun.reserve}${g.gun.reloading > 0 ? '  RELOADING' : ''}`
       : `${name}: none`;
@@ -1529,22 +1529,25 @@ export class RaidScene extends GameScene {
   /** The kit as it comes out: worn armor, the rounds left, medkits and bandages used, what you found. */
   private loadoutAfter(): Loadout {
     const l = structuredClone(this.loadoutIn);
-    for (const kind of ['rifle', 'pistol'] as const) if (l[kind] && !this.guns[kind]) l[kind] = null; // dropped and left behind
+    for (const kind of WEAPON_SLOTS) if (l[kind] && !this.guns[kind]) l[kind] = null; // dropped and left behind
     for (const [zone, it] of Object.entries(l.armor)) {
       const worn = this.player.armor[zone as keyof typeof this.player.armor];
       if (it && worn) it.durability = Math.max(0, worn.durability);
     }
     let pack = [...this.pack];
-    // Ammo: what is left in each gun replaces the boxes for it.
-    for (const kind of ['rifle', 'pistol'] as const) {
+    // Ammo: what is left in the guns replaces the boxes for it (two guns on the same ammo add up).
+    const left = new Map<string, number>();
+    for (const kind of WEAPON_SLOTS) {
       const g = this.guns[kind];
       const w = l[kind];
       if (!g || !w?.build) continue;
       const key = ammoFor(w.build);
+      left.set(key, (left.get(key) ?? 0) + totalRounds(g.gun));
+    }
+    for (const [key, n] of left) {
       const first = pack.find((it) => it.kind === 'ammo' && it.id === key);
       pack = pack.filter((it) => !(it.kind === 'ammo' && it.id === key));
-      const left = totalRounds(g.gun);
-      if (left > 0) pack.push({ ...(first ?? ammoItem(this.run, key, 0)), rounds: left });
+      if (n > 0) pack.push({ ...(first ?? ammoItem(this.run, key, 0)), rounds: n });
     }
     // Medkits used from the gadget slot.
     let used = this.gadget === 'medkit' ? this.gadgetUsed : 0;

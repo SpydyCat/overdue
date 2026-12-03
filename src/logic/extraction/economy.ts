@@ -2,7 +2,7 @@
 // trader levels, the shop, upgrades and insurance. Numbers come from config (extraction).
 // No Phaser here.
 import { ARMOR } from '../../data/armor';
-import { AMMO_AVAILABLE, BOX_SIZE, ammoKey } from '../../data/calibers';
+import { AMMO_AVAILABLE, boxSize, ammoKey } from '../../data/calibers';
 import { LOOT } from '../../data/extraction/loot';
 import { PARTS } from '../../data/weaponParts';
 import { itemTier, itemValue, type Item } from './items';
@@ -107,9 +107,8 @@ export function shopStock(level: number, cfg: Pick<EconomyConfig, 'traderSellMar
   }
   for (const [cal, variants] of Object.entries(AMMO_AVAILABLE)) {
     for (const v of variants) {
-      if (v === 'tranq' || v === 'll') continue;
-      const weapon = ['9mm', '45', '57', '10mm', '44mag'].includes(cal) ? 'pistol' : 'rifle';
-      const rounds = BOX_SIZE[weapon];
+      if (v === 'tranq' || v === 'll' || v === 'rubberbuck') continue;
+      const rounds = boxSize(cal);
       const it: Item = { uid: '', kind: 'ammo', id: ammoKey(cal, v), rounds };
       out.push({ kind: 'ammo', key: ammoKey(cal, v), rounds, price: Math.round(itemValue(it) * m) });
     }

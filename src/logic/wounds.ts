@@ -47,6 +47,7 @@ export interface HitInfo {
   bleed: number; // bleeding multiplier (hollow point 1.5, less-lethal 0)
   lessLethal: boolean;
   tranq?: boolean; // a dart: no wound, the target is sedated
+  weak?: boolean; // a head, chest or stomach hit too weak to kill (a birdshot pellet): a torso wound instead
 }
 
 export const FMJ_HIT: HitInfo = { severity: 1, bleed: 1, lessLethal: false };
@@ -75,6 +76,11 @@ export function applyHit(
 }
 
 function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConfig, rng: Rng, lethalStomach: number): Omit<HitOutcome, 'sedate'> {
+  if (hit.weak && !hit.lessLethal && (kind === 'head' || kind === 'chest' || kind === 'stomach')) {
+    wounds.torso = Math.min(cfg.torso.maxPoints, wounds.torso + 1);
+    wounds.bleed += 0.5 * hit.bleed;
+    return { lethal: false, dropWeapon: false, knockdown: false };
+  }
   switch (kind) {
     case 'head':
     case 'chest':

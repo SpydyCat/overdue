@@ -30,13 +30,15 @@ describe('firing range', () => {
 
   it('the range kit owns every part, and keeps valid saved builds only', () => {
     const all = new Set(PARTS.map((p) => p.id));
-    const part = PARTS.find((p) => p.weapon === 'pistol' && p.cost && tryInstall(starterBuild('pistol'), p.id, all).ok)!;
-    const built = tryInstall(starterBuild('pistol'), part.id, all).build;
-    const kit = rangeKit(CONFIG.shop, { pistol: built, rifle: { ...starterBuild('rifle'), parts: { action: 'nope' } } });
+    const part = PARTS.find((p) => p.cost && tryInstall(starterBuild('secondary'), p.id, all).ok)!;
+    const built = tryInstall(starterBuild('secondary'), part.id, all).build;
+    const kit = rangeKit(CONFIG.shop, { secondary: built, primary: { ...starterBuild('primary'), parts: { action: 'nope' } } as never });
     expect(kit.owned.length).toBe(PARTS.length);
-    expect(kit.builds.pistol).toEqual(built);
-    expect(kit.builds.rifle).toEqual(starterBuild('rifle'));
-    expect(rangeKit(CONFIG.shop, null).builds.rifle).toEqual(starterBuild('rifle'));
+    expect(kit.builds.secondary).toEqual(built);
+    expect(kit.builds.primary).toEqual(starterBuild('primary'));
+    expect(rangeKit(CONFIG.shop, null).builds.primary).toEqual(starterBuild('primary'));
+    // Builds saved under the old rifle and pistol names still load.
+    expect(rangeKit(CONFIG.shop, { pistol: built }).builds.secondary).toEqual(built);
   });
 
   it('counts shots, hits and kills, newest hit first', () => {

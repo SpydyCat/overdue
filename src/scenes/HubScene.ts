@@ -10,13 +10,14 @@ import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
-import { kitStats, roundsFor, wornArmor } from '../logic/kit';
+import { kitStats, loadoutRounds, wornArmor } from '../logic/kit';
+import { SLOT_LABEL, computeStats, templateWith, type WeaponSlot } from '../logic/weapons';
 import { scaleLabel } from '../logic/morale';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
 import { relation } from '../logic/factions';
 import { RECON, MEDICAL, type MedicalZone } from '../data/services';
 import { GADGET } from '../data/gadgets';
-import { ENEMY_KITS, ENEMY_WEAPONS } from '../data/enemyLoadouts';
+import { ENEMY_KITS, ENEMY_WEAPONS, isSidearmPreset } from '../data/enemyLoadouts';
 import { ENEMY_TIERS } from '../data/enemyTiers';
 import { isTier, tierArmor, tierSummary, tierWeapons } from '../logic/enemyTier';
 import type { SeedInfo } from '../logic/seed';
@@ -94,7 +95,7 @@ export class HubScene extends WalkScene {
         this.openPanel(s.id);
         break;
       case 'workbench':
-        this.openBench('rifle');
+        this.openBench('primary');
         break;
       case 'presets':
         this.openBench('presets');
@@ -154,14 +155,15 @@ export class HubScene extends WalkScene {
       text(150, 42, `living ${money(dailyUpkeep(run, CONFIG.run))}/day`, 11, '#7c8491');
 
       // Kit summary in the middle.
-      const gun = (w: 'rifle' | 'pistol') => {
+      const carried = loadoutRounds(run.kit);
+      const gun = (w: WeaponSlot) => {
         const s = kitStats(run.kit, w);
-        return `${w === 'rifle' ? 'Rifle' : 'Pistol'} ${s.caliber.name} ${AMMO_VARIANTS[s.ammo].short} (${roundsFor(run.kit, w)})`;
+        return `${SLOT_LABEL[w]} ${s.caliber.name} ${AMMO_VARIANTS[s.ammo].short} (${carried[w]})`;
       };
       const armor = wornArmor(run.kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
       const gk = run.kit.gadget;
       const gadget = gk ? `${GADGET[gk].name}${GADGET[gk].consumable ? ` x${run.kit.gadgets?.[gk] ?? 0}` : ''}` : 'no gadget';
-      text(260, 12, `${gun('rifle')}  ·  ${gun('pistol')}`, 11, '#8b93a1');
+      text(260, 12, `${gun('primary')}  ·  ${gun('secondary')}`, 11, '#8b93a1');
       text(260, 27, `${armor}  ·  ${gadget}${run.revive ? '  ·  revive ready' : ''}`, 11, '#8b93a1');
       const last = run.log[run.log.length - 1];
       if (last) text(260, 42, last.length > 62 ? last.slice(0, 61) + '…' : last, 11, '#d8dde6');
@@ -373,9 +375,13 @@ export class HubScene extends WalkScene {
     const b = buildingFor(seed);
     const kit = ENEMY_KITS[seed.difficulty];
     const tiers = [...new Set(b.data.guards.map((g) => g.tier).filter(isTier))];
-    const isPistol = (id: string) => ENEMY_WEAPONS[id].weapon === 'pistol';
-    const weaponIds = tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isPistol)) : kit.weapons;
-    const guns = weaponIds.map(([id]) => (ENEMY_WEAPONS[id].weapon === 'rifle' ? 'rifles' : ENEMY_WEAPONS[id].parts.action ? 'SMGs' : 'pistols'));
+    const weaponIds = tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isSidearmPreset)) : kit.weapons;
+    const guns = weaponIds.map(([id]) => {
+      const s = computeStats(templateWith(ENEMY_WEAPONS[id]));
+      if (s.caliber.family === 'shotgun') return 'shotguns';
+      if (s.shape === 'rifle') return s.caliber.family === 'pistol' ? 'SMGs' : 'rifles';
+      return s.mode === 'auto' ? 'SMGs' : 'pistols';
+    });
     const armorIds = tiers.length ? tiers.flatMap((t) => tierArmor(kit, ENEMY_TIERS[t])) : kit.armor;
     const best = armorIds.reduce((m, id) => Math.max(m, ARMOR_BY_ID[id].tier), 0);
     const civs = b.data.civilians?.length ? `, ${b.data.civilians.length} civs` : '';

@@ -1,14 +1,16 @@
 // Calibers and ammo variants, from WEAPONS_AND_ARMOR.md. Distances are in tiles.
-export type WeaponKind = 'rifle' | 'pistol';
-export type CaliberClass = 'intermediate' | 'full-power' | 'standard' | 'heavy';
+// There is one gun: any chambering fits any build. The family says which reference barrel the
+// caliber's numbers are measured from and which box it is sold in.
+export type CaliberFamily = 'rifle' | 'pistol' | 'shotgun';
+export type CaliberClass = 'intermediate' | 'full-power' | 'standard' | 'heavy' | 'shell';
 
 export interface CaliberData {
   id: string;
   name: string;
-  weapon: WeaponKind;
+  family: CaliberFamily;
   class: CaliberClass;
-  power: number; // bullet weight and build: hit damage = power x velocity / 100
-  velocity: number; // m/s from the reference barrel (16 in rifle, 4.5 in pistol)
+  power: number; // bullet weight and build: hit damage = power x velocity / 100 (per pellet for shells)
+  velocity: number; // m/s from the family's reference barrel (16 in rifle, 4.5 in pistol, 18 in shotgun)
   speed: number; // tiles per second the bullet travels on screen, at the reference velocity
   range: number; // tiles
   noise: number; // tiles
@@ -18,20 +20,24 @@ export interface CaliberData {
 }
 
 export const CALIBERS: Record<string, CaliberData> = {
-  '556': { id: '556', name: '5.56x45mm', weapon: 'rifle', class: 'intermediate', power: 40, velocity: 900, speed: 95, range: 24, noise: 16, recoil: 1.0, price: 1.2 },
-  '762x39': { id: '762x39', name: '7.62x39mm', weapon: 'rifle', class: 'intermediate', power: 60, velocity: 730, speed: 78, range: 22, noise: 17, recoil: 1.25, price: 1.4 },
-  '300blk': { id: '300blk', name: '.300 Blackout', weapon: 'rifle', class: 'intermediate', power: 50, velocity: 670, speed: 85, range: 20, noise: 14, recoil: 0.95, price: 1.8 },
-  '762x51': { id: '762x51', name: '7.62x51mm', weapon: 'rifle', class: 'full-power', power: 75, velocity: 830, speed: 105, range: 34, noise: 20, recoil: 1.7, price: 2.6 },
-  '9mm': { id: '9mm', name: '9mm Luger', weapon: 'pistol', class: 'standard', power: 50, velocity: 360, speed: 55, range: 14, noise: 9, recoil: 1.0, price: 0.8 },
-  '45acp': { id: '45acp', name: '.45 ACP', weapon: 'pistol', class: 'standard', power: 80, velocity: 255, speed: 40, range: 12, noise: 8, recoil: 1.2, price: 1.2, nativeSubsonic: true },
-  '57': { id: '57', name: '5.7x28mm', weapon: 'pistol', class: 'standard', power: 25, velocity: 600, speed: 85, range: 16, noise: 10, recoil: 0.7, price: 1.8 },
-  '10mm': { id: '10mm', name: '10mm Auto', weapon: 'pistol', class: 'heavy', power: 60, velocity: 400, speed: 60, range: 15, noise: 11, recoil: 1.5, price: 1.5 },
-  '44mag': { id: '44mag', name: '.44 Magnum', weapon: 'pistol', class: 'heavy', power: 100, velocity: 420, speed: 70, range: 17, noise: 14, recoil: 2.2, price: 2.5 },
+  '556': { id: '556', name: '5.56x45mm', family: 'rifle', class: 'intermediate', power: 40, velocity: 900, speed: 95, range: 24, noise: 16, recoil: 1.0, price: 1.2 },
+  '762x39': { id: '762x39', name: '7.62x39mm', family: 'rifle', class: 'intermediate', power: 60, velocity: 730, speed: 78, range: 22, noise: 17, recoil: 1.25, price: 1.4 },
+  '300blk': { id: '300blk', name: '.300 Blackout', family: 'rifle', class: 'intermediate', power: 50, velocity: 670, speed: 85, range: 20, noise: 14, recoil: 0.95, price: 1.8 },
+  '762x51': { id: '762x51', name: '7.62x51mm', family: 'rifle', class: 'full-power', power: 75, velocity: 830, speed: 105, range: 34, noise: 20, recoil: 1.7, price: 2.6 },
+  '9mm': { id: '9mm', name: '9mm Luger', family: 'pistol', class: 'standard', power: 50, velocity: 360, speed: 55, range: 14, noise: 9, recoil: 1.0, price: 0.8 },
+  '45acp': { id: '45acp', name: '.45 ACP', family: 'pistol', class: 'standard', power: 80, velocity: 255, speed: 40, range: 12, noise: 8, recoil: 1.2, price: 1.2, nativeSubsonic: true },
+  '57': { id: '57', name: '5.7x28mm', family: 'pistol', class: 'standard', power: 25, velocity: 600, speed: 85, range: 16, noise: 10, recoil: 0.7, price: 1.8 },
+  '10mm': { id: '10mm', name: '10mm Auto', family: 'pistol', class: 'heavy', power: 60, velocity: 400, speed: 60, range: 15, noise: 11, recoil: 1.5, price: 1.5 },
+  '44mag': { id: '44mag', name: '.44 Magnum', family: 'pistol', class: 'heavy', power: 100, velocity: 420, speed: 70, range: 17, noise: 14, recoil: 2.2, price: 2.5 },
+  // Power is per buckshot pellet; each shell picks its own pellets and power (see the 12 gauge shells).
+  '12ga': { id: '12ga', name: '12 gauge', family: 'shotgun', class: 'shell', power: 30, velocity: 400, speed: 60, range: 10, noise: 18, recoil: 1.9, price: 1.5 },
 };
 
-/** Full-power and heavy magazines hold this share of the listed capacity, rounded down. */
-export const BIG_CLASS_MAG_SHARE = 2 / 3;
-export const BIG_CLASSES: CaliberClass[] = ['full-power', 'heavy'];
+/** Reference barrel length per family: a caliber's velocity and range are measured from it. */
+export const REF_BARREL: Record<CaliberFamily, number> = { rifle: 16, pistol: 4.5, shotgun: 18 };
+
+/** Share of a magazine's listed capacity each class of round fills (rounded down, at least 1). */
+export const MAG_SHARE: Record<CaliberClass, number> = { intermediate: 1, standard: 1, 'full-power': 2 / 3, heavy: 2 / 3, shell: 1 / 4 };
 
 export interface AmmoVariantData {
   id: string;
@@ -49,6 +55,9 @@ export interface AmmoVariantData {
   lessLethal?: boolean; // never lethal; any intact armor stops it
   tranq?: boolean; // a dart: no wound, the target falls asleep a moment later
   wear?: number; // multiplier on suppressor wear per shot
+  pellets?: number; // shells: projectiles per shot (1 if unset)
+  cone?: number; // shells: degrees the pellets spread over (full cone), on top of the aim spread
+  breach?: boolean; // blows a closed door open when it hits one
   effect: string; // for the shop
 }
 
@@ -99,7 +108,80 @@ export const AMMO_VARIANTS: Record<string, AmmoVariantData> = {
   },
 };
 
-/** Which variants are sold for which caliber. */
+/** 12 gauge shells. Power multiplies the caliber's per-pellet 30. */
+const SHELLS: Record<string, AmmoVariantData> = {
+  buck: {
+    id: 'buck',
+    name: 'Buckshot',
+    short: 'BUCK',
+    priceMul: 1.0,
+    pellets: 8,
+    cone: 9,
+    armorMul: 1.4,
+    effect: '8 pellets in a wide cone. Deadly up close, falls off fast, armor stops pellets easily.',
+  },
+  bird: {
+    id: 'bird',
+    name: 'Birdshot',
+    short: 'BIRD',
+    priceMul: 0.6,
+    pellets: 20,
+    cone: 13,
+    powerMul: 0.2,
+    armorMul: 2,
+    bleed: 0.6,
+    mods: { range: -0.3 },
+    effect: '20 weak pellets. Rarely kills: wounds arms and legs and spoils aim. Any armor shrugs it off. Range -30%.',
+  },
+  slug: {
+    id: 'slug',
+    name: 'Slug',
+    short: 'SLUG',
+    priceMul: 1.6,
+    powerMul: 3.7,
+    armorMul: 0.9,
+    mods: { range: 0.6, recoil: 0.15 },
+    effect: 'One heavy lead slug: hits harder than any rifle round, goes into armor well. Range +60%, recoil +15%.',
+  },
+  flechette: {
+    id: 'flechette',
+    name: 'Flechette',
+    short: 'FLCH',
+    priceMul: 2.4,
+    pellets: 10,
+    cone: 6,
+    powerMul: 0.97,
+    armorMul: 0.5,
+    mods: { range: 0.2 },
+    effect: '10 steel darts in a tight cone. Armor slows them half as much. Range +20%. Expensive.',
+  },
+  rubberbuck: {
+    id: 'rubberbuck',
+    name: 'Rubber buckshot',
+    short: 'RBUCK',
+    priceMul: 1.5,
+    pellets: 6,
+    cone: 10,
+    lessLethal: true,
+    bleed: 0,
+    mods: { range: -0.4 },
+    effect: '6 rubber balls. Never lethal; head, chest or stomach hits knock down. Any armor stops them. Range -40%.',
+  },
+  breach: {
+    id: 'breach',
+    name: 'Breaching round',
+    short: 'BRCH',
+    priceMul: 2.0,
+    powerMul: 0.67,
+    armorMul: 3,
+    breach: true,
+    mods: { range: -0.85, noise: 0.2 },
+    effect: 'Blows a closed door open. Crumbles to powder after a tile or so: weak against people, useless against armor. Loud.',
+  },
+};
+Object.assign(AMMO_VARIANTS, SHELLS);
+
+/** Which variants are sold for which caliber. The first is the default load. */
 export const AMMO_AVAILABLE: Record<string, string[]> = {
   '556': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
   '762x39': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
@@ -110,10 +192,15 @@ export const AMMO_AVAILABLE: Record<string, string[]> = {
   '57': ['fmj', 'hp', 'ap', 'll'],
   '10mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
   '44mag': ['fmj', 'hp', 'ap', 'll'],
+  '12ga': ['buck', 'bird', 'slug', 'flechette', 'rubberbuck', 'breach'],
 };
 
-/** Rounds in a box. */
-export const BOX_SIZE: Record<WeaponKind, number> = { rifle: 30, pistol: 50 };
+/** What a caliber loads by default (and falls back to when a variant is not made for it). */
+export const defaultAmmo = (caliber: string): string => AMMO_AVAILABLE[caliber][0];
+
+/** Rounds in a box, by family. */
+export const BOX_SIZE: Record<CaliberFamily, number> = { rifle: 30, pistol: 50, shotgun: 25 };
+export const boxSize = (caliber: string): number => BOX_SIZE[CALIBERS[caliber].family];
 
 export const ammoKey = (caliber: string, variant: string) => `${caliber}:${variant}`;
 

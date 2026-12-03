@@ -5,14 +5,14 @@ import { BOX_SIZE, ammoKey, pricePerRound } from '../../data/calibers';
 import { ENEMY_WEAPONS } from '../../data/enemyLoadouts';
 import { GEAR_BANDS, LOOT_BY_ID, gearSlots, type LootTier } from '../../data/extraction/loot';
 import { PART } from '../../data/weaponParts';
-import { buildCaliber, starterBuild, type Build } from '../weapons';
+import { buildCaliber, computeStats, templateWith, type Build } from '../weapons';
 
 export type ItemKind = 'loot' | 'part' | 'armor' | 'weapon' | 'ammo';
 
 export interface Item {
   uid: string;
   kind: ItemKind;
-  /** loot id, part id, armor id, 'rifle' / 'pistol' for a weapon, or "caliber:variant" for ammo. */
+  /** loot id, part id, armor id, how a weapon is carried ('rifle' or 'pistol' shape), or "caliber:variant" for ammo. */
   id: string;
   durability?: number; // armor
   build?: Build; // weapon
@@ -50,7 +50,8 @@ export function armorItem(src: UidSource, id: string, durability?: number): Item
 }
 
 export function weaponItem(src: UidSource, build: Build, name?: string): Item {
-  return { uid: newUid(src), kind: 'weapon', id: build.weapon, build: structuredClone(build), ...(name ? { name } : {}) };
+  // The id says how it is carried (rifle-like guns take more room); the build is the gun.
+  return { uid: newUid(src), kind: 'weapon', id: computeStats(build).shape, build: structuredClone(build), ...(name ? { name } : {}) };
 }
 
 export function ammoItem(src: UidSource, key: string, rounds: number): Item {
@@ -61,8 +62,7 @@ export function ammoItem(src: UidSource, key: string, rounds: number): Item {
 export function presetBuild(presetId: string): Build {
   const preset = ENEMY_WEAPONS[presetId];
   if (!preset) throw new Error(`no weapon preset ${presetId}`);
-  const base = starterBuild(preset.weapon);
-  return { ...base, parts: { ...base.parts, ...preset.parts }, barrelIn: preset.barrelIn ?? base.barrelIn, ammo: preset.ammo };
+  return templateWith(preset);
 }
 
 export function presetWeapon(src: UidSource, presetId: string): Item {

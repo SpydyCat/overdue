@@ -1,10 +1,9 @@
 // The firing range: its map, the sandbox kit (every part free), and the hit readout. No Phaser here.
-import type { WeaponKind } from '../data/calibers';
 import { RANGE_LAYOUT, RANGE_TARGETS } from '../data/range';
-import { COSMETICS, PART, PARTS, SLOTS } from '../data/weaponParts';
+import { COSMETICS, PARTS } from '../data/weaponParts';
 import type { Building } from './building';
 import { newKit, type Kit, type ShopConfig } from './kit';
-import { buildProblems, migrateBuild, type Build } from './weapons';
+import { WEAPON_SLOTS, migrateBuild, type Build, type WeaponSlot } from './weapons';
 
 /** The range as a building: outdoor ground inside a wall, the player spawn on the firing line. */
 export function rangeBuilding(): Building {
@@ -41,20 +40,20 @@ export function targetTiles(): [number, number][] {
 }
 
 /** The range kit: every part and cosmetic owned, the given builds where they are still valid. */
-export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponKind, Build>> | null): Kit {
+export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponSlot | 'rifle' | 'pistol', Build>> | null): Kit {
   const kit = newKit(cfg);
   kit.owned = PARTS.map((p) => p.id);
   kit.cosmetics = COSMETICS.map((c) => c.id);
   kit.ammo = {};
-  for (const w of ['rifle', 'pistol'] as WeaponKind[]) {
-    const b = saved?.[w];
-    if (!b || b.weapon !== w || !b.parts) continue;
+  // Saves from before the rifle and pistol became one gun kept them under those names.
+  const old: Record<WeaponSlot, 'rifle' | 'pistol'> = { primary: 'rifle', secondary: 'pistol' };
+  for (const slot of WEAPON_SLOTS) {
+    const b = saved?.[slot] ?? saved?.[old[slot]];
+    if (!b || typeof b !== 'object') continue;
     try {
-      const m = migrateBuild(b);
-      const partsOk = SLOTS[w].every((slot) => PART[m.parts[slot]]?.slot === slot && PART[m.parts[slot]].weapon === w);
-      if (partsOk && buildProblems(m).length === 0) kit.builds[w] = { ...m, cosmetics: m.cosmetics ?? {} };
+      kit.builds[slot] = migrateBuild(b, slot === 'primary' ? 'carbine' : 'sidearm');
     } catch {
-      // A broken save: keep the starter weapon.
+      // A broken save: keep the starter gun.
     }
   }
   return kit;

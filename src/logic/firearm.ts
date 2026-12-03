@@ -75,7 +75,7 @@ export interface FrameResult {
   holdSpread: number; // extra spread while holding the trigger on automatic
 }
 
-export function firingMode(g: GunState, s: WeaponStats): 'semi' | 'burst' | 'auto' | 'bolt' {
+export function firingMode(g: GunState, s: WeaponStats): 'semi' | 'burst' | 'auto' | 'bolt' | 'pump' {
   if (s.mode === 'select') return g.auto ? 'auto' : 'semi';
   return s.mode;
 }

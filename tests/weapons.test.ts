@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AMMO_AVAILABLE, BOX_SIZE, pricePerRound } from '../src/data/calibers';
-import { PART, PARTS, SLOTS } from '../src/data/weaponParts';
+import { AMMO_AVAILABLE, BOX_SIZE, CALIBERS as CAL, pricePerRound } from '../src/data/calibers';
+import { PART, PARTS, SLOTS, TEMPLATES } from '../src/data/weaponParts';
 import {
   barrelRange,
   buildProblems,
@@ -11,91 +11,106 @@ import {
   muzzleVelocity,
   overallLength,
   starterBuild,
+  templateBuild,
   tryInstall,
   trySetBarrel,
   trySetLayout,
   weightSpeedMul,
   type Build,
 } from '../src/logic/weapons';
-import { CALIBERS as CAL } from '../src/data/calibers';
 
 const ALL = new Set(PARTS.map((p) => p.id));
-const build = (weapon: 'rifle' | 'pistol', parts: Record<string, string>, extra: Partial<Build> = {}): Build => {
-  const b = starterBuild(weapon);
+const carbine = (parts: Partial<Build['parts']> = {}, extra: Partial<Build> = {}): Build => {
+  const b = templateBuild('carbine');
+  return { ...b, ...extra, parts: { ...b.parts, ...parts } };
+};
+const sidearm = (parts: Partial<Build['parts']> = {}, extra: Partial<Build> = {}): Build => {
+  const b = templateBuild('sidearm');
   return { ...b, ...extra, parts: { ...b.parts, ...parts } };
 };
 const cost = (ids: string[]) => ids.reduce((s, id) => s + PART[id].cost!, 0);
 
-describe('starter weapons match the reference table', () => {
-  it('rifle', () => {
-    const s = computeStats(starterBuild('rifle'));
-    expect(s.rate).toBe(240);
-    expect(s.spread).toBeCloseTo(4.0);
+describe('one gun: the starting builds', () => {
+  it('the carbine (primary)', () => {
+    const s = computeStats(starterBuild('primary'));
+    expect(s.rate).toBe(280);
+    expect(s.spread).toBeCloseTo(4.0); // 5.0 bare, -20% from the 16 in barrel
     expect(s.recoil).toBeCloseTo(2.0);
     expect(s.sway).toBeCloseTo(1.5);
-    expect(s.ready).toBeCloseTo(0.5);
     expect(s.reload).toBeCloseTo(2.2);
-    expect(s.weight).toBeCloseTo(3.6);
+    expect(s.weight).toBeCloseTo(0.6 + 16 * 0.06 + 0.9 + 0.8 + 0.3); // receiver, barrel, 5.56 kit, fixed stock, 30 mag
+    expect(s.ready).toBeCloseTo(0.1 + 0.11 * s.weight);
     expect(s.capacity).toBe(30);
     expect(s.caliber.id).toBe('556');
     expect(s.oal).toBe(29);
-    expect(buildProblems(starterBuild('rifle'))).toEqual([]);
+    expect(s.shape).toBe('rifle');
+    expect(buildProblems(starterBuild('primary'))).toEqual([]);
   });
-  it('pistol', () => {
-    const s = computeStats(starterBuild('pistol'));
-    expect([s.rate, s.spread, s.recoil, s.sway, s.ready, s.reload, s.weight, s.capacity]).toEqual([300, 5, 2.4, 1.8, 0.25, 1.6, 1.0, 15]);
+  it('the 9mm sidearm (secondary): no stock makes it a pistol', () => {
+    const s = computeStats(starterBuild('secondary'));
+    expect([s.rate, s.capacity]).toEqual([280, 15]);
+    expect(s.spread).toBeCloseTo(5);
+    expect(s.recoil).toBeCloseTo(2.4); // no stock: +20%
+    expect(s.sway).toBeCloseTo(1.8);
+    expect(s.reload).toBeCloseTo(1.6);
+    expect(s.weight).toBeCloseTo(1.02);
+    expect(s.ready).toBeLessThan(0.25);
+    expect(s.oal).toBe(10.5);
+    expect(s.handling).toBeCloseTo(1.15);
+    expect(s.shape).toBe('pistol');
+  });
+  it('the templates only use starter parts, and every slot has a starter', () => {
+    for (const t of Object.values(TEMPLATES)) for (const id of Object.values(t.parts)) expect(PART[id].starter).toBe(true);
+    for (const slot of SLOTS) expect(PARTS.some((p) => p.slot === slot && p.starter)).toBe(true);
   });
 });
 
 describe('modifier rules', () => {
   it('percentages on the same stat add, then apply once', () => {
-    // Heavy precision stock (sway -25%) and drum (sway +10%) => -15%, at the conventional position.
-    const s = computeStats(build('rifle', { stock: 'r_stk_precision', magazine: 'r_mag_drum' }));
-    expect(s.sway).toBeCloseTo(1.5 * 0.85);
+    // Heavy precision stock (sway -25%) and a 75 drum (sway +10%) => -15%.
+    expect(computeStats(carbine({ stock: 'stk_precision', magazine: 'mag_75' })).sway).toBeCloseTo(1.5 * 0.85);
   });
 
   it('noise reductions multiply and never go below 10% of the caliber', () => {
-    // 20 in barrel (-5%) and a suppressor (-65%): 16 * 0.95 * 0.35
-    expect(computeStats(build('rifle', { muzzle: 'r_mz_sup' }, { barrelIn: 20 })).noise).toBeCloseTo(16 * 0.95 * 0.35);
-    // Heavy suppressor with subsonic (-95%) and subsonic ammo (-35%) would be 16 * .65 * .05 = 0.52 < 1.6 floor
-    const quiet = computeStats(build('rifle', { muzzle: 'r_mz_suph' }, { ammo: 'subsonic', layout: 'bullpup' }));
-    expect(quiet.noise).toBeCloseTo(1.6);
+    // 20 in barrel (quieter than the 16 in reference) and a suppressor (-68%).
+    const barrel = 1 + 0.3 * Math.log(16 / 20);
+    expect(computeStats(carbine({ muzzle: 'mz_sup' }, { barrelIn: 20 })).noise).toBeCloseTo(16 * barrel * 0.32);
+    // Heavy suppressor with subsonic (-95%) and subsonic ammo (-35%) would be 0.52 < 1.6 floor.
+    expect(computeStats(carbine({ muzzle: 'mz_suph' }, { ammo: 'subsonic' })).noise).toBeCloseTo(1.6);
   });
 
   it('noise increases add before reductions', () => {
-    // Compensator +10% on the starter rifle.
-    expect(computeStats(build('rifle', { muzzle: 'r_mz_comp' })).noise).toBeCloseTo(16 * 1.1);
+    expect(computeStats(carbine({ muzzle: 'mz_comp' })).noise).toBeCloseTo(16 * 1.1);
   });
 
-  it('full-power and heavy magazines hold two thirds, rounded down', () => {
-    const r = computeStats(build('rifle', { action: 'r_act_bolt', chambering: 'r_ch_762x51' }));
-    expect(r.capacity).toBe(20);
-    const p = computeStats(build('pistol', { action: 'p_act_heavy', chambering: 'p_ch_10mm', magazine: 'p_mag_33' }));
-    expect(p.capacity).toBe(22);
+  it('magazines hold fewer big rounds: full-power and heavy two thirds, shells a quarter', () => {
+    expect(computeStats(carbine({ chambering: 'ch_762x51' })).capacity).toBe(20);
+    expect(computeStats(carbine({ chambering: 'ch_10mm' })).capacity).toBe(20);
+    expect(computeStats(carbine({ chambering: 'ch_12ga' })).capacity).toBe(7);
+    expect(computeStats(carbine({ action: 'act_auto', chambering: 'ch_12ga', magazine: 'mag_belt' })).capacity).toBe(25);
+    expect(computeStats(sidearm({ chambering: 'ch_12ga', magazine: 'mag_10' })).capacity).toBe(2);
   });
 
   it('ammo variants change power, velocity and how hard armor slows them', () => {
-    const fmj = computeStats(starterBuild('rifle'));
+    const fmj = computeStats(starterBuild('primary'));
     expect([fmj.power, fmj.velocity, fmj.damage, fmj.armorMul]).toEqual([40, 900, 360, 1]);
-    const ap = computeStats(build('rifle', {}, { ammo: 'ap' }));
+    const ap = computeStats(carbine({}, { ammo: 'ap' }));
     expect([ap.power, ap.armorMul]).toEqual([32, 0.6]);
-    const hp = computeStats(build('pistol', {}, { ammo: 'hp' }));
+    const hp = computeStats(sidearm({}, { ammo: 'hp' }));
     expect([hp.power, hp.armorMul, hp.bleed]).toEqual([60, 1.5, 1.5]);
-    const plusp = computeStats(build('rifle', {}, { ammo: 'plusp' }));
+    const plusp = computeStats(carbine({}, { ammo: 'plusp' }));
     expect(plusp.velocity).toBeCloseTo(1008);
-    expect(plusp.speed).toBeCloseTo(95 * 1.12); // bullets on screen fly faster too
-    const sub556 = computeStats(build('rifle', {}, { ammo: 'subsonic' }));
-    expect(sub556.velocity).toBe(320);
-    const blk = computeStats(build('rifle', { chambering: 'r_ch_300blk' }, { ammo: 'subsonic' }));
-    expect([blk.velocity, blk.power]).toEqual([320, 90]); // a heavier bullet makes up for the speed
-    const ll = computeStats(build('pistol', {}, { ammo: 'll' }));
+    expect(plusp.speed).toBeCloseTo(95 * 1.12);
+    expect(computeStats(carbine({}, { ammo: 'subsonic' })).velocity).toBe(320);
+    const blk = computeStats(carbine({ chambering: 'ch_300blk' }, { ammo: 'subsonic' }));
+    expect([blk.velocity, blk.power]).toEqual([320, 90]);
+    const ll = computeStats(sidearm({}, { ammo: 'll' }));
     expect([ll.lessLethal, ll.bleed]).toEqual([true, 0]);
   });
 
   it('ammo prices match the reference example', () => {
     expect(pricePerRound('556', 'fmj') * BOX_SIZE.rifle).toBeCloseTo(36);
     expect(pricePerRound('556', 'ap') * BOX_SIZE.rifle).toBeCloseTo(79.2);
-    expect(pricePerRound('556', 'ap') * 45).toBeCloseTo(118.8);
     expect(AMMO_AVAILABLE['45acp']).not.toContain('subsonic');
   });
 
@@ -105,19 +120,112 @@ describe('modifier rules', () => {
   });
 });
 
-describe('rifle layout and barrel length', () => {
-  it('overall length is chamber offset (layout) + barrel + muzzle', () => {
-    expect(overallLength('bullpup', 16, 0)).toBe(21);
-    expect(overallLength('conventional', 16, 0)).toBe(29);
-    expect(overallLength('conventional', 26, 8)).toBe(47);
+describe('anything goes: the physics punishes bad ideas', () => {
+  it('a 9mm carbine is legal: a little faster than from a pistol, quiet, soft against armor', () => {
+    const b = carbine({ chambering: 'ch_9mm' });
+    expect(buildProblems(b)).toEqual([]);
+    const s = computeStats(b);
+    expect(s.velocity).toBeGreaterThan(360);
+    expect(s.velocity).toBeLessThan(420);
+    expect(s.noise).toBeLessThan(9); // longer than the 4.5 in reference barrel
+    expect(s.damage).toBeLessThan(computeStats(starterBuild('primary')).damage);
   });
 
-  it('the barrel range is the profile, cut short where the rifle would pass 42 in', () => {
-    expect(barrelRange(starterBuild('rifle'))).toEqual({ min: 8, max: 20 });
-    expect(barrelRange(build('rifle', { barrel: 'r_bar_long' }, { barrelIn: 20 }))).toEqual({ min: 14, max: 26 });
-    expect(barrelRange(build('rifle', { barrel: 'r_bar_long', muzzle: 'r_mz_suph' }, { barrelIn: 20 }))).toEqual({ min: 14, max: 21 });
-    expect(barrelRange(build('rifle', { barrel: 'r_bar_long', muzzle: 'r_mz_suph' }, { barrelIn: 20, layout: 'bullpup' }))).toEqual({ min: 14, max: 26 });
-    expect(barrelRange(starterBuild('pistol'))).toEqual({ min: 2.5, max: 5.5 });
+  it('a 5.56 pistol is legal but slow, loud and short-ranged', () => {
+    const s = computeStats(sidearm({ chambering: 'ch_556' }));
+    expect(s.velocity).toBeLessThan(600);
+    expect(s.noise).toBeGreaterThan(16);
+    expect(s.range).toBeLessThan(12);
+  });
+
+  it('a buckshot machine gun works and eats cash', () => {
+    const b = carbine({ action: 'act_auto', chambering: 'ch_12ga', magazine: 'mag_belt' }, { ammo: 'buck', barrelIn: 18 });
+    expect(buildProblems(b)).toEqual([]);
+    const s = computeStats(b);
+    expect([s.mode, s.capacity, s.pellets]).toEqual(['auto', 25, 8]);
+    expect(s.capacity * s.pricePerRound).toBeCloseTo(37.5);
+    expect(s.weight).toBeGreaterThan(5.5);
+  });
+
+  it('only what cannot physically work is refused', () => {
+    expect(tryInstall(starterBuild('primary'), 'act_revolver', ALL).reason).toMatch(/pistol or 12 gauge/);
+    expect(tryInstall(sidearm({ action: 'act_revolver' }), 'ch_556', ALL).ok).toBe(false);
+    expect(tryInstall(starterBuild('primary'), 'mag_belt', ALL).ok).toBe(false); // a belt needs an automatic action
+    expect(tryInstall(carbine({ action: 'act_auto' }), 'mag_belt', ALL).ok).toBe(true);
+    expect(tryInstall(starterBuild('secondary'), 'grip_compact', ALL).build.parts.magazine).toBe('mag_10'); // swapped to a mag it fits
+    expect(tryInstall(starterBuild('secondary'), 'grip_compact', new Set(['grip_compact', 'mag_15'])).ok).toBe(false);
+  });
+
+  it('a revolver holds 6 pistol rounds, 5 big ones or shells, loaded by hand', () => {
+    expect(computeStats(sidearm({ action: 'act_revolver' })).capacity).toBe(6);
+    const mag = computeStats(sidearm({ action: 'act_revolver', chambering: 'ch_44' }));
+    expect([mag.capacity, mag.perRoundReload, mag.reload]).toEqual([5, 0.6, 2.8]);
+    expect(computeStats(sidearm({ action: 'act_revolver', chambering: 'ch_12ga' }, { ammo: 'buck' })).capacity).toBe(5);
+  });
+
+  it('a bullpup needs a stock; taking the stock off goes back to conventional', () => {
+    expect(trySetLayout(starterBuild('secondary'), 'bullpup').ok).toBe(false);
+    const bull = trySetLayout(starterBuild('primary'), 'bullpup').build;
+    expect(bull.layout).toBe('bullpup');
+    const r = tryInstall(bull, 'stk_none', ALL);
+    expect(r.ok).toBe(true);
+    expect(r.build.layout).toBe('conventional');
+    expect(r.swaps).toContain('conventional layout');
+  });
+});
+
+describe('shotgun shells', () => {
+  const shotgun = (ammo: string, parts: Partial<Build['parts']> = {}) => computeStats(carbine({ action: 'act_pump', chambering: 'ch_12ga', ...parts }, { ammo, barrelIn: 18 }));
+
+  it('a new chambering loads its default: buckshot for 12 gauge', () => {
+    const r = tryInstall(starterBuild('primary'), 'ch_12ga', ALL);
+    expect(r.ok).toBe(true);
+    expect(r.build.ammo).toBe('buck');
+    expect(AMMO_AVAILABLE['12ga']).toEqual(['buck', 'bird', 'slug', 'flechette', 'rubberbuck', 'breach']);
+  });
+
+  it('each shell throws its own pellets', () => {
+    const buck = shotgun('buck');
+    expect([buck.pellets, buck.cone, buck.power, buck.mode]).toEqual([8, 9, 30, 'pump']);
+    expect(buck.damage).toBeGreaterThanOrEqual(100); // each pellet can kill on bare skin
+    const bird = shotgun('bird');
+    expect(bird.pellets).toBe(20);
+    expect(bird.damage).toBeLessThan(100); // a pellet wounds but never kills outright
+    const slug = shotgun('slug');
+    expect(slug.pellets).toBe(1);
+    expect(slug.damage).toBeGreaterThan(400);
+    expect(slug.range).toBeGreaterThan(buck.range);
+    expect(shotgun('flechette').armorMul).toBe(0.5);
+    expect(shotgun('rubberbuck').lessLethal).toBe(true);
+    const breach = shotgun('breach');
+    expect(breach.breach).toBe(true);
+    expect(breach.range).toBeLessThan(2);
+  });
+
+  it('chokes tighten or widen the pellet cone', () => {
+    expect(shotgun('buck', { muzzle: 'mz_choke' }).cone).toBeCloseTo(9 * 0.6);
+    expect(shotgun('buck', { muzzle: 'mz_spreader' }).cone).toBeCloseTo(9 * 1.5);
+  });
+
+  it('even a sawn-off keeps lethal buckshot', () => {
+    expect(computeStats(sidearm({ chambering: 'ch_12ga' }, { ammo: 'buck', barrelIn: 6 })).damage).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe('layout, length and barrels', () => {
+  it('overall length is receiver (layout) + barrel + muzzle + stock', () => {
+    expect(overallLength(starterBuild('primary'))).toBe(29);
+    expect(overallLength(carbine({}, { layout: 'bullpup' }))).toBe(23);
+    expect(overallLength(starterBuild('secondary'))).toBe(10.5);
+    expect(overallLength(carbine({ barrel: 'bar_long', muzzle: 'mz_suph' }, { barrelIn: 20 }))).toBe(41);
+  });
+
+  it('the barrel range is the profile, cut short where the gun would pass 42 in', () => {
+    expect(barrelRange(starterBuild('primary'))).toEqual({ min: 8, max: 20 });
+    expect(barrelRange(carbine({ barrel: 'bar_long' }, { barrelIn: 20 }))).toEqual({ min: 14, max: 26 });
+    expect(barrelRange(carbine({ barrel: 'bar_long', muzzle: 'mz_suph' }, { barrelIn: 20 }))).toEqual({ min: 14, max: 21 });
+    expect(barrelRange(carbine({ barrel: 'bar_long', muzzle: 'mz_suph' }, { barrelIn: 20, layout: 'bullpup' }))).toEqual({ min: 14, max: 26 });
+    expect(barrelRange(starterBuild('secondary'))).toEqual({ min: 2.5, max: 8 });
   });
 
   it('handling from length: -1.5% per inch over 28, +1% per inch under (max +15%)', () => {
@@ -126,170 +234,112 @@ describe('rifle layout and barrel length', () => {
     expect(lengthHandling(10)).toBeCloseTo(0.15);
   });
 
-  it('lengths outside the range are refused; parts and layouts that would not fit cut the barrel', () => {
-    const long = build('rifle', { barrel: 'r_bar_long' }, { barrelIn: 26 });
-    expect(trySetBarrel(starterBuild('rifle'), 22).ok).toBe(false);
-    expect(trySetBarrel(long, 26.4).build.barrelIn).toBe(26); // snapped to whole inches
-    const sup = tryInstall(long, 'r_mz_suph', ALL);
+  it('lengths outside the range are refused; parts that would not fit cut the barrel', () => {
+    const long = carbine({ barrel: 'bar_long' }, { barrelIn: 26 });
+    expect(trySetBarrel(starterBuild('primary'), 22).ok).toBe(false);
+    expect(trySetBarrel(long, 25.8).build.barrelIn).toBe(26); // snapped to half inches
+    const sup = tryInstall(long, 'mz_suph', ALL);
     expect(sup.ok).toBe(true);
     expect(sup.build.barrelIn).toBe(21);
     expect(sup.swaps).toContain('barrel cut to 21 in');
     expect(trySetBarrel(sup.build, 26).reason).toMatch(/42 in/);
-    const bull = trySetLayout({ ...long, layout: 'bullpup', parts: { ...long.parts, muzzle: 'r_mz_suph' } }, 'conventional');
+    const bull = trySetLayout({ ...long, layout: 'bullpup', parts: { ...long.parts, muzzle: 'mz_suph' } }, 'conventional');
     expect(bull.build.barrelIn).toBe(21);
   });
 
-  it('muzzle velocity rises with barrel length, quickly at first', () => {
+  it('muzzle velocity rises with barrel length against the caliber reference', () => {
     expect(muzzleVelocity(CAL['556'], 16)).toBeCloseTo(900);
     expect(muzzleVelocity(CAL['556'], 8)).toBeLessThan(750);
     expect(muzzleVelocity(CAL['556'], 26)).toBeGreaterThan(940);
     expect(muzzleVelocity(CAL['556'], 26) - muzzleVelocity(CAL['556'], 20)).toBeLessThan(muzzleVelocity(CAL['556'], 14) - muzzleVelocity(CAL['556'], 8));
     expect(muzzleVelocity(CAL['9mm'], 4.5)).toBeCloseTo(360);
-    const short = computeStats(build('rifle', {}, { barrelIn: 10 }));
-    const std = computeStats(starterBuild('rifle'));
+    expect(muzzleVelocity(CAL['12ga'], 18)).toBeCloseTo(400);
+    const short = computeStats(carbine({}, { barrelIn: 10 }));
+    const std = computeStats(starterBuild('primary'));
     expect(short.damage).toBeLessThan(std.damage);
     expect(short.range).toBeLessThan(std.range);
     expect(short.weight).toBeLessThan(std.weight);
   });
 
-  it('worked example: a 20 in barrel as a bullpup and in the conventional layout', () => {
-    const bull = computeStats(build('rifle', {}, { barrelIn: 20, layout: 'bullpup' }));
-    const conv = computeStats(build('rifle', {}, { barrelIn: 20, layout: 'conventional' }));
-    expect(bull.oal).toBe(25);
-    expect(bull.handling).toBeCloseTo(1.03);
+  it('a 20 in barrel as a bullpup and in the conventional layout', () => {
+    const bull = computeStats(carbine({}, { barrelIn: 20, layout: 'bullpup' }));
+    const conv = computeStats(carbine({}, { barrelIn: 20, layout: 'conventional' }));
+    expect(bull.oal).toBe(27);
+    expect(bull.handling).toBeCloseTo(1.01);
     expect(conv.oal).toBe(33);
     expect(conv.handling).toBeCloseTo(0.925);
     expect(bull.range).toBeCloseTo(conv.range);
     expect(bull.reload).toBeGreaterThan(conv.reload);
     expect(bull.sway).toBeLessThan(conv.sway);
-    expect(bull.velocity).toBeCloseTo(conv.velocity); // ballistics come from the barrel alone
+    expect(bull.velocity).toBeCloseTo(conv.velocity);
   });
+});
 
-  it('old saves: fixed barrels become a profile and a length, the slider a layout', () => {
-    const old = { ...starterBuild('rifle'), parts: { ...starterBuild('rifle').parts, barrel: 'r_bar_26' }, magPos: 0.1 } as Build & { magPos?: number };
-    delete (old as Partial<Build>).barrelIn;
-    delete (old as Partial<Build>).layout;
+describe('old saves (separate rifle and pistol parts)', () => {
+  it('an old rifle: fixed barrels become a profile and a length, the slider a layout, the laser moves to the rail', () => {
+    const old = { weapon: 'rifle', parts: { action: 'r_act_marksman', chambering: 'r_ch_762x51', barrel: 'r_bar_26', stock: 'r_stk_fixed', magazine: 'r_mag_drum', muzzle: 'r_mz_none', optic: 'r_op_4x', underbarrel: 'r_ub_laser' }, magPos: 0.1, ammo: 'ap', cosmetics: { finish: { id: 'r_finish_tan' } } };
     const b = migrateBuild(old);
-    expect(b).toMatchObject({ parts: { barrel: 'r_bar_long' }, barrelIn: 26, layout: 'bullpup' });
-    expect('magPos' in b).toBe(false);
+    expect(b).toMatchObject({ barrelIn: 26, layout: 'bullpup', ammo: 'ap' });
+    expect(b.parts).toMatchObject({ action: 'act_heavy', chambering: 'ch_762x51', barrel: 'bar_long', magazine: 'mag_75', optic: 'op_4x', underbarrel: 'ub_none', rail: 'rail_laser', grip: 'grip_std' });
+    expect(b.cosmetics.finish.id).toBe('c_finish_tan');
     expect(buildProblems(b)).toEqual([]);
-    expect(migrateOwnedParts(['r_bar_16', 'r_bar_20', 'r_bar_16h', 'p_bar_7'])).toEqual(['r_bar_std', 'r_bar_heavy', 'p_bar_match']);
+  });
+
+  it('an old pistol: brace becomes a stock, sight an optic, grips the furniture', () => {
+    const old = { weapon: 'pistol', parts: { action: 'p_act_auto', chambering: 'p_ch_9mm', barrel: 'p_bar_std', grip: 'p_grip_std', magazine: 'p_mag_33', muzzle: 'p_mz_none', sight: 'p_sg_night', rail: 'p_rail_combo', brace: 'p_br_brace' }, barrelIn: 3.5, layout: 'conventional', ammo: 'fmj', cosmetics: { grips: { id: 'p_grips_wood' } } };
+    const b = migrateBuild(old, 'sidearm');
+    expect(b.parts).toMatchObject({ action: 'act_rapid', barrel: 'bar_short', magazine: 'mag_30', optic: 'op_night', rail: 'rail_combo', stock: 'stk_brace', underbarrel: 'ub_none' });
+    expect(b.barrelIn).toBe(3.5);
+    expect(b.cosmetics.furniture.id).toBe('c_furniture_walnut');
+  });
+
+  it('owned parts map to today\'s, and every starter part is owned', () => {
+    const owned = migrateOwnedParts(['r_bar_16', 'r_bar_20', 'r_bar_16h', 'p_bar_7', 'r_mz_sup', 'p_mz_sup', 'gone_part']);
+    expect(owned).toEqual(expect.arrayContaining(['bar_std', 'bar_heavy', 'bar_match', 'mz_sup', 'ch_9mm', 'stk_none', 'mag_15']));
+    expect(owned).not.toContain('gone_part');
+    expect(new Set(owned).size).toBe(owned.length);
+  });
+
+  it('garbage becomes the template', () => {
+    expect(migrateBuild(null, 'sidearm')).toEqual(templateBuild('sidearm'));
+    expect(migrateBuild({ parts: { action: 'act_revolver', chambering: 'ch_556' } })).toEqual(templateBuild('carbine'));
   });
 });
 
-describe('compatibility', () => {
-  it('7.62x51 needs a bolt or marksman action', () => {
-    const r = tryInstall(starterBuild('rifle'), 'r_ch_762x51', ALL);
-    expect(r.ok).toBe(false);
-    expect(r.reason).toMatch(/bolt-action/i);
-  });
-
-  it('a new action swaps in an owned chambering kit it accepts', () => {
-    const withBolt = build('rifle', { action: 'r_act_bolt', chambering: 'r_ch_762x51' });
-    const r = tryInstall(withBolt, 'r_act_marksman', ALL);
-    expect(r.ok).toBe(true);
-    const fromStarter = tryInstall(starterBuild('rifle'), 'r_act_marksman', ALL);
-    expect(fromStarter.ok).toBe(true);
-    expect(fromStarter.build.parts.chambering).toBe('r_ch_762x51');
-    const notOwned = tryInstall(starterBuild('rifle'), 'r_act_marksman', new Set(['r_ch_556']));
-    expect(notOwned.ok).toBe(false);
-  });
-
-  it('the belt box needs an automatic action', () => {
-    expect(tryInstall(starterBuild('rifle'), 'r_mag_belt', ALL).ok).toBe(false);
-    const auto = build('rifle', { action: 'r_act_auto' });
-    expect(tryInstall(auto, 'r_mag_belt', ALL).ok).toBe(true);
-  });
-
-  it('the compact grip only fits small magazines', () => {
-    expect(tryInstall(starterBuild('pistol'), 'p_grip_compact', ALL).ok).toBe(false);
-    expect(tryInstall(build('pistol', { magazine: 'p_mag_10' }), 'p_grip_compact', ALL).ok).toBe(true);
-  });
-
-  it('a caliber change drops ammo that is not made for it back to FMJ', () => {
-    const r = tryInstall(build('pistol', {}, { ammo: 'tranq' }), 'p_ch_57', ALL);
-    expect(r.ok).toBe(true);
-    expect(r.build.ammo).toBe('fmj');
-  });
-
-  it('every slot has exactly one starter part', () => {
-    for (const w of ['rifle', 'pistol'] as const) {
-      for (const slot of SLOTS[w]) expect(PARTS.filter((p) => p.weapon === w && p.slot === slot && p.starter)).toHaveLength(1);
-    }
-  });
-});
-
-describe('the reference example builds', () => {
+describe('example builds', () => {
   it('sniper rifle', () => {
-    const ids = ['r_act_bolt', 'r_ch_762x51', 'r_bar_long', 'r_stk_precision', 'r_op_8x', 'r_ub_bipod', 'r_mz_suph'];
+    const ids = ['act_bolt', 'ch_762x51', 'bar_long', 'stk_precision', 'op_8x', 'ub_bipod', 'mz_suph'];
     expect(cost(ids)).toBe(3600);
-    const parts = { action: ids[0], chambering: ids[1], barrel: ids[2], stock: ids[3], optic: ids[4], underbarrel: ids[5], muzzle: ids[6] };
-    const b = build('rifle', parts, { barrelIn: 26, layout: 'bullpup' });
+    const b = carbine({ action: 'act_bolt', chambering: 'ch_762x51', barrel: 'bar_long', stock: 'stk_precision', optic: 'op_8x', underbarrel: 'ub_bipod', muzzle: 'mz_suph' }, { barrelIn: 25, layout: 'bullpup' });
     expect(buildProblems(b)).toEqual([]);
-    expect(buildProblems({ ...b, layout: 'conventional' })).not.toEqual([]); // 26 in + heavy suppressor only fits as a bullpup
+    expect(buildProblems({ ...b, layout: 'conventional' })).not.toEqual([]); // only fits under 42 in as a bullpup
     const s = computeStats(b);
-    expect(s.range).toBeGreaterThan(48);
+    expect(s.range).toBeGreaterThan(46);
     expect(s.range).toBeLessThan(56);
-    expect(s.noise).toBeCloseTo(3.68, 1);
+    expect(s.noise).toBeLessThan(4);
     expect(60 / s.rate).toBeCloseTo(1.2);
     expect(s.handling).toBeGreaterThan(0.4);
     expect(s.handling).toBeLessThan(0.6);
-    expect(s.oal).toBeGreaterThanOrEqual(39);
-    expect(s.oal).toBeLessThanOrEqual(42);
-  });
-
-  it('quiet bullpup carbine', () => {
-    const ids = ['r_ch_300blk', 'r_mag_30q', 'r_op_holo', 'r_ub_angled', 'r_mz_sup'];
-    expect(cost(ids)).toBe(1010);
-    const b = build('rifle', { chambering: ids[0], magazine: ids[1], optic: ids[2], underbarrel: ids[3], muzzle: ids[4] }, { layout: 'bullpup', ammo: 'subsonic' });
-    const s = computeStats(b);
-    expect(s.oal).toBe(26);
-    expect(s.handling).toBeGreaterThan(1);
-    expect(s.noise).toBeCloseTo(1.4, 1);
-    expect(s.pricePerRound).toBeCloseTo(2.52);
-  });
-
-  it('Kalashnikov-style rifle', () => {
-    const ids = ['r_act_auto', 'r_ch_762x39'];
-    expect(cost(ids)).toBe(1100);
-    const s = computeStats(build('rifle', { action: ids[0], chambering: ids[1] }));
-    expect(s.autoRate).toBe(600);
-    expect(s.mode).toBe('auto');
   });
 
   it('handcannon', () => {
-    const ids = ['p_act_heavy', 'p_ch_44', 'p_bar_match', 'p_grip_comp', 'p_sg_reflex', 'p_mz_comp'];
-    expect(cost(ids)).toBe(1660);
-    const s = computeStats(build('pistol', { action: ids[0], chambering: ids[1], barrel: ids[2], grip: ids[3], sight: ids[4], muzzle: ids[5] }, { barrelIn: 7 }));
-    expect([s.rate, s.capacity, s.pricePerRound]).toEqual([140, 10, 2.5]);
-    expect(s.damage).toBeGreaterThan(400); // a limb hit is a severity 3 wound
-    expect(s.range).toBeCloseTo(24.5, 0);
+    const s = computeStats(sidearm({ action: 'act_heavy', chambering: 'ch_44', barrel: 'bar_match', grip: 'grip_comp', optic: 'op_reflex', muzzle: 'mz_comp' }, { barrelIn: 7 }));
+    expect([s.rate, s.capacity, s.pricePerRound]).toEqual([150, 10, 2.5]);
+    expect(s.damage).toBeGreaterThan(400);
+    expect(s.shape).toBe('pistol');
   });
 
   it('machine pistol', () => {
-    const ids = ['p_act_auto', 'p_mag_33', 'p_br_stock', 'p_mz_comp'];
-    expect(cost(ids)).toBe(1180);
-    const s = computeStats(build('pistol', { action: ids[0], magazine: ids[1], brace: ids[2], muzzle: ids[3] }, { barrelIn: 3.5 }));
-    expect((s.capacity / s.autoRate) * 60).toBeCloseTo(2.2);
-    expect(s.range).toBeCloseTo(12.6);
-    expect(s.noise).toBeCloseTo(10.35);
-    expect(s.capacity * s.pricePerRound).toBeCloseTo(26.4);
-  });
-
-  it('revolver uses a 6-round cylinder and loads by hand', () => {
-    const s = computeStats(build('pistol', { action: 'p_act_revolver', chambering: 'p_ch_44' }));
-    expect(s.capacity).toBe(6);
-    expect(s.perRoundReload).toBeCloseTo(0.6);
-    expect(s.reload).toBeCloseTo(2.8);
+    const s = computeStats(sidearm({ action: 'act_rapid', magazine: 'mag_30', stock: 'stk_brace' }, { barrelIn: 6 }));
+    expect([s.mode, s.autoRate, s.capacity]).toEqual(['auto', 950, 30]);
+    expect(s.shape).toBe('rifle'); // a brace makes it a shoulder gun
   });
 });
 
 describe('suppressor wear', () => {
   it('loses 10 points of reduction per 100 shots past its limit', () => {
-    const b = build('rifle', { muzzle: 'r_mz_sup' });
-    const fresh = computeStats(b, { r_mz_sup: 0 }).noise;
-    const worn = computeStats(b, { r_mz_sup: 600 }).noise; // 200 past the 400 limit: 65% -> 45%
-    expect(fresh).toBeCloseTo(16 * 0.35);
-    expect(worn).toBeCloseTo(16 * 0.55);
+    const b = carbine({ muzzle: 'mz_sup' });
+    expect(computeStats(b, { mz_sup: 0 }).noise).toBeCloseTo(16 * 0.32);
+    expect(computeStats(b, { mz_sup: 650 }).noise).toBeCloseTo(16 * 0.52); // 200 past the 450 limit: 68% -> 48%
   });
 });

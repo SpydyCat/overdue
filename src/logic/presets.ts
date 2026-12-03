@@ -1,16 +1,15 @@
 // Weapon presets: a saved build (parts, barrel length, layout, loaded ammo) the player keeps across
-// runs. In a run, a preset is bought and equipped in one go: a weapon costs the sum of every part on
-// it, and you pay for the parts you do not own yet. No Phaser here.
-import { AMMO_VARIANTS, ammoKey, type WeaponKind } from '../data/calibers';
-import { PART, SLOTS, type RifleLayout } from '../data/weaponParts';
+// runs. In a run, a preset is bought and fitted to either gun in one go: a gun costs the sum of
+// every part on it, and you pay for the parts you do not own yet. No Phaser here.
+import { AMMO_VARIANTS, ammoKey } from '../data/calibers';
+import { PART, SLOTS, type RifleLayout, type Slot } from '../data/weaponParts';
 import type { Kit, Result, Wallet } from './kit';
-import { buildCaliber, buildProblems, starterBuild, type Build, type CosmeticChoice } from './weapons';
+import { buildCaliber, buildProblems, migrateBuild, type Build, type CosmeticChoice, type WeaponSlot } from './weapons';
 
 export interface WeaponPreset {
   id: string;
   name: string;
-  weapon: WeaponKind;
-  parts: Record<string, string>; // slot -> part id
+  parts: Record<Slot, string>; // slot -> part id
   barrelIn: number;
   layout: RifleLayout;
   ammo: string; // the ammo variant it loads
@@ -23,37 +22,37 @@ export function cleanPresetName(name: string, fallback: string): string {
   return n || fallback;
 }
 
-/** A preset from a build (cosmetics are not part of a preset: they stay with your weapon). */
+/** A preset from a build (cosmetics are not part of a preset: they stay with your gun). */
 export function presetFromBuild(id: string, name: string, b: Build): WeaponPreset {
-  return { id, name, weapon: b.weapon, parts: { ...b.parts }, barrelIn: b.barrelIn, layout: b.layout, ammo: b.ammo };
+  return { id, name, parts: { ...b.parts }, barrelIn: b.barrelIn, layout: b.layout, ammo: b.ammo };
 }
 
 /** The build a preset makes, wearing the given cosmetics. */
 export function presetBuild(p: WeaponPreset, cosmetics: Record<string, CosmeticChoice> = {}): Build {
-  return { ...starterBuild(p.weapon), parts: { ...p.parts }, barrelIn: p.barrelIn, layout: p.layout, ammo: p.ammo, cosmetics };
+  return { parts: { ...p.parts }, barrelIn: p.barrelIn, layout: p.layout, ammo: p.ammo, cosmetics };
 }
 
 /** Everything that stops a preset being used (parts removed from the game, rule changes, ...). */
 export function presetProblems(p: WeaponPreset): string[] {
   const out: string[] = [];
-  for (const slot of SLOTS[p.weapon]) {
+  for (const slot of SLOTS) {
     const part = PART[p.parts[slot]];
     if (!part) out.push(`Unknown part in ${slot}: ${p.parts[slot] ?? 'none'}`);
-    else if (part.weapon !== p.weapon || part.slot !== slot) out.push(`${part.name} does not go in the ${p.weapon} ${slot}`);
+    else if (part.slot !== slot) out.push(`${part.name} does not go in the ${slot}`);
   }
   if (!AMMO_VARIANTS[p.ammo]) out.push(`Unknown ammo: ${p.ammo}`);
   return out.length ? out : buildProblems(presetBuild(p));
 }
 
-/** The weapon's price: the sum of every part on it (starter parts that are never sold count as 0). */
+/** The gun's price: the sum of every part on it (starter parts that are never sold count as 0). */
 export function presetPrice(p: WeaponPreset): number {
-  return SLOTS[p.weapon].reduce((sum, slot) => sum + (PART[p.parts[slot]]?.cost ?? 0), 0);
+  return SLOTS.reduce((sum, slot) => sum + (PART[p.parts[slot]]?.cost ?? 0), 0);
 }
 
 /** Parts on the preset you do not own yet. */
 export function presetMissing(p: WeaponPreset, owned: readonly string[]): string[] {
   const have = new Set(owned);
-  return [...new Set(SLOTS[p.weapon].map((slot) => p.parts[slot]))].filter((id) => !have.has(id));
+  return [...new Set(SLOTS.map((slot) => p.parts[slot]))].filter((id) => !have.has(id));
 }
 
 /** What equipping it costs you now: the parts you are missing. */
@@ -63,20 +62,14 @@ export function presetCost(p: WeaponPreset, owned: readonly string[]): number {
 
 /** True when the build is exactly the preset (ignoring cosmetics). */
 export function matchesPreset(p: WeaponPreset, b: Build): boolean {
-  return (
-    p.weapon === b.weapon &&
-    p.barrelIn === b.barrelIn &&
-    p.ammo === b.ammo &&
-    (p.weapon === 'pistol' || p.layout === b.layout) &&
-    SLOTS[p.weapon].every((slot) => p.parts[slot] === b.parts[slot])
-  );
+  return p.barrelIn === b.barrelIn && p.ammo === b.ammo && p.layout === b.layout && SLOTS.every((slot) => p.parts[slot] === b.parts[slot]);
 }
 
 /**
- * One button: buy every part you are missing and fit the preset. Nothing is bought unless the
- * whole preset can be fitted. Ammo is not included: the note says if you have none for it.
+ * One button: buy every part you are missing and fit the preset to a gun. Nothing is bought unless
+ * the whole preset can be fitted. Ammo is not included: the note says if you have none for it.
  */
-export function equipPreset(kit: Kit, w: Wallet, p: WeaponPreset): Result {
+export function equipPreset(kit: Kit, w: Wallet, p: WeaponPreset, slot: WeaponSlot): Result {
   const problems = presetProblems(p);
   if (problems.length) return { ok: false, reason: `${p.name}: ${problems[0]}` };
   const missing = presetMissing(p, kit.owned);
@@ -86,8 +79,8 @@ export function equipPreset(kit: Kit, w: Wallet, p: WeaponPreset): Result {
   if (w.cash < cost) return { ok: false, reason: `Not enough cash: ${p.name} needs $${cost} of parts` };
   w.cash -= cost;
   kit.owned.push(...missing);
-  kit.builds[p.weapon] = presetBuild(p, kit.builds[p.weapon].cosmetics);
-  const b = kit.builds[p.weapon];
+  kit.builds[slot] = presetBuild(p, kit.builds[slot].cosmetics);
+  const b = kit.builds[slot];
   const cal = buildCaliber(b);
   const rounds = kit.ammo[ammoKey(cal.id, b.ammo)] ?? 0;
   const bought = missing.length ? `Bought ${missing.length} part${missing.length > 1 ? 's' : ''} for $${cost} and fitted` : 'Fitted';
@@ -95,18 +88,14 @@ export function equipPreset(kit: Kit, w: Wallet, p: WeaponPreset): Result {
   return { ok: true, note: `${bought} ${p.name}.${ammo}` };
 }
 
-/** Saved data that looks like a preset (storage can hold anything). */
-export function isPreset(x: unknown): x is WeaponPreset {
-  const p = x as WeaponPreset;
-  return (
-    !!p &&
-    typeof p.id === 'string' &&
-    typeof p.name === 'string' &&
-    (p.weapon === 'rifle' || p.weapon === 'pistol') &&
-    !!p.parts &&
-    typeof p.parts === 'object' &&
-    typeof p.barrelIn === 'number' &&
-    typeof p.ammo === 'string' &&
-    (p.layout === 'conventional' || p.layout === 'bullpup')
-  );
+/**
+ * Saved data as a preset, or null (storage can hold anything). Presets saved before the rifle and
+ * pistol became one gun come back with today's parts.
+ */
+export function readPreset(x: unknown): WeaponPreset | null {
+  const p = x as Partial<WeaponPreset> & { weapon?: string };
+  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.parts || typeof p.parts !== 'object') return null;
+  if (typeof p.barrelIn !== 'number' || typeof p.ammo !== 'string') return null;
+  const b = migrateBuild(p, p.weapon === 'pistol' ? 'sidearm' : 'carbine');
+  return presetFromBuild(p.id, p.name, b);
 }

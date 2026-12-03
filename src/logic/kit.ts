@@ -1,22 +1,35 @@
-// The player's kit in a run: owned parts, the two weapon builds, ammo, armor and cosmetics,
+// The player's kit in a run: owned parts, the two guns you carry, ammo, armor and cosmetics,
 // and every workbench action (buy, install, sell, repair, ...). No Phaser here.
 import type { ZoneKind } from '../config';
 import { ARMOR, ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
-import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
 import { GADGET } from '../data/gadgets';
-import { COSMETIC, COSMETICS, PART, PARTS } from '../data/weaponParts';
-import { buildCaliber, computeStats, starterBuild, tryInstall, trySetBarrel, trySetLayout, type Build, type CosmeticChoice } from './weapons';
-import type { RifleLayout } from '../data/weaponParts';
+import { COSMETIC, COSMETICS, PART, PARTS, migrateCosmeticId, type RifleLayout } from '../data/weaponParts';
+import {
+  WEAPON_SLOTS,
+  buildCaliber,
+  computeStats,
+  migrateBuild,
+  migrateOwnedParts,
+  migratePartId,
+  starterBuild,
+  tryInstall,
+  trySetBarrel,
+  trySetLayout,
+  type Build,
+  type CosmeticChoice,
+  type WeaponSlot,
+} from './weapons';
 
 export interface Kit {
-  owned: string[]; // part ids
-  builds: Record<WeaponKind, Build>;
+  owned: string[]; // part ids: owning one lets both guns use it
+  builds: Record<WeaponSlot, Build>; // the two guns you carry
   ammo: Record<string, number>; // "caliber:variant" -> rounds
   armor: {
     owned: Record<string, number>; // armor id -> durability left
     equipped: Partial<Record<ZoneKind, string>>;
   };
-  cosmetics: string[]; // owned cosmetic ids
+  cosmetics: string[]; // owned cosmetic ids, wearable on both guns
   suppressorShots: Record<string, number>; // part id -> shots fired through it
   gadgets: Record<string, number>; // gadget id -> how many you own (the taser: 1 if owned)
   gadget: string | null; // the one in your gadget slot
@@ -41,7 +54,7 @@ const no = (reason: string): Result => ({ ok: false, reason });
 export function newKit(cfg: ShopConfig): Kit {
   return {
     owned: PARTS.filter((p) => p.starter).map((p) => p.id),
-    builds: { rifle: starterBuild('rifle'), pistol: starterBuild('pistol') },
+    builds: { primary: starterBuild('primary'), secondary: starterBuild('secondary') },
     ammo: { ...cfg.startingAmmo },
     armor: { owned: {}, equipped: {} },
     cosmetics: COSMETICS.filter((c) => c.default).map((c) => c.id),
@@ -59,8 +72,8 @@ export function sellPrice(cost: number, cfg: ShopConfig): number {
 
 // ---------------------------------------------------------------- parts
 
-/** Buy a part. If it fits the current build it is installed straight away. */
-export function buyPart(kit: Kit, w: Wallet, id: string): Result {
+/** Buy a part. If it fits the gun on the bench it is installed straight away. */
+export function buyPart(kit: Kit, w: Wallet, id: string, slot: WeaponSlot = 'primary'): Result {
   const p = PART[id];
   if (!p) return no('Unknown part');
   if (kit.owned.includes(id)) return no('Already owned');
@@ -68,15 +81,15 @@ export function buyPart(kit: Kit, w: Wallet, id: string): Result {
   if (w.cash < p.cost) return no(`Not enough cash ($${p.cost})`);
   w.cash -= p.cost;
   kit.owned.push(id);
-  const r = installPart(kit, p.weapon, id);
+  const r = installPart(kit, slot, id);
   return r.ok ? ok(`Bought and fitted ${p.name}`) : ok(`Bought ${p.name} (not fitted: ${r.reason})`);
 }
 
-export function installPart(kit: Kit, weapon: WeaponKind, id: string): Result {
+export function installPart(kit: Kit, slot: WeaponSlot, id: string): Result {
   if (!kit.owned.includes(id)) return no('Not owned');
-  const check = tryInstall(kit.builds[weapon], id, new Set(kit.owned));
+  const check = tryInstall(kit.builds[slot], id, new Set(kit.owned));
   if (!check.ok) return no(check.reason!);
-  kit.builds[weapon] = check.build;
+  kit.builds[slot] = check.build;
   return ok(check.swaps.length ? `Also swapped: ${check.swaps.join(', ')}` : undefined);
 }
 
@@ -92,27 +105,27 @@ export function sellPart(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Resu
   return ok();
 }
 
-/** Cut a weapon's barrel to a length (free: the barrel profile is what you pay for). */
-export function setBarrel(kit: Kit, weapon: WeaponKind, barrelIn: number): Result {
-  const check = trySetBarrel(kit.builds[weapon], barrelIn);
+/** Cut a gun's barrel to a length (free: the barrel profile is what you pay for). */
+export function setBarrel(kit: Kit, slot: WeaponSlot, barrelIn: number): Result {
+  const check = trySetBarrel(kit.builds[slot], barrelIn);
   if (!check.ok) return no(check.reason!);
-  kit.builds[weapon] = check.build;
+  kit.builds[slot] = check.build;
   return ok();
 }
 
-/** Put the rifle's magazine in front of the trigger (conventional) or behind it (bullpup). */
-export function setLayout(kit: Kit, layout: RifleLayout): Result {
-  const check = trySetLayout(kit.builds.rifle, layout);
+/** Put a gun's magazine in front of the trigger (conventional) or behind it (bullpup). */
+export function setLayout(kit: Kit, slot: WeaponSlot, layout: RifleLayout): Result {
+  const check = trySetLayout(kit.builds[slot], layout);
   if (!check.ok) return no(check.reason!);
-  kit.builds.rifle = check.build;
+  kit.builds[slot] = check.build;
   return ok(check.swaps.length ? `Also: ${check.swaps.join(', ')}` : undefined);
 }
 
-/** Choose which ammo variant a weapon loads. */
-export function setAmmo(kit: Kit, weapon: WeaponKind, variant: string): Result {
-  const cal = buildCaliber(kit.builds[weapon]);
+/** Choose which ammo variant a gun loads. */
+export function setAmmo(kit: Kit, slot: WeaponSlot, variant: string): Result {
+  const cal = buildCaliber(kit.builds[slot]);
   if (!AMMO_AVAILABLE[cal.id].includes(variant)) return no(`${AMMO_VARIANTS[variant].name} is not made for ${cal.name}`);
-  kit.builds[weapon] = { ...kit.builds[weapon], ammo: variant };
+  kit.builds[slot] = { ...kit.builds[slot], ammo: variant };
   return ok();
 }
 
@@ -130,24 +143,39 @@ export function repackSuppressor(kit: Kit, w: Wallet, id: string, cfg: ShopConfi
 
 // ---------------------------------------------------------------- ammo
 
-export function ammoBoxPrice(weapon: WeaponKind, caliber: string, variant: string): number {
-  return Math.round(pricePerRound(caliber, variant) * BOX_SIZE[weapon] * 100) / 100;
+export function ammoBoxPrice(caliber: string, variant: string): number {
+  return Math.round(pricePerRound(caliber, variant) * boxSize(caliber) * 100) / 100;
 }
 
-export function buyAmmo(kit: Kit, w: Wallet, weapon: WeaponKind, caliber: string, variant: string, boxes = 1): Result {
+export function buyAmmo(kit: Kit, w: Wallet, caliber: string, variant: string, boxes = 1): Result {
   if (!AMMO_AVAILABLE[caliber]?.includes(variant)) return no('Not sold for this caliber');
-  const price = Math.round(ammoBoxPrice(weapon, caliber, variant) * boxes * 100) / 100;
+  const price = Math.round(ammoBoxPrice(caliber, variant) * boxes * 100) / 100;
   if (w.cash < price) return no(`Not enough cash ($${price.toFixed(2)})`);
   w.cash = Math.round((w.cash - price) * 100) / 100;
   const key = ammoKey(caliber, variant);
-  kit.ammo[key] = (kit.ammo[key] ?? 0) + BOX_SIZE[weapon] * boxes;
+  kit.ammo[key] = (kit.ammo[key] ?? 0) + boxSize(caliber) * boxes;
   return ok();
 }
 
-/** Rounds you carry for a weapon's loaded caliber and variant. */
-export function roundsFor(kit: Kit, weapon: WeaponKind): number {
-  const b = kit.builds[weapon];
-  return kit.ammo[ammoKey(buildCaliber(b).id, b.ammo)] ?? 0;
+/** The ammo key a gun loads. */
+export const loadedKey = (b: Build): string => ammoKey(buildCaliber(b).id, b.ammo);
+
+/** Rounds you own of what a gun loads (both guns see the whole pool if they share it). */
+export function roundsFor(kit: Kit, slot: WeaponSlot): number {
+  return kit.ammo[loadedKey(kit.builds[slot])] ?? 0;
+}
+
+/**
+ * The rounds each gun takes into a mission. Two guns loading the same ammo split it, the primary
+ * taking the odd round; each carries its share separately.
+ */
+export function loadoutRounds(kit: Kit): Record<WeaponSlot, number> {
+  const p = loadedKey(kit.builds.primary);
+  const s = loadedKey(kit.builds.secondary);
+  const pool = (k: string) => kit.ammo[k] ?? 0;
+  if (p !== s) return { primary: pool(p), secondary: pool(s) };
+  const half = Math.floor(pool(p) / 2);
+  return { primary: pool(p) - half, secondary: half };
 }
 
 // ---------------------------------------------------------------- armor
@@ -209,7 +237,7 @@ export const ARMOR_IDS = ARMOR.map((a) => a.id);
 
 // ---------------------------------------------------------------- cosmetics (appearance only)
 
-export function buyCosmetic(kit: Kit, w: Wallet, id: string, choice: Omit<CosmeticChoice, 'id'> = {}): Result {
+export function buyCosmetic(kit: Kit, w: Wallet, slot: WeaponSlot, id: string, choice: Omit<CosmeticChoice, 'id'> = {}): Result {
   const c = COSMETIC[id];
   if (!c) return no('Unknown cosmetic');
   if (c.unlockDay && w.day < c.unlockDay) return no(`Unlocks at day ${c.unlockDay}`);
@@ -218,20 +246,21 @@ export function buyCosmetic(kit: Kit, w: Wallet, id: string, choice: Omit<Cosmet
     w.cash -= c.cost;
     kit.cosmetics.push(id);
   }
-  return equipCosmetic(kit, id, choice);
+  return equipCosmetic(kit, slot, id, choice);
 }
 
-export function equipCosmetic(kit: Kit, id: string, choice: Omit<CosmeticChoice, 'id'> = {}): Result {
+/** Owned cosmetics can be worn on both guns. */
+export function equipCosmetic(kit: Kit, slot: WeaponSlot, id: string, choice: Omit<CosmeticChoice, 'id'> = {}): Result {
   const c = COSMETIC[id];
   if (!kit.cosmetics.includes(id)) return no('Not owned');
-  const b = kit.builds[c.weapon];
-  kit.builds[c.weapon] = { ...b, cosmetics: { ...b.cosmetics, [c.slot]: { id, ...choice } } };
+  const b = kit.builds[slot];
+  kit.builds[slot] = { ...b, cosmetics: { ...b.cosmetics, [c.slot]: { id, ...choice } } };
   return ok();
 }
 
-/** The cosmetic worn in a slot (the default if none chosen). */
-export function cosmeticIn(b: Build, slot: string): CosmeticChoice {
-  return b.cosmetics[slot] ?? { id: COSMETICS.find((c) => c.weapon === b.weapon && c.slot === slot && c.default)!.id };
+/** The cosmetic worn in a cosmetic slot (the default if none chosen). */
+export function cosmeticIn(b: Build, cosmeticSlot: string): CosmeticChoice {
+  return b.cosmetics[cosmeticSlot] ?? { id: COSMETICS.find((c) => c.slot === cosmeticSlot && c.default)!.id };
 }
 
 // ---------------------------------------------------------------- gadgets
@@ -275,17 +304,19 @@ export function sellGadget(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Re
 // ---------------------------------------------------------------- after a mission
 
 export interface KitUsage {
-  roundsLeft: Partial<Record<WeaponKind, number>>; // rounds carried home for each weapon's loaded ammo
+  roundsLeft: Partial<Record<WeaponSlot, number>>; // rounds carried home by each gun (guns sharing ammo add up)
   armor: Record<string, number>; // armor id -> durability left
   suppressorShots: Record<string, number>; // part id -> shots fired this mission
   gadgetsUsed?: Record<string, number>; // consumable gadget id -> how many used
 }
 
 export function applyUsage(kit: Kit, u: KitUsage): void {
-  for (const w of Object.keys(u.roundsLeft) as WeaponKind[]) {
-    const b = kit.builds[w];
-    kit.ammo[ammoKey(buildCaliber(b).id, b.ammo)] = u.roundsLeft[w]!;
+  const left: Record<string, number> = {};
+  for (const slot of Object.keys(u.roundsLeft) as WeaponSlot[]) {
+    const k = loadedKey(kit.builds[slot]);
+    left[k] = (left[k] ?? 0) + u.roundsLeft[slot]!;
   }
+  Object.assign(kit.ammo, left);
   for (const [id, d] of Object.entries(u.armor)) if (id in kit.armor.owned) kit.armor.owned[id] = d;
   for (const [id, n] of Object.entries(u.suppressorShots)) kit.suppressorShots[id] = (kit.suppressorShots[id] ?? 0) + n;
   kit.gadgets ??= {};
@@ -296,16 +327,43 @@ export function applyUsage(kit: Kit, u: KitUsage): void {
 }
 
 /** Stats of a build with the kit's suppressor wear. */
-export function kitStats(kit: Kit, weapon: WeaponKind) {
-  return computeStats(kit.builds[weapon], kit.suppressorShots);
+export function kitStats(kit: Kit, slot: WeaponSlot) {
+  return computeStats(kit.builds[slot], kit.suppressorShots);
 }
 
 /** The pawn shop buys ammo back by the box. */
-export function sellAmmo(kit: Kit, w: Wallet, weapon: WeaponKind, caliber: string, variant: string, cfg: ShopConfig): Result {
+export function sellAmmo(kit: Kit, w: Wallet, caliber: string, variant: string, cfg: ShopConfig): Result {
   const key = ammoKey(caliber, variant);
-  const box = BOX_SIZE[weapon];
+  const box = boxSize(caliber);
   if ((kit.ammo[key] ?? 0) < box) return no(`You need a full box (${box} rounds) to sell`);
   kit.ammo[key] -= box;
-  w.cash = Math.round((w.cash + ammoBoxPrice(weapon, caliber, variant) * cfg.sellShare) * 100) / 100;
+  w.cash = Math.round((w.cash + ammoBoxPrice(caliber, variant) * cfg.sellShare) * 100) / 100;
   return ok();
+}
+
+// ---------------------------------------------------------------- old saves
+
+/**
+ * A kit from before the rifle and pistol became one gun: the rifle becomes the primary and the
+ * pistol the secondary; old part and cosmetic ids become today's. Mutates and returns the kit.
+ */
+export function migrateKit(kit: Kit): Kit {
+  const old = (kit.builds ?? {}) as unknown as Record<string, unknown>;
+  kit.builds =
+    'primary' in old
+      ? { primary: migrateBuild(old.primary, 'carbine'), secondary: migrateBuild(old.secondary, 'sidearm') }
+      : { primary: migrateBuild(old.rifle, 'carbine'), secondary: migrateBuild(old.pistol, 'sidearm') };
+  kit.owned = migrateOwnedParts(kit.owned ?? []);
+  for (const slot of WEAPON_SLOTS) for (const id of Object.values(kit.builds[slot].parts)) if (!kit.owned.includes(id)) kit.owned.push(id);
+  const shots: Record<string, number> = {};
+  for (const [id, n] of Object.entries(kit.suppressorShots ?? {})) {
+    const now = migratePartId(id);
+    if (now) shots[now] = Math.max(shots[now] ?? 0, n);
+  }
+  kit.suppressorShots = shots;
+  const cos = new Set((kit.cosmetics ?? []).map(migrateCosmeticId).filter((id): id is string => !!id));
+  for (const c of COSMETICS) if (c.default) cos.add(c.id);
+  for (const slot of WEAPON_SLOTS) for (const c of Object.values(kit.builds[slot].cosmetics)) cos.add(c.id);
+  kit.cosmetics = [...cos];
+  return kit;
 }

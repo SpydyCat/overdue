@@ -8,7 +8,7 @@ import { POIS, TIMES, WEATHER, type TimeOfDay, type WeatherData } from '../../da
 import { PART } from '../../data/weaponParts';
 import { applyShift, scaleShift, type Conduct } from '../morale';
 import { Rng, parseSeed } from '../rng';
-import { starterBuild, tryInstall } from '../weapons';
+import { WEAPON_SLOTS, migrateBuild, migratePartId, starterBuild, templateBuild, tryInstall, type WeaponSlot } from '../weapons';
 import {
   insuranceAvailable,
   insurancePremium,
@@ -32,8 +32,8 @@ export type ArmorZone = Exclude<ZoneKind, 'stomach'>;
 
 /** What you take into a raid. Everything here is lost if you die. */
 export interface Loadout {
-  rifle: Item | null;
-  pistol: Item | null;
+  primary: Item | null; // the two guns you carry: any build in either
+  secondary: Item | null;
   armor: Partial<Record<ArmorZone, Item>>;
   pack: Item[]; // ammo, medical, canteen, and whatever you find
 }
@@ -97,7 +97,7 @@ export interface XRun {
   best?: { lootValue: number };
 }
 
-export const emptyLoadout = (): Loadout => ({ rifle: null, pistol: null, armor: {}, pack: [] });
+export const emptyLoadout = (): Loadout => ({ primary: null, secondary: null, armor: {}, pack: [] });
 
 // ---------------------------------------------------------------- setup
 
@@ -133,6 +133,26 @@ export function newXRun(runSeed: string, cfg: XConfig = X()): XRun {
 export function isXRun(x: unknown): x is XRun {
   const r = x as XRun;
   return !!r && r.version === 1 && r.kind === 'extraction' && typeof r.day === 'number' && Array.isArray(r.stash) && !!r.loadout;
+}
+
+/**
+ * A saved run from before the rifle and pistol became one gun: the rifle and pistol slots become
+ * primary and secondary, and every weapon's build is brought up to date. Mutates and returns it.
+ */
+export function migrateXRun(run: XRun): XRun {
+  const l = run.loadout as Partial<Loadout> & { rifle?: Item | null; pistol?: Item | null } & Pick<Loadout, 'armor' | 'pack'>;
+  if (l.primary === undefined) {
+    l.primary = l.rifle ?? null;
+    l.secondary = l.pistol ?? null;
+    delete l.rifle;
+    delete l.pistol;
+  }
+  const fix = (it: Item | null | undefined) => {
+    if (it?.kind === 'weapon') it.build = migrateBuild(it.build, it.id === 'pistol' ? 'sidearm' : 'carbine');
+    if (it?.kind === 'part') it.id = migratePartId(it.id) ?? it.id;
+  };
+  for (const it of [l.primary, l.secondary, ...l.pack, ...run.stash, ...run.returning]) fix(it);
+  return run;
 }
 
 function log(run: XRun, line: string): void {
@@ -205,10 +225,10 @@ export function raidParams(run: XRun, cfg: XConfig = X(), players = 1): RaidMapP
 
 /** Every item you own outside the stash. */
 export function loadoutItems(l: Loadout): Item[] {
-  return [l.rifle, l.pistol, ...Object.values(l.armor), ...l.pack].filter((x): x is Item => !!x);
+  return [l.primary, l.secondary, ...Object.values(l.armor), ...l.pack].filter((x): x is Item => !!x);
 }
 
-export type Slot = 'rifle' | 'pistol' | 'armor' | 'pack';
+export type Slot = WeaponSlot | 'armor' | 'pack';
 
 /** Move an item from the stash into the kit. */
 export function equip(run: XRun, uid: string, cfg: XConfig = X()): { ok: true } | { ok: false; reason: string } {
@@ -218,7 +238,8 @@ export function equip(run: XRun, uid: string, cfg: XConfig = X()): { ok: true } 
   const l = run.loadout;
   let back: Item | null = null;
   if (it.kind === 'weapon') {
-    const slot = it.id === 'rifle' ? 'rifle' : 'pistol';
+    // An empty slot first; with both full, the secondary goes back to the stash.
+    const slot: WeaponSlot = !l.primary ? 'primary' : 'secondary';
     back = l[slot];
     l[slot] = it;
   } else if (it.kind === 'armor') {
@@ -237,7 +258,7 @@ export function equip(run: XRun, uid: string, cfg: XConfig = X()): { ok: true } 
 /** Put an item from the kit back in the stash. */
 export function unequip(run: XRun, uid: string): { ok: true } | { ok: false; reason: string } {
   const l = run.loadout;
-  for (const slot of ['rifle', 'pistol'] as const) {
+  for (const slot of WEAPON_SLOTS) {
     if (l[slot]?.uid === uid) {
       run.stash.push(l[slot]!);
       l[slot] = null;
@@ -259,7 +280,7 @@ export function unequip(run: XRun, uid: string): { ok: true } | { ok: false; rea
 
 /** The clinic's loaner: a basic 9mm pistol and two magazines. Free, and never really lost. */
 export function loanerKit(run: XRun, cfg: XConfig = X()): { pistol: Item; ammo: Item } {
-  const pistol = weaponItem(run, starterBuild('pistol'), 'Loaner 9mm');
+  const pistol = weaponItem(run, starterBuild('secondary'), 'Loaner 9mm');
   pistol.loaner = true;
   const ammo = ammoItem(run, ammoFor(pistol.build!), cfg.loanerRounds);
   ammo.loaner = true;
@@ -292,9 +313,9 @@ export function beginRaid(run: XRun, insure: string[] = [], cfg: XConfig = X()):
     log(run, `Day ${run.day}: insured ${toInsure.map(itemName).join(', ')} for $${premium}.`);
   }
   run.insured = toInsure.map((it) => it.uid);
-  if (!run.loadout.rifle && !run.loadout.pistol) {
+  if (!run.loadout.primary && !run.loadout.secondary) {
     const { pistol, ammo } = loanerKit(run, cfg);
-    run.loadout.pistol = pistol;
+    run.loadout.secondary = pistol;
     run.loadout.pack.push(ammo);
   }
   run.raidActive = true;
@@ -320,8 +341,8 @@ export interface RaidResult {
 /** Strip the loaner kit: it goes back to the clinic. */
 function dropLoaner(l: Loadout): Loadout {
   return {
-    rifle: l.rifle?.loaner ? null : l.rifle,
-    pistol: l.pistol?.loaner ? null : l.pistol,
+    primary: l.primary?.loaner ? null : l.primary,
+    secondary: l.secondary?.loaner ? null : l.secondary,
     armor: l.armor,
     pack: l.pack.filter((it) => !it.loaner),
   };
@@ -504,12 +525,12 @@ export function discard(run: XRun, uid: string): Res {
 }
 
 /** A bare weapon to build on (the trader sells receivers). */
-export function buyWeapon(run: XRun, kind: 'rifle' | 'pistol', cfg: XConfig = X()): Res {
-  const price = Math.round((kind === 'rifle' ? 300 : 150) * cfg.traderSellMarkup);
+export function buyWeapon(run: XRun, kind: 'carbine' | 'sidearm', cfg: XConfig = X()): Res {
+  const price = Math.round((kind === 'carbine' ? 300 : 150) * cfg.traderSellMarkup);
   if (run.cash < price) return { ok: false, reason: 'Not enough cash' };
   if (stashUsed(run) + 1 > stashCapacity(run, cfg)) return { ok: false, reason: 'Stash full' };
   run.cash -= price;
-  run.stash.push(weaponItem(run, starterBuild(kind)));
+  run.stash.push(weaponItem(run, templateBuild(kind)));
   return { ok: true, amount: price };
 }
 
@@ -562,12 +583,13 @@ export function refillCanteens(run: XRun, cfg: XConfig = X()): void {
 
 /** Fit a part from the stash to a weapon (in the stash or the kit). The old part goes to the stash. */
 export function fitPart(run: XRun, weaponUid: string, partUid: string): Res {
-  const weapon = [...run.stash, run.loadout.rifle, run.loadout.pistol].find((it) => it?.uid === weaponUid);
+  const weapon = [...run.stash, run.loadout.primary, run.loadout.secondary].find((it) => it?.uid === weaponUid);
   const pi = run.stash.findIndex((it) => it.uid === partUid && it.kind === 'part');
   if (!weapon?.build || pi < 0) return { ok: false, reason: 'Pick a weapon and a part from the stash' };
   const part = PART[run.stash[pi].id];
-  if (part.weapon !== weapon.build.weapon) return { ok: false, reason: `That part is for a ${part.weapon}` };
-  const check = tryInstall(weapon.build, part.id, new Set([part.id]));
+  // Parts on hand for automatic swaps: the new part, and the free starter parts.
+  const onHand = new Set([part.id, ...Object.values(PART).filter((p) => p.starter).map((p) => p.id)]);
+  const check = tryInstall(weapon.build, part.id, onHand);
   if (!check.ok || !check.build) return { ok: false, reason: check.reason ?? 'Does not fit' };
   // Every part that came off (the one replaced, and any swapped to keep the build valid) goes back.
   const before = Object.values(weapon.build.parts);

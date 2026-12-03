@@ -454,7 +454,7 @@ export const CONFIG = {
     woundSteps: [200, 380], // limb hit damage: under the first is severity 1, under the second 2, else 3
     minLimbDamage: 40, // an armored limb hit under this is stopped with no wound
     /** Muzzle velocity v(L) ~ 1 - exp(-L / k): most of the speed comes in the first few inches. */
-    barrelK: { rifle: 6, pistol: 2 },
+    barrelK: { rifle: 6, pistol: 2, shotgun: 3 },
     bayonetVelocity: 400, // armor that takes off at least this much (tier 2 and up) stops a stab
   },
 

@@ -84,10 +84,10 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
 export const PENDING_RECORDINGS: SoundId[] = ['heat_warning', 'wind', 'sandstorm', 'clinic', 'flare'];
 
 /** Which gunshot a gun makes: suppressed, less-lethal and darts pop, then by caliber. */
-export function shotSound(s: Pick<WeaponStats, 'weapon' | 'caliber' | 'suppressor' | 'lessLethal' | 'tranq'>): SoundId {
+export function shotSound(s: Pick<WeaponStats, 'shape' | 'caliber' | 'suppressor' | 'lessLethal' | 'tranq'>): SoundId {
   if (s.suppressor) return 'shot_suppressed';
   if (s.lessLethal || s.tranq) return 'shot_light';
-  if (s.caliber.id === '762x51') return 'shot_heavy';
+  if (s.caliber.id === '762x51' || s.caliber.family === 'shotgun') return 'shot_heavy';
   if (s.caliber.id === '44mag') return 'shot_magnum';
-  return s.weapon === 'rifle' ? 'shot_rifle' : 'shot_pistol';
+  return s.caliber.family === 'rifle' ? 'shot_rifle' : 'shot_pistol';
 }

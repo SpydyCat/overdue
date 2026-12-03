@@ -4,7 +4,17 @@ Nov 28, 2026 · @Sajeev
 
 ## Rules and stats
 
-The player owns two base weapons, a rifle and a pistol, and builds everything else from parts. A weapon's final stats are its baseline, plus the caliber and ammo variant, plus every part. Percentage modifiers on the same stat add together (a -10% and a +5% make -5%), then apply to the baseline once. The exception is Noise: reductions multiply (a 35% cut and a 50% cut leave 32.5% of the baseline), and noise never drops below 10% of the caliber's base value. All values are tunable and belong in data files.
+There is **one gun**. The player carries two of them, a **primary** and a **secondary** (keys 1 and 2, Q swaps), and builds each from the same parts: any action, any chambering, any barrel, any stock. Whether a build ends up a pocket pistol, a carbine, a sniper rifle or a buckshot machine gun depends only on the parts. Owning a part lets both guns use it, and so does owning a cosmetic.
+
+Almost anything goes: a 9mm in a 16 in barrel, a rifle round in a 4 in barrel, 12 gauge through a belt-fed full-auto. **Bad ideas are allowed and the physics punishes them**: velocity, range and noise compare the barrel with the round's own reference barrel, weight and length come from the parts, and ammo cost comes from the round. Only what cannot physically work is refused:
+
+- A **revolver cylinder** takes pistol rounds and shells, not rifle rounds.
+- A **belt box** needs an automatic action (full-auto, high-rate or select-fire).
+- A **bullpup** needs a stock for the action to sit in.
+- A **compact grip** only fits magazines of 10 rounds or fewer.
+- The gun can be at most **42 in** long.
+
+A gun's final stats are the baseline, plus the caliber and ammo variant, plus every part, plus barrel length and overall length. Percentage modifiers on the same stat add together (a -10% and a +5% make -5%), then apply to the baseline once. The exception is Noise: reductions multiply (a 35% cut and a 50% cut leave 32.5% of the baseline), and noise never drops below 10% of the caliber's base value. All values are tunable and live in `src/data/weaponParts.ts`, `src/data/calibers.ts` and `src/config.ts`.
 
 | Stat | Meaning | Unit |
 | --- | --- | --- |
@@ -15,391 +25,304 @@ The player owns two base weapons, a rifle and a pistol, and builds everything el
 | Range | Distance at which bullets stop being effective | tiles |
 | Noise | Radius in which enemies hear a shot | tiles |
 | Flash | Radius at which the muzzle flash is visible in the dark | tiles |
-| Handling | How fast the weapon turns and settles; 100% is baseline | % |
-| Ready | Time to raise the weapon after drawing or sprinting | seconds |
+| Handling | How fast the gun turns and settles; 100% is baseline | % |
+| Ready | Time to raise the gun after drawing or sprinting: 0.1 s + 0.11 s per kg | seconds |
 | Mag | Rounds held before reloading | rounds |
 | Reload | Time to swap a magazine | seconds |
-| Weight | Slows the player; each kg above 3.0 kg of weapon costs 1.5% move speed | kg |
+| Weight | Slows the player; each kg above 3.0 kg of gun in hand costs 1.5% move speed | kg |
+| Pellets | Projectiles per shot (shells); each is its own hit | count |
 | Cost | Purchase price; the pawn shop buys parts back at 40% | dollars |
 
-**Baseline starter weapons** (the veteran's own kit, owned from day 1):
+**The bare gun** is a 0.6 kg receiver: Spread 5.0 from a 4.5 in barrel (longer barrels tighten it), Recoil 2.0 and Sway 1.5 with a fixed stock (+20% each with no stock), Flash 10 tiles, Settle 0.15 s, and 280 RPM for semi-auto on select-fire actions. Weight is the receiver, the barrel (kg per inch from its profile) and every part; the chambering kit carries most of it, because a rifle round needs a bigger bolt and receiver than a pistol round.
 
-|  | Starter rifle | Starter pistol |
+**Starting guns** (owned from day 1, built from starter parts):
+
+|  | Primary: carbine | Secondary: sidearm |
 | --- | --- | --- |
-| Build | Semi-auto, 5.56mm, 16 in barrel, fixed stock, 30-round magazine, iron sights | Semi-auto, 9mm, 4.5 in barrel, standard grip, 15-round magazine, iron sights |
-| Rate | 240 RPM | 300 RPM |
+| Build | Semi-auto, 5.56mm, 16 in standard barrel, fixed stock, standard grip, 30-round magazine, iron sights | Semi-auto, 9mm, 4.5 in short barrel, no stock, standard grip, 15-round magazine, iron sights |
+| Rate | 280 RPM | 280 RPM |
 | Spread | 4.0 | 5.0 |
 | Recoil | 2.0 | 2.4 |
 | Sway | 1.5 | 1.8 |
-| Handling | 100% | 100% |
-| Ready | 0.5 s | 0.25 s |
+| Length | 29 in | 10.5 in |
+| Handling | 98.5% | 115% |
+| Ready | 0.49 s | 0.21 s |
 | Reload | 2.2 s | 1.6 s |
-| Weight | 3.6 kg | 1.0 kg |
+| Weight | 3.56 kg | 1.02 kg |
 
-**Economy assumptions** (so part prices make sense): an early contract pays about $300 to $700, the first rent is $800 on day 3 and rises 35% every 3 days, and a typical week brings in about $3,000. Cheap parts cost $20 to $150, mid-range $150 to $500, premium $500 to $1,500, and endgame parts more. Ammo is priced per round and should be a real, visible cost of every mission.
+A gun with a stock, or 20 in or longer, is carried and drawn like a rifle; anything else like a pistol. That only changes how it looks and sounds, never a rule.
+
+**Ammo between the two guns.** Each gun takes the rounds you own of what it loads. If both guns load the same caliber and variant they split it (the primary takes the odd round), and what is left in both comes home together.
+
+**Economy assumptions** (so part prices make sense): an early contract pays about $300 to $700, the first rent is $800 on day 3 and rises 35% every 3 days, and a typical week brings in about $3,000. Cheap parts cost $20 to $150, mid-range $150 to $500, premium $500 to $1,500, and endgame parts more. Ammo is priced per round (per shell for shotguns) and should be a real, visible cost of every mission.
 
 ## Calibers
 
-Each caliber belongs to a class. A weapon's action decides which class it accepts, and a chambering kit picks the caliber within that class. Rifles have an intermediate class and a full-power class; pistols have a standard class and a heavy class. Cartridge names here are generic designations; use original names for enemy weapon presets in the shipped game.
+Any chambering fits any gun. A caliber's **family** (rifle, pistol or shotgun) says which reference barrel its numbers are measured from and which box it comes in; its **class** says how many fit in a magazine. Cartridge names here are generic designations; use original names for enemy weapon presets in the shipped game.
 
-**Damage.** A hit does **power x velocity / 100** damage. **Power** is the bullet's weight and build; **velocity** is its muzzle speed in m/s, which grows with barrel length (see barrel length). Armor slows the bullet before the damage is worked out (see the armor rules). Velocity and damage here assume the reference barrel (16 in rifle, 4.5 in pistol). Speed is how fast the bullet crosses the screen, scaled by velocity.
+**Damage.** A hit does **power x velocity / 100** damage. **Power** is the bullet's weight and build (per pellet for shells); **velocity** is its muzzle speed in m/s, which grows with barrel length (see barrel length). Armor slows the bullet before the damage is worked out (see the armor rules). Velocity and damage here assume the family's reference barrel. Speed is how fast the bullet crosses the screen, scaled by velocity.
 
-| Caliber | Weapon | Class | Power | Velocity (m/s) | Damage | Speed (tiles/s) | Range | Noise | Recoil | Price per round |
+| Caliber | Family (reference barrel) | Class | Power | Velocity (m/s) | Damage | Speed (tiles/s) | Range | Noise | Recoil | Price per round |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 5.56x45mm | Rifle | Intermediate | 40 | 900 | 360 | 95 | 24 | 16 | 1.00 | $1.20 |
-| 7.62x39mm | Rifle | Intermediate | 60 | 730 | 438 | 78 | 22 | 17 | 1.25 | $1.40 |
-| .300 Blackout | Rifle | Intermediate | 50 | 670 | 335 | 85 | 20 | 14 | 0.95 | $1.80 |
-| 7.62x51mm | Rifle | Full-power | 75 | 830 | 623 | 105 | 34 | 20 | 1.70 | $2.60 |
-| 9mm Luger | Pistol | Standard | 50 | 360 | 180 | 55 | 14 | 9 | 1.00 | $0.80 |
-| .45 ACP | Pistol | Standard | 80 | 255 | 204 | 40 | 12 | 8 | 1.20 | $1.20 |
-| 5.7x28mm | Pistol | Standard | 25 | 600 | 150 | 85 | 16 | 10 | 0.70 | $1.80 |
-| 10mm Auto | Pistol | Heavy | 60 | 400 | 240 | 60 | 15 | 11 | 1.50 | $1.50 |
-| .44 Magnum | Pistol | Heavy | 100 | 420 | 420 | 70 | 17 | 14 | 2.20 | $2.50 |
+| 5.7x28mm | Pistol (4.5 in) | Standard | 25 | 600 | 150 | 85 | 16 | 10 | 0.70 | $1.80 |
+| 5.56x45mm | Rifle (16 in) | Intermediate | 40 | 900 | 360 | 95 | 24 | 16 | 1.00 | $1.20 |
+| 7.62x39mm | Rifle (16 in) | Intermediate | 60 | 730 | 438 | 78 | 22 | 17 | 1.25 | $1.40 |
+| .300 Blackout | Rifle (16 in) | Intermediate | 50 | 670 | 335 | 85 | 20 | 14 | 0.95 | $1.80 |
+| 7.62x51mm | Rifle (16 in) | Full-power | 75 | 830 | 623 | 105 | 34 | 20 | 1.70 | $2.60 |
+| 9mm Luger | Pistol (4.5 in) | Standard | 50 | 360 | 180 | 55 | 14 | 9 | 1.00 | $0.80 |
+| .45 ACP | Pistol (4.5 in) | Standard | 80 | 255 | 204 | 40 | 12 | 8 | 1.20 | $1.20 |
+| 10mm Auto | Pistol (4.5 in) | Heavy | 60 | 400 | 240 | 60 | 15 | 11 | 1.50 | $1.50 |
+| .44 Magnum | Pistol (4.5 in) | Heavy | 100 | 420 | 420 | 70 | 17 | 14 | 2.20 | $2.50 |
+| 12 gauge | Shotgun (18 in) | Shell | 30 per pellet | 400 | 120 | 60 | 10 | 18 | 1.90 | $1.50 |
 
-**What damage does.** A head, chest or stomach hit needs 100 damage to count (to kill, or to count as a gut shot). Every real round clears that against bare skin, so an unarmored head or chest hit always kills; only armor can bring a hit under it, and then the armor holds and leaves a bruise. A limb hit's wound severity comes from its damage: under 200 is 1 (light bleeding, small penalty), under 380 is 2, and 380 or more is 3 (heavy bleeding, large penalty). An armored limb hit under 40 damage is stopped with no wound.
+**What damage does.** A head, chest or stomach hit needs 100 damage to count: to kill, or to count as a gut shot. That holds on bare skin too. Every bullet clears it, so an unarmored head or chest hit from a real bullet always kills; buckshot, slug and flechette pellets clear it as well, even from a 6 in sawn-off. Birdshot pellets and breaching powder do not: a vital hit from one leaves a torso wound (bleeding, no sprinting) instead of killing. Armor can bring any hit under 100, and then it holds and leaves a bruise. A limb hit's wound severity comes from its damage: under 200 is 1 (light bleeding, small penalty), under 380 is 2, and 380 or more is 3 (heavy bleeding, large penalty). An armored limb hit under 40 damage is stopped with no wound.
 
-The .45 ACP is natively subsonic and has no separate subsonic variant. Magazine capacity listed for each magazine assumes the intermediate or standard class; full-power and heavy class magazines hold two thirds as many rounds, rounded down.
+**Magazines** list their capacity in standard rounds. Intermediate rifle and standard pistol rounds fill it; full-power rifle and heavy pistol rounds hold two thirds as many; 12 gauge shells hold a quarter (rounded down, at least 1). So a Standard 30 holds 30 rounds of 5.56 or 9mm, 20 of 7.62x51 or .44 Magnum, and 7 shells; a belt box holds 25 shells. A revolver cylinder holds 6 standard rounds, or 5 heavy rounds or shells.
+
+The .45 ACP is natively subsonic and has no separate subsonic variant.
 
 ## Ammo variants
 
-Every caliber can be bought in several variants. Price per round is the caliber's price multiplied by the variant's multiplier. A box is 30 rounds for rifles and 50 for pistols.
+Every caliber can be bought in several variants. Price per round is the caliber's price multiplied by the variant's multiplier. A box is 30 rounds of a rifle caliber, 50 of a pistol caliber, or 25 shells. Changing the chambering loads that caliber's default (FMJ, or buckshot for 12 gauge) if the old variant is not made for it.
 
 | Variant | Price multiplier | Effect |
 | --- | --- | --- |
 | Full metal jacket (FMJ) | x1.0 | The baseline. No changes. |
 | Hollow point (HP) | x1.3 | Power +20%. Armor slows it 50% more. Limb bleeding +50%. |
 | Armor piercing (AP) | x2.2 | Armor slows it 40% less. Power -20%. |
-| Subsonic | x1.4 | Noise -35%. A suppressor works twice as well with it (see muzzle devices). Range -25%. Velocity capped at 320 m/s; .300 Blackout fires a heavier bullet (power x1.8) to make up for it. |
-| Overpressure (+P) | x1.5 | Velocity +12%, Range +10%, Noise +10%, Recoil +15%. Parts wear 50% faster. |
+| Subsonic | x1.4 | Noise -35%. A suppressor works much better with it (see muzzle devices). Range -25%. Velocity capped at 320 m/s; .300 Blackout fires a heavier bullet (power x1.8) to make up for it. |
+| Overpressure (+P) | x1.5 | Velocity +12%, Range +10%, Noise +10%, Recoil +15%. Suppressors wear 50% faster. |
 | Rubber (less-lethal) | x1.8 | Any armor stops it; no lethal damage and no bleeding. A head, chest or stomach hit knocks the target down for 4 seconds. Range -50%. Counts toward Professionalism. |
 | Tranquilizer dart | x2.5 | Any armor stops it; no wound. A hit puts the target to sleep 3 seconds later, for 90 seconds. Noise -60%, Speed -55%, Range -45%. Counts toward Professionalism. |
 
-**Availability** (No means the variant is not sold for that caliber):
+**Availability for bullets** (No means the variant is not sold for that caliber):
 
 | Caliber | FMJ | HP | AP | Subsonic | +P | Rubber | Tranq |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5.7x28mm | Yes | Yes | Yes | No | No | Yes | No |
 | 5.56x45mm | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | 7.62x39mm | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | .300 Blackout | Yes | Yes | Yes | Yes | No | Yes | Yes |
 | 7.62x51mm | Yes | Yes | Yes | No | Yes | Yes | No |
 | 9mm Luger | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | .45 ACP | Yes | Yes | No | Native | Yes | Yes | Yes |
-| 5.7x28mm | Yes | Yes | Yes | No | No | Yes | No |
 | 10mm Auto | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | .44 Magnum | Yes | Yes | Yes | No | No | Yes | No |
 
-**Example:** 30 rounds of 5.56mm FMJ cost $36. The same box of armor piercing costs $79. A 45-round fight with an AP rifle costs about $119.
+**12 gauge shells.** Each shell fires its pellets in a cone around the aim (on top of the gun's spread); each pellet is its own projectile and its own hit, so one shell can wound, kill, or hit two people. Power is per pellet (the caliber's 30 times the shell's multiplier). One shell is one round of ammo. Chokes on the muzzle tighten or widen the cone.
 
-## Rifle: slots
+| Shell | Price multiplier | Pellets | Cone | Power per pellet | Effect |
+| --- | --- | --- | --- | --- | --- |
+| Buckshot (default) | x1.0 | 8 | 9° | 30 | 8 pellets in a wide cone. Deadly up close, falls off fast, armor stops pellets easily. |
+| Birdshot | x0.6 | 20 | 13° | 6 | 20 weak pellets. Rarely kills: wounds arms and legs and spoils aim. Any armor shrugs it off. Range -30%. |
+| Slug | x1.6 | 1 | 0° | 111 | One heavy lead slug: hits harder than any rifle round, goes into armor well. Range +60%, recoil +15%. |
+| Flechette | x2.4 | 10 | 6° | 29 | 10 steel darts in a tight cone. Armor slows them half as much. Range +20%. Expensive. |
+| Rubber buckshot | x1.5 | 6 | 10° | 30 | 6 rubber balls. Never lethal; head, chest or stomach hits knock down. Any armor stops them. Range -40%. |
+| Breaching round | x2.0 | 1 | 0° | 20 | Blows a closed door open. Crumbles to powder after a tile or so: weak against people, useless against armor. Loud. |
 
-The rifle is one fixed receiver with nine part slots and a set of cosmetic slots. Recipes for enemy rifles use the same slots.
+A breaching round that hits a closed door blows it open (and is loud); it crumbles to powder after a tile or so.
+
+**Example:** 30 rounds of 5.56mm FMJ cost $36. The same box of armor piercing costs $79. A 25-round belt of buckshot costs $37.50, so a buckshot machine gun burns through cash as fast as it burns through people.
+
+## Slots
+
+The gun is one receiver with ten part slots and a set of cosmetic slots. Enemy guns are built from the same slots and parts.
 
 | Slot | What it is | What it controls |
 | --- | --- | --- |
-| Receiver | The fixed core of the rifle. 1.8 kg. Takes the magazine in a normal or bullpup layout. Cannot be swapped. | Overall length reference point (see layout) |
-| Action | The mechanism that cycles the rifle | Rate, fire mode, recoil pattern, and which caliber class it accepts |
-| Chambering | A conversion kit that picks the caliber within the action's class | Caliber, and therefore power, velocity, noise, range and ammo cost |
-| Barrel | The barrel profile, cut to any length it allows | Velocity (and so damage), range, spread, noise and weight |
-| Stock | The part against the shoulder | Sway, recoil and handling |
-| Magazine | What feeds the rifle | Capacity, reload time and balance |
-| Muzzle | A device on the end of the barrel | Noise, flash, recoil and overall length |
+| Action | The mechanism that cycles the gun | Rate and fire mode; a revolver cylinder also replaces the magazine |
+| Chambering | The bolt, bore and receiver sized for a round | Caliber, and therefore power, velocity, noise, range, ammo cost and most of the weight |
+| Barrel | The barrel profile, cut on the bench to any length it allows | Velocity (and so damage), range, spread, noise, weight and length |
+| Stock | What goes against the shoulder, or nothing | Sway, recoil, handling, length; a stock makes it a long gun |
+| Grip | The grip module | Sway, recoil, handling, reload speed, the largest magazine it fits |
+| Magazine | What feeds the gun | Capacity, reload time and balance |
+| Muzzle | A device on the end of the barrel | Noise, flash, recoil, pellet cone and length |
 | Optic | The sight | Aim zoom (how far the camera looks along your aim) and settle time |
-| Underbarrel | A grip or accessory under the front | Sway, recoil, bipod stability, laser or light |
-| Cosmetics | Finish, furniture, sling, charm, engraving, wraps | Appearance only |
+| Underbarrel | A grip or bipod under the front | Sway, recoil, bipod stability |
+| Rail | A laser or light | Hip-fire spread, aim dot, lighting |
+| Cosmetics | Finish, furniture, sling, charm, engraving, wraps, wear | Appearance only |
 
-## Rifle parts: action, chambering, barrel, stock
+## Parts
 
-Stat changes are relative to the starter rifle. Weight is the change from the starter part. Cost is the purchase price; the starter part is owned.
+Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its profile's kg per inch. Starter parts are owned from day 1 and cannot be sold.
 
 **Action**
 
-| Part | Accepts | Effects | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| Semi-auto gas (starter) | Intermediate | 240 RPM. The baseline. | 0 | Owned |
-| Burst gas | Intermediate | 3-round bursts at 800 RPM with 0.35 s between bursts. Recoil per burst +20%. | +0.1 | $350 |
-| Full-auto gas | Intermediate | 600 RPM. Recoil builds +35% over sustained fire and Spread +20% while holding the trigger. Burns ammo fast. | +0.2 | $900 |
-| Select-fire gas | Intermediate | Toggle between the semi-auto and full-auto behavior above. | +0.3 | $1,400 |
-| Bolt-action | Intermediate and full-power | 50 RPM (1.2 s cycle). Spread -45%, Range +30%, Recoil +50% (one large kick), Handling -10%. | -0.2 | $450 |
-| Heavy semi-auto (marksman) | Full-power | 150 RPM. Range +20%, Spread -20%, Recoil +25%, Handling -8%. | +0.8 | $1,100 |
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| Semi-auto (starter) | 280 RPM. One shot per pull. | 0 | Owned |
+| Burst | 3-round bursts at 850 RPM, 0.32 s between bursts. Recoil +20%. | +0.1 | $320 |
+| Full-auto | 650 RPM. Recoil builds +35% over sustained fire, spread +20% while holding the trigger. | +0.2 | $850 |
+| High-rate auto | 950 RPM. Recoil builds +55% and spread +35% while holding the trigger. Empties anything fast. | +0.15 | $950 |
+| Select-fire | Toggle (B) between semi-auto 280 RPM and full-auto 650 RPM. | +0.3 | $1,400 |
+| Bolt-action | 50 RPM. Spread -45%, range +30%, recoil +50%, handling -10%. | -0.2 | $450 |
+| Pump-action | 75 RPM, worked by hand between shots. Spread -10%, recoil -5%. Never jams on odd loads. | +0.2 | $300 |
+| Heavy semi-auto | 150 RPM. Range +20%, spread -15%, recoil +40%, handling -6%. Built for big rounds. | +0.6 | $900 |
+| Revolver cylinder | 150 RPM. Spread -12%, recoil +45%. 6-round cylinder (5 for big rounds and shells): 2.8 s full reload, 0.6 s per round. Pistol rounds and shells only. | +0.4 | $420 |
 
-**Chambering kit**
+**Chambering**
 
-| Kit | Class | Notes | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| 5.56x45mm (starter) | Intermediate | Light and fast. | 0 | Owned |
-| 7.62x39mm | Intermediate | Heavier bullet, harder hits, more recoil. | +0.1 | $200 |
-| .300 Blackout | Intermediate | Quiet with subsonic ammo and short barrels. | 0 | $240 |
-| 7.62x51mm | Full-power | Needs a bolt-action or marksman action. Magazines hold two thirds as many rounds. | +0.3 | $350 |
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| 5.56x45mm (starter) | Light and fast. | +0.9 | Owned |
+| 7.62x39mm | Heavier bullet, harder hits, more recoil. | +1 | $200 |
+| .300 Blackout | Quiet with subsonic ammo and short barrels. | +0.9 | $240 |
+| 7.62x51mm | Full-power: long range, big recoil. Magazines hold two thirds as many. | +1.3 | $350 |
+| 9mm Luger (starter) | Cheap and balanced. A long barrel wrings a little more out of it. | 0 | Owned |
+| .45 ACP | Naturally quiet, heavier hits, slow bullet. | +0.05 | $120 |
+| 5.7x28mm | Light recoil, good armor penetration, pricey ammo. | 0 | $260 |
+| 10mm Auto | Hot pistol round. Magazines hold two thirds as many. | +0.1 | $200 |
+| .44 Magnum | Massive recoil. Magazines hold two thirds as many. | +0.2 | $320 |
+| 12 gauge | Shells: buckshot, birdshot, slugs, flechettes, rubber, breaching. Magazines hold a quarter as many. | +1.1 | $300 |
 
-**Barrel** (a profile you buy, cut to any length in its range with the workbench slider for free; starter is 16 in. Length effects are in the barrel length section; Handling changes come from overall length)
+**Barrel**
 
-| Barrel profile | Lengths | Effects | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| Standard (starter) | 8 to 20 in | The baseline. | 0 | Owned |
-| Heavy | 10 to 20 in | Range +3%, Spread -8%, Recoil -5% | +0.5 | $240 |
-| Precision | 14 to 26 in | Spread -6%. The only barrel past 20 in. | +0.2 | $520 |
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| Short profile (starter) | Any length from 2.5 to 8 in: handgun length. | 0 | Owned |
+| Match short profile | 3.5 to 10 in. Spread -6%. | +0.05 | $260 |
+| Standard profile (starter) | Any length from 8 to 20 in. | 0 | Owned |
+| Heavy profile | 10 to 20 in, thicker walls. Range +3%, spread -8%, recoil -5%. | +0.2 | $240 |
+| Precision profile | 14 to 26 in: the only barrel that goes past 20 in. Spread -6%. | +0.2 | $520 |
 
 **Stock**
 
-| Stock | Effects | Weight | Cost |
+| Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
-| Fixed standard (starter) | The baseline. | 0 | Owned |
-| None | Sway +30%, Recoil +25%, Handling +15% | -0.8 | $40 |
-| Skeleton | Sway +12%, Recoil +10%, Handling +8% | -0.4 | $60 |
-| Folding | Sway +6%, Recoil +8%, Ready -0.1 s. Move speed +4% while not aiming. | -0.2 | $150 |
-| Padded recoil | Recoil -25%, Sway -8%, Handling -6% | +0.5 | $240 |
-| Heavy precision | Sway -25%, Recoil -18%, Handling -12% | +0.8 | $320 |
-
-## Rifle parts: magazine, muzzle, optic, underbarrel
-
-**Magazine** (capacity shown for the intermediate class; full-power holds two thirds, rounded down)
-
-| Magazine | Capacity | Reload | Other effects | Weight | Cost |
-| --- | --- | --- | --- | --- | --- |
-| Short | 10 | 1.8 s | Handling +4% | -0.2 | $25 |
-| Standard 20 | 20 | 2.0 s | None | -0.1 | $30 |
-| Standard 30 (starter) | 30 | 2.2 s | The baseline | 0 | Owned |
-| Quick-pull 30 | 30 | 1.65 s | Reload -25% | +0.05 | $90 |
-| Extended 40 | 40 | 2.6 s | Handling -3% | +0.3 | $60 |
-| Dual clamp (2 x 30) | 60 | 1.0 s first swap, then 2.2 s | Handling -5% | +0.5 | $140 |
-| Drum 75 | 75 | 3.8 s | Handling -10%, Sway +10% | +1.2 | $380 |
-| Belt box 100 | 100 | 5.5 s | Full-auto and select-fire actions only. Handling -18%. | +2.0 | $700 |
-
-**Muzzle**
-
-| Muzzle | Effects | Length | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| None (starter) | The baseline. | 0 in | 0 | Owned |
-| Flash hider | Flash -80% | 2 in | +0.1 | $60 |
-| Compensator | Recoil -20%, Noise +10% | 2 in | +0.15 | $90 |
-| Muzzle brake | Recoil -30%, Noise +18% | 2.5 in | +0.2 | $120 |
-| Compact suppressor | Noise -45%, Flash -85%, Range -3%. Lasts 250 shots. | 3 in | +0.2 | $280 |
-| Suppressor | Noise -65%, Flash -90%, Range -5%, Speed -3%. Lasts 400 shots. | 5 in | +0.4 | $450 |
-| Heavy suppressor | Noise -80%, Flash -95%, Range -8%, Speed -5%. Lasts 800 shots. | 8 in | +0.9 | $900 |
-| Bayonet | Silent melee stab at close range; an instant kill from behind. | 0 in | +0.2 | $60 |
-
-With subsonic ammo, suppressors work better: the compact one cuts noise by 65%, the standard one by 85% and the heavy one by 95%. After its shot limit a suppressor loses 10 percentage points of noise reduction per 100 further shots; repacking it at the workbench costs 30% of its price.
-
-**Optic**
-
-| Optic | Aim zoom | Settle time | Other effects | Weight | Cost |
-| --- | --- | --- | --- | --- | --- |
-| Iron sights (starter) | 0 | 0.15 s | The baseline | 0 | Owned |
-| Red dot | 0 | -15% | None | +0.1 | $90 |
-| Holographic | 0 | -25% | Spread -8% while moving | +0.2 | $180 |
-| 2x scope | +20% | +10% | Spread -5% | +0.3 | $240 |
-| 4x scope | +40% | +25% | Handling -3% | +0.5 | $520 |
-| 8x scope | +80% | +50% | Handling -8%, narrower side view while aiming | +0.7 | $900 |
-| Thermal | +30% | +30% | Shows enemies through smoke and in the dark | +0.9 | $2,400 |
-
-**Underbarrel**
-
-| Part | Effects | Weight | Cost |
-| --- | --- | --- | --- |
-| None (starter) | The baseline. | 0 | Owned |
-| Vertical foregrip | Sway -10%, Recoil -8%, Handling -4% | +0.2 | $40 |
-| Angled grip | Sway -6%, Recoil -5%, Handling +4% | +0.15 | $50 |
-| Bipod | Sway -40% and Recoil -20% after standing still for 1 s. Handling -6%. | +0.4 | $160 |
-| Laser | Spread -8% when firing from the hip. Draws an aim dot; enemies within 6 tiles can see it. | +0.1 | $120 |
-| Flashlight | Lights a cone ahead. Enemies spot you from 8 tiles in the dark. | +0.15 | $60 |
-| Laser and light module | Both effects above. | +0.2 | $160 |
-
-## Rifle: layout and barrel length
-
-The magazine sits either in front of the trigger (**normal**, the starter) or behind it (**bullpup**). A bullpup moves the chamber back, so the same barrel makes a shorter rifle.
-
-**The rules**
-
-- **Chamber offset** (distance from the rear of the rifle to the chamber): 13 in normal, 5 in bullpup.
-- **Overall length (OAL)** = chamber offset + barrel length + muzzle device length.
-- **Ballistics use barrel length alone.** Velocity, range, spread and noise come from the barrel, so a bullpup keeps a long barrel in a short rifle.
-- **Handling from length:** Handling is 100%, minus 1.5% per inch of OAL over 28 in, or plus 1% per inch under 28 in (up to +15%).
-- **Maximum OAL is 42 in.** The barrel slider stops at the longest barrel that fits (42 minus chamber offset minus muzzle length). Fitting a longer muzzle device or switching to the normal layout cuts the barrel to fit, and says so.
-
-| Layout | Chamber offset | OAL (16 in barrel, no muzzle) | Reload | Sway | Recoil |
-| --- | --- | --- | --- | --- | --- |
-| Normal (starter) | 13 in | 29 in | Baseline | Baseline | Baseline |
-| Bullpup | 5 in | 21 in | +20% | -20% | -10% |
-
-**Longest barrel that fits** (inches, before the profile's own limit)
-
-| Layout | No muzzle | Standard suppressor (5 in) | Heavy suppressor (8 in) |
-| --- | --- | --- | --- |
-| Normal | 29 | 24 | 21 |
-| Bullpup | 37 | 32 | 29 |
-
-**Worked example:** the same 20 in barrel with no muzzle. As a bullpup the OAL is 25 in, Handling +3%, with the bullpup's slower reload and steadier aim. In the normal layout the OAL is 33 in and Handling is -7.5%. The ballistics are identical; the bullpup is simply shorter and steadier but slower to reload.
-
-## Barrel length (both weapons)
-
-**Velocity.** Muzzle velocity follows v ~ 1 - e^(-L/k), scaled so the reference barrel gives the caliber's listed velocity (k = 6 in for rifles, 2 in for pistols). Most of the speed comes in the first few inches, so cutting a long barrel costs little and cutting a short one costs a lot. A 5.56 gives about 710 m/s from 8 in, 900 from 16 in and 955 from 26 in. Velocity sets damage, so it decides what armor a round gets through.
-
-**Other effects** (against the reference length, interpolated between these lengths; rifle handling comes from overall length instead)
-
-| Rifle | Range | Spread | Noise | Weight |
-| --- | --- | --- | --- | --- |
-| 8 in | -35% | +25% | +25% | -0.6 kg |
-| 12 in | -18% | +10% | +12% | -0.3 kg |
-| 16 in | Baseline | Baseline | Baseline | 0 |
-| 20 in | +15% | -10% | -5% | +0.3 kg |
-| 26 in | +35% | -25% | -8% | +0.8 kg |
-
-| Pistol | Range | Spread | Noise | Handling | Weight |
-| --- | --- | --- | --- | --- | --- |
-| 2.5 in | -25% | +20% | +15% | +8% | -0.1 kg |
-| 3.5 in | -10% | +8% | +7% | +4% | -0.05 kg |
-| 4.5 in | Baseline | Baseline | Baseline | Baseline | 0 |
-| 5.5 in | +12% | -10% | -3% | -3% | +0.12 kg |
-| 7 in | +24% | -18% | -5% | -8% | +0.25 kg |
-
-**Distance** does not slow bullets: fights are close-quarters, so a round hits as hard at the end of its range as at the muzzle. Range is still where it stops being effective.
-
-The workbench shows the weapon as a picture with a label on every part (click one to see its options), the barrel slider with live readouts for velocity, damage, OAL and Handling, and for the rifle a Normal / Bullpup choice.
-
-## Rifle: cosmetics
-
-Cosmetics change appearance only and never affect stats. Some are locked until the run reaches a number of days survived.
-
-| Slot | Options | Cost |
-| --- | --- | --- |
-| Finish | Matte black (default), desert tan, olive drab, urban gray, arctic white | $0 to $25 |
-| Finish (patterned) | Woodland camo, desert camo, urban digital camo, gloss red | $30 to $50 |
-| Finish (luxury) | Gold plating, unlocked at 50 days survived | $600 |
-| Furniture | Black polymer (default), walnut wood, laminate, carbon fiber | $0 to $150 |
-| Sling | None, single-point, two-point, bungee | $0 to $30 |
-| Charm | Dog tag, rabbit's foot, past-due notice, challenge coin, pine air freshener | $5 to $25 |
-| Engraving | Name plate, custom text | $25 to $40 |
-| Wraps | Grip tape, handguard wrap in any color, magazine pull-tab colors | $5 to $15 |
-| Wear | Factory fresh or worn edges | $0 |
-
-## Pistol: slots
-
-The pistol is one fixed frame core with nine part slots and a set of cosmetic slots. It can become a handcannon, a machine pistol, a revolver, or a carbine-like pistol with a stock.
-
-| Slot | What it is | What it controls |
-| --- | --- | --- |
-| Frame core | The fixed core of the pistol. 0.5 kg. Cannot be swapped. | Reference point for all parts |
-| Action | The mechanism that cycles the pistol (slide or revolver frame) | Rate, fire mode, recoil pattern, and which caliber class it accepts |
-| Chambering | A conversion kit that picks the caliber within the action's class | Caliber, and therefore power, velocity, noise, range and ammo cost |
-| Barrel | The barrel profile, cut to any length it allows | Velocity (and so damage), range, spread, noise, handling and weight |
-| Grip | The grip module | Sway, recoil, handling, reload speed, and the largest magazine it fits |
-| Magazine | What feeds the pistol (a cylinder on a revolver) | Capacity and reload time |
-| Muzzle | A device on the end of the barrel | Noise, flash, recoil and sway |
-| Sight | The sight | Aim zoom and settle time |
-| Rail accessory | A laser or light under the barrel | Hip-fire spread, aim dot, lighting |
-| Stock or brace | An optional rear support | Sway, recoil, handling and ready time |
-| Cosmetics | Slide finish, grip scales, lanyard, charm, engraving | Appearance only |
-
-## Pistol parts: action, chambering, barrel, grip
-
-Stat changes are relative to the starter pistol. Weight is the change from the starter part. Cost is the purchase price; the starter part is owned.
-
-**Action**
-
-| Part | Accepts | Effects | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| Semi-auto slide (starter) | Standard | 300 RPM. The baseline. | 0 | Owned |
-| Burst slide | Standard | 3-round bursts at 900 RPM with 0.3 s between bursts. Recoil per burst +20%. | +0.05 | $280 |
-| Auto slide (machine pistol) | Standard | 900 RPM. Recoil builds +55% and Spread +35% while holding the trigger. Burns ammo fast. | +0.1 | $750 |
-| Heavy slide (handcannon) | Standard and heavy | 140 RPM. Range +20%, Spread -10%, Recoil +60%. | +0.5 | $600 |
-| Revolver frame | Standard and heavy | 150 RPM. Spread -12%, Recoil +45%. A 6-round cylinder replaces the magazine. Reload 2.8 s with a speedloader, or 0.6 s per round by hand. | +0.4 | $420 |
-
-**Chambering kit**
-
-| Kit | Class | Notes | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| 9mm Luger (starter) | Standard | Cheap and balanced. | 0 | Owned |
-| .45 ACP | Standard | Naturally quiet, heavier hits, slow bullet. | +0.05 | $120 |
-| 5.7x28mm | Standard | Light recoil, good armor penetration, pricey ammo. | -0.05 | $260 |
-| 10mm Auto | Heavy | Needs the heavy slide or revolver frame. Magazines hold two thirds as many rounds. | +0.1 | $200 |
-| .44 Magnum | Heavy | Needs the heavy slide or revolver frame. Massive recoil. | +0.2 | $320 |
-
-**Barrel** (a profile cut to any length in its range for free; starter is 4.5 in; length effects are in the barrel length section)
-
-| Barrel profile | Lengths | Effects | Weight | Cost |
-| --- | --- | --- | --- | --- |
-| Standard slide (starter) | 2.5 to 5.5 in | The baseline. | 0 | Owned |
-| Match barrel | 3.5 to 7 in | Spread -6%. The only barrel past 5.5 in. | +0.05 | $260 |
+| None (starter) | Held in the hands like a pistol. Sway +20%, recoil +20%. Short and light. | 0 | Owned |
+| Brace | Sway +8%, recoil +10%. 4 in. | +0.25 | $110 |
+| Skeleton | Sway +12%, recoil +10%, handling +8%. 7 in. | +0.4 | $60 |
+| Folding | Sway +6%, recoil +8%, ready -0.1 s. Move speed +4% while not aiming. 7 in. | +0.6 | $150 |
+| Fixed standard (starter) | The baseline. 7 in. | +0.8 | Owned |
+| Padded recoil | Recoil -25%, sway -8%, handling -6%. 8 in. | +1.3 | $240 |
+| Heavy precision | Sway -25%, recoil -18%, handling -12%. 9 in. | +1.6 | $320 |
 
 **Grip**
 
-| Grip | Effects | Weight | Cost |
+| Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
 | Standard (starter) | The baseline. | 0 | Owned |
-| Compact | Fits magazines up to 10 rounds. Handling +6%, Sway +6%. | -0.08 | $60 |
-| Competition frame | Recoil -18%, Sway -12%, Handling -6% | +0.35 | $220 |
+| Compact | Fits magazines up to 10 rounds. Handling +6%, sway +6%. | -0.08 | $60 |
+| Competition | Recoil -18%, sway -12%, handling -6%. | +0.35 | $220 |
 | Ergonomic | Sway -4%. The sway penalty from arm wounds is 25% smaller. | +0.05 | $140 |
-| Two-hand frame | Sway -15%, Ready +0.1 s | +0.2 | $180 |
-| Flared magwell | Reload -20% | +0.05 | $90 |
+| Two-hand | Sway -15%, ready +0.1 s. | +0.2 | $180 |
+| Flared magwell | Reload -20%. | +0.05 | $90 |
 
-## Pistol parts: magazine, muzzle, sight, rail, brace
+**Magazine**
 
-**Magazine** (capacity shown for the standard class; heavy class holds two thirds, rounded down; the grip may limit the maximum)
-
-| Magazine | Capacity | Reload | Other effects | Weight | Cost |
-| --- | --- | --- | --- | --- | --- |
-| Flush | 10 | 1.4 s | Handling +4% | -0.1 | $15 |
-| Standard 15 (starter) | 15 | 1.6 s | The baseline | 0 | Owned |
-| Quick-release 15 | 15 | 1.25 s | Reload -22% | +0.03 | $70 |
-| Extended 20 | 20 | 1.9 s | Handling -3% | +0.12 | $40 |
-| Stick 33 | 33 | 2.3 s | Handling -8% | +0.28 | $110 |
-| Drum 50 | 50 | 3.2 s | Handling -14%, Sway +8% | +0.8 | $320 |
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| Flush 10 | 10 rounds, 1.4 s. Handling +4%. | +0.1 | $15 |
+| Standard 15 (starter) | 15 rounds, 1.6 s. | +0.15 | Owned |
+| Quick-release 15 | 15 rounds, 1.25 s. | +0.17 | $70 |
+| Standard 20 | 20 rounds, 1.9 s. | +0.2 | $30 |
+| Standard 30 (starter) | 30 rounds, 2.2 s. | +0.3 | Owned |
+| Quick-pull 30 | 30 rounds, 1.65 s. | +0.33 | $90 |
+| Extended 40 | 40 rounds, 2.6 s. Handling -3%. | +0.45 | $60 |
+| Dual clamp (2 x 30) | 2 x 30: 1.0 s swap to the second magazine, then 2.2 s. Handling -5%. | +0.75 | $140 |
+| Drum 50 | 50 rounds, 3.2 s. Handling -8%, sway +6%. | +0.8 | $320 |
+| Drum 75 | 75 rounds, 3.8 s. Handling -10%, sway +10%. | +1.5 | $380 |
+| Belt box 100 | 100 rounds, 5.5 s. Automatic actions only. Handling -18%. | +2.3 | $700 |
 
 **Muzzle**
 
-| Muzzle | Effects | Weight | Cost |
+| Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
 | None (starter) | The baseline. | 0 | Owned |
-| Flash hider | Flash -75% | +0.04 | $45 |
-| Compensator | Recoil -18%, Noise +8% | +0.08 | $80 |
-| Weighted muzzle | Sway -8%, Recoil -5% | +0.15 | $60 |
-| Compact suppressor | Noise -60%, Flash -85%, Range -5%. Lasts 300 shots. | +0.3 | $380 |
-| Suppressor | Noise -75%, Flash -92%, Range -8%, Speed -4%. Lasts 500 shots. | +0.45 | $650 |
+| Flash hider | Flash -80%. 2 in. | +0.1 | $60 |
+| Compensator | Recoil -20%, noise +10%. 2 in. | +0.12 | $90 |
+| Muzzle brake | Recoil -30%, noise +18%. 2.5 in. | +0.2 | $120 |
+| Weighted muzzle | Sway -8%, recoil -5%. 1 in. | +0.15 | $60 |
+| Full choke | Shells: pellets spread 40% less, range +10%. 1.5 in. | +0.1 | $80 |
+| Spreader choke | Shells: pellets spread 50% wider, range -15%. 1.5 in. | +0.1 | $80 |
+| Compact suppressor | Noise -50% (-70% subsonic), flash -85%, range -3%. Lasts 300 shots. 3 in. | +0.25 | $300 |
+| Suppressor | Noise -68% (-87% subsonic), flash -90%, range -5%, speed -3%. Lasts 450 shots. 5 in. | +0.4 | $500 |
+| Heavy suppressor | Noise -80% (-95% subsonic), flash -95%, range -8%, speed -5%. Lasts 800 shots. 8 in. | +0.9 | $900 |
+| Bayonet | Silent melee stab (V) at close range; an instant kill from behind. | +0.2 | $60 |
 
-With subsonic ammo the compact suppressor cuts noise by 75% and the standard one by 90%. A worn suppressor loses 10 percentage points of noise reduction per 100 shots past its limit; repacking costs 30% of its price.
+**Optic**
 
-**Sight**
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| Iron sights (starter) | Settle 0.15 s. The baseline. | 0 | Owned |
+| Night sights | Settle -10%. Glow in the dark, so you can aim in a blackout. | +0.02 | $90 |
+| Red dot | Settle -15%. | +0.08 | $100 |
+| Reflex | Settle -20%. Spread -5% while moving. | +0.1 | $160 |
+| Holographic | Settle -25%. Spread -8% while moving. | +0.2 | $180 |
+| 2x scope | Aim zoom +20%, settle +10%, spread -5%. | +0.3 | $240 |
+| 4x scope | Aim zoom +40%, settle +25%, handling -3%. | +0.5 | $520 |
+| 8x scope | Aim zoom +80%, settle +50%, handling -8%. Narrower side view while aiming. | +0.7 | $900 |
+| Thermal | Aim zoom +30%, settle +30%. Shows enemies through smoke and in the dark. | +0.9 | $2,400 |
 
-| Sight | Aim zoom | Settle time | Other effects | Weight | Cost |
+**Underbarrel**
+
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| None (starter) | The baseline. | 0 | Owned |
+| Vertical foregrip | Sway -10%, recoil -8%, handling -4%. | +0.2 | $40 |
+| Angled grip | Sway -6%, recoil -5%, handling +4%. | +0.15 | $50 |
+| Bipod | Sway -40% and recoil -20% after standing still for 1 s. Handling -6%. | +0.4 | $160 |
+
+**Rail**
+
+| Part | Effects | Weight (kg) | Cost |
+| --- | --- | --- | --- |
+| None (starter) | The baseline. | 0 | Owned |
+| Laser | Spread -10% from the hip. Draws an aim dot that enemies within 6 tiles can see. | +0.05 | $100 |
+| Flashlight | Lights a cone ahead. Enemies spot you from 8 tiles in the dark. | +0.12 | $55 |
+| Laser and light module | Laser and flashlight. | +0.15 | $140 |
+
+## Layout and length
+
+The magazine sits either in front of the trigger (**normal**, the starter) or behind it (**bullpup**). A bullpup puts the action inside the stock, so the same barrel makes a shorter gun; it needs a stock to sit in.
+
+- **Overall length (OAL)** = receiver (6 in normal, 0 in bullpup) + barrel + muzzle device + stock.
+- **Ballistics use barrel length alone.** Velocity, range, spread and noise come from the barrel, so a bullpup keeps a long barrel in a short gun.
+- **Handling from length:** Handling is 100%, minus 1.5% per inch of OAL over 28 in, or plus 1% per inch under 28 in (up to +15%). A stockless 4.5 in handgun is about 10.5 in long and gets the full +15%.
+- **Maximum OAL is 42 in.** The barrel slider stops at the longest barrel that fits. Fitting a longer muzzle device or stock, or switching to the normal layout, cuts the barrel to fit, and says so.
+
+| Layout | Receiver | OAL (16 in barrel, fixed stock, no muzzle) | Reload | Sway | Recoil |
 | --- | --- | --- | --- | --- | --- |
-| Iron sights (starter) | 0 | 0.15 s | The baseline | 0 | Owned |
-| Night sights | 0 | -10% | Glow in the dark, so you can aim in a blackout | +0.02 | $90 |
-| Red dot | 0 | -15% | None | +0.08 | $120 |
-| Reflex | 0 | -20% | Spread -5% while moving | +0.1 | $180 |
-| 2x pistol scope | +15% | +10% | Handling -4% | +0.25 | $260 |
+| Normal (starter) | 6 in | 29 in | Baseline | Baseline | Baseline |
+| Bullpup | 0 in | 23 in | +20% | -20% | -10% |
 
-**Rail accessory**
+**Worked example:** the same 20 in barrel with a fixed stock and no muzzle. As a bullpup the OAL is 27 in, Handling +1%, with the bullpup's slower reload and steadier aim. In the normal layout the OAL is 33 in and Handling is -7.5%. The ballistics are identical.
 
-| Accessory | Effects | Weight | Cost |
-| --- | --- | --- | --- |
-| None (starter) | The baseline. | 0 | Owned |
-| Laser | Spread -10% when firing from the hip. Draws an aim dot; enemies within 6 tiles can see it. | +0.05 | $90 |
-| Flashlight | Lights a cone ahead. Enemies spot you from 8 tiles in the dark. | +0.1 | $50 |
-| Laser and light module | Both effects above. | +0.12 | $120 |
+## Barrel length
 
-**Stock or brace**
+**Velocity.** Muzzle velocity follows v ~ 1 - e^(-L/k), scaled so the family's reference barrel gives the caliber's listed velocity: k = 6 in for rifle rounds (16 in reference), 2 in for pistol rounds (4.5 in) and 3 in for shells (18 in). Most of the speed comes in the first few inches, so cutting a long barrel costs little and cutting a short one costs a lot. A 5.56 gives about 710 m/s from 8 in, 900 from 16 in and 955 from 26 in, but only about 510 m/s from a 4.5 in pistol barrel. A 9mm gains only about 12% going from 4.5 in to 16 in. Velocity sets damage, so it decides what armor a round gets through.
 
-| Part | Effects | Weight | Cost |
-| --- | --- | --- | --- |
-| None (starter) | The baseline. | 0 | Owned |
-| Pistol brace | Sway -12%, Recoil -10%, Handling -6% | +0.25 | $110 |
-| Folding shoulder stock | Sway -25%, Recoil -20%, Handling -12%, Ready +0.15 s | +0.5 | $240 |
+**Range** scales with the velocity the barrel gives, and again by 0.3 x ln(barrel / reference) (between -40% and +40%): a longer sight radius and a steadier bullet.
 
-## Pistol: cosmetics
+**Noise** rises by 0.3 x ln(reference / barrel) (between -10% and +50%): a rifle round from a short barrel is very loud, a pistol round from a long one a little quieter.
 
-Cosmetics change appearance only and never affect stats. Some are locked until the run reaches a number of days survived.
+**Spread** comes from the absolute length:
+
+| Barrel | 2.5 in | 4.5 in | 8 in | 12 in | 16 in | 20 in | 26 in |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Spread | +20% | Baseline | -8% | -14% | -20% | -28% | -40% |
+
+**Distance** does not slow bullets: fights are close-quarters, so a round hits as hard at the end of its range as at the muzzle. Range is still where it stops being effective.
+
+The workbench shows the gun as a picture with a label on every part (click one to see its options), drawn from the parts (a short stockless build reads as a pistol, a stocked long one as a rifle), the barrel slider with live readouts for velocity, damage, OAL and Handling, and the Normal / Bullpup choice.
+
+## Cosmetics
+
+Cosmetics change appearance only and never affect stats. Bought once, they can be worn on both guns. Some are locked until the run reaches a number of days survived.
 
 | Slot | Options | Cost |
 | --- | --- | --- |
-| Slide finish | Black (default), stainless, desert tan, olive drab, two-tone | $0 to $40 |
-| Slide finish (patterned) | Woodland camo, desert camo, urban digital camo, gloss red | $30 to $60 |
-| Slide finish (luxury) | Gold plating, unlocked at 50 days survived | $500 |
-| Grip scales | Black polymer (default), rubber, wood, carbon fiber | $0 to $100 |
-| Lanyard | None, paracord | $0 to $10 |
+| Finish | Matte black (default), stainless, desert tan, olive drab, urban gray, two-tone, arctic white | $0 to $40 |
+| Finish (patterned) | Woodland camo, desert camo, urban digital camo, gloss red | $30 to $50 |
+| Finish (luxury) | Gold plating, unlocked at 50 days survived | $600 |
+| Furniture | Black polymer (default), rubber, walnut wood, laminate, carbon fiber | $0 to $150 |
+| Sling | None, paracord lanyard, single-point, two-point, bungee | $0 to $30 |
 | Charm | Dog tag, rabbit's foot, past-due notice, challenge coin, pine air freshener | $5 to $25 |
 | Engraving | Name plate, custom text | $25 to $40 |
-| Magazine base plate | Any color | $5 |
+| Wraps | Grip tape, handguard wrap in any color, magazine pull-tabs, coloured base plate | $5 to $15 |
 | Wear | Factory fresh or worn edges | $0 |
+
+**Old saves.** Runs, presets, range builds and extraction stashes from before the rifle and pistol became one gun load with the rifle as the primary and the pistol as the secondary; every old part becomes the shared part that replaced it (a pistol brace becomes the Brace stock, pistol sights become optics, the rifle's underbarrel laser and light move to the rail).
 
 ## Armor rules
 
@@ -486,44 +409,34 @@ A full tier 4 set costs more than two weeks of early income and leaves the playe
 
 ## Example builds
 
-Costs are for parts bought on top of the owned starter weapon, not including ammo. They check that the numbers feel right and that the systems fit together.
+Costs are for parts bought on top of the starter parts, not including ammo. They check that the numbers feel right and that the systems fit together.
 
 | Build | Parts bought | Result | Cost |
 | --- | --- | --- | --- |
-| Sniper rifle | Bolt-action, 7.62x51mm kit, 26 in barrel, heavy precision stock, 8x scope, bipod, heavy suppressor | About 50 tiles of range and about 4 tiles of noise, one shot every 1.2 s, and Handling about half of normal. The 26 in barrel plus heavy suppressor fits only as a bullpup (OAL 39 in; in the normal layout the barrel is cut to 21 in). | $3,600 |
-| Quiet bullpup carbine | .300 Blackout kit, quick-pull magazine, holographic sight, angled grip, suppressor, bullpup layout | OAL 26 in with a 16 in barrel, Handling above normal. With subsonic ammo the noise is about 1.4 tiles. Subsonic ammo costs about $2.52 per round. | $1,010 |
-| Kalashnikov-style rifle | Full-auto gas action, 7.62x39mm kit, everything else starter, normal layout | 600 RPM, hard-hitting intermediate rounds, loud, simple and robust. Shows that a recognizable rifle falls out of the same parts system. | $1,100 |
-| Handcannon | Heavy slide, .44 Magnum kit, 7 in match barrel, competition frame, reflex sight, compensator | 140 RPM, ten rounds, about 25 tiles of range, 455 m/s and 455 damage (severity 3 limb wounds), held by steel plates (tier 2) unless loaded with AP, ammo at $2.50 per round. | $1,660 |
-| Machine pistol | Auto slide, barrel cut to 3.5 in, stick 33 magazine, folding shoulder stock, compensator | 900 RPM, empties 33 rounds in 2.2 s, about 12 tiles of range, noise about 10 tiles. A box of 33 rounds costs about $26. | $1,180 |
+| Sniper rifle | Bolt-action, 7.62x51mm kit, precision barrel cut to 25 in, heavy precision stock, 8x scope, bipod, heavy suppressor, bullpup layout | About 50 tiles of range and under 4 tiles of noise, one shot every 1.2 s, Handling a little under half of normal. Only fits under 42 in as a bullpup. | $3,600 |
+| Quiet bullpup carbine | .300 Blackout kit, quick-pull magazine, holographic sight, angled grip, suppressor, bullpup layout | Short and handy; with subsonic ammo the noise is about 1.4 tiles. Subsonic ammo costs about $2.52 per round. | $1,060 |
+| Kalashnikov-style rifle | Full-auto action, 7.62x39mm kit | 650 RPM, hard-hitting intermediate rounds, loud, simple and robust. | $1,050 |
+| Handcannon | Heavy semi-auto, .44 Magnum kit, match short barrel at 7 in, competition grip, reflex sight, compensator, no stock | 150 RPM, ten rounds, about 455 damage (severity 3 limb wounds), ammo at $2.50 per round. | $1,950 |
+| Machine pistol | High-rate auto, brace, barrel at 6 in, Standard 30 | 950 RPM, empties 30 rounds in under 2 s. | $1,060 |
+| Pump shotgun | Pump-action, 12 gauge kit, full choke | 75 RPM, 7 shells, 8 pellets of 120 damage each in a 5.4° cone: one shell kills anything unarmored close up. Slugs for armor, birdshot for crowds. | $680 |
+| Buckshot machine gun | Full-auto action, 12 gauge kit, belt box | 650 RPM, 25 shells: 200 pellets in under 3 s, over 6 kg, $37.50 a belt in buckshot. | $1,850 |
+| 9mm carbine | 9mm kit on the carbine (a starter part) | Quiet, light recoil, cheap ammo, about 20 tiles of range, but 9mm armor penetration: steel plates hold it. A bad idea against armor, a fine one against the unarmored. | $0 |
 
-The sniper build costs more than a full week of early income, the machine pistol burns ammo fast, and the quiet carbine's ammo is expensive. That is the intent: the strongest options cost real money, so the rent clock keeps pushing back.
+The sniper build costs more than a full week of early income, the machine pistol and the buckshot machine gun burn ammo fast, and the quiet carbine's ammo is expensive. That is the intent: the strongest options cost real money, so the rent clock keeps pushing back.
 
 ## Balance notes and follow-ups
 
-**Suggested data format.** Keep every part as one record so adding parts needs no new code:
+**Data format.** Every part is one record in `src/data/weaponParts.ts`, so adding parts needs no new code:
 
-```json
-{
-  "id": "rifle_barrel_26_precision",
-  "slot": "barrel",
-  "weapon": "rifle",
-  "lengthIn": 26,
-  "mods": { "range": 0.35, "speed": 0.13, "spread": -0.25, "noise": -0.08 },
-  "weightKg": 0.8,
-  "cost": 520
-}
+```ts
+barrel({ id: 'bar_long', name: 'Precision profile', cost: 520, weight: 0.2, barrel: { minIn: 14, maxIn: 26, kgPerIn: 0.06 }, mods: { spread: -0.06 }, effect: '...' })
 ```
 
 **Things to watch when playtesting**
 
 - Full-auto actions may overshadow semi-auto at close range; check that ammo cost and recoil keep semi-auto competitive.
+- Buckshot is very strong against unarmored targets at close range. Its limits are the short range, armor (pellets lose 40% more speed to it), the per-shell price and, on automatic actions, the weight and recoil. Raise the shell price or the armor multiplier if shotguns crowd everything else out.
 - Subsonic ammo plus a suppressor gives near-silent shots. The 10% noise floor and the high ammo price are the limits; raise either if stealth becomes too easy.
 - Armor piercing ammo should feel necessary against tier 3 and 4 enemies, but not mandatory against everyone.
 - A full tier 4 set should rarely be affordable before about day 20.
 - Enemies should wear armor tiers that scale with contract difficulty, so ammo choice matters.
-
-**Changes needed in the main design doc**
-
-- The Systems line about armor plates absorbing a single hit is replaced by the tiered, durability-based armor described here.
-- The M4.5 and M7 milestones should point to this document for the part lists, stats, prices and armor tiers.
-- Export this document as Markdown, save it in the repo as `WEAPONS_AND_ARMOR.md`, and mention it in `CLAUDE.md`.

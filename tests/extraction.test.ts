@@ -9,6 +9,7 @@ import {
   applyDeath,
   backpackCapacity,
   beginRaid,
+  migrateXRun,
   buy,
   buyUpgrade,
   canteenCapacity,
@@ -226,7 +227,7 @@ describe('X3 death and the clinic', () => {
     run.cash = 2000;
     run.stash.push(lootItem(run, 'gold'));
     run.loadout.armor.chest = armorItem(run, 'chest_2');
-    run.loadout.rifle = weaponItem(run, starterBuild('rifle'));
+    run.loadout.primary = weaponItem(run, starterBuild('primary'));
     die(run);
     expect(run.deaths).toBe(1);
     expect(run.loadout).toEqual(emptyLoadout());
@@ -238,7 +239,7 @@ describe('X3 death and the clinic', () => {
   it('the loaner kit is free and never billed', () => {
     const run = newXRun('LOANER');
     const start = beginRaid(run);
-    expect(start.ok && start.loadout.pistol?.loaner).toBe(true);
+    expect(start.ok && start.loadout.secondary?.loaner).toBe(true);
     run.raidedToday = false;
     run.raidActive = false;
     die(run);
@@ -371,10 +372,10 @@ describe('X8 progression', () => {
   it('insurance opens at trader level 3, covers at most 2 items, and lost insured items come back next day', () => {
     const run = newXRun('INS');
     run.cash = 10000;
-    const rifle = weaponItem(run, starterBuild('rifle'));
+    const rifle = weaponItem(run, starterBuild('primary'));
     const vest = armorItem(run, 'chest_2');
     const helmet = armorItem(run, 'head_2');
-    run.loadout.rifle = rifle;
+    run.loadout.primary = rifle;
     run.loadout.armor.chest = vest;
     run.loadout.armor.head = helmet;
     expect(beginRaid(run, [rifle.uid]).ok).toBe(false); // level 1
@@ -394,14 +395,38 @@ describe('X8 progression', () => {
 
   it('the gunsmith fits a part from the stash and gives the old part back', () => {
     const run = newXRun('SMITH');
-    const rifle = weaponItem(run, starterBuild('rifle'));
+    const rifle = weaponItem(run, starterBuild('primary'));
     run.stash.push(rifle);
-    run.stash.push({ uid: 'p1', kind: 'part', id: 'r_op_holo' });
+    run.stash.push({ uid: 'p1', kind: 'part', id: 'op_holo' });
     expect(fitPart(run, rifle.uid, 'p1').ok).toBe(true);
-    expect(rifle.build!.parts.optic).toBe('r_op_holo');
-    run.stash.push({ uid: 'p2', kind: 'part', id: 'r_op_dot' });
+    expect(rifle.build!.parts.optic).toBe('op_holo');
+    run.stash.push({ uid: 'p2', kind: 'part', id: 'op_dot' });
     expect(fitPart(run, rifle.uid, 'p2').ok).toBe(true);
-    expect(run.stash.some((i) => i.kind === 'part' && i.id === 'r_op_holo')).toBe(true);
+    expect(run.stash.some((i) => i.kind === 'part' && i.id === 'op_holo')).toBe(true);
+  });
+
+  it('any part fits any gun: a 12 gauge kit turns the sidearm into a sawn-off', () => {
+    const run = newXRun('SMITH2');
+    const gun = weaponItem(run, starterBuild('secondary'));
+    run.stash.push(gun, { uid: 'p1', kind: 'part', id: 'ch_12ga' });
+    expect(fitPart(run, gun.uid, 'p1').ok).toBe(true);
+    expect(gun.build!.ammo).toBe('buck');
+  });
+
+  it('old saves: the rifle and pistol slots become primary and secondary, with today\'s parts', () => {
+    const run = newXRun('OLD');
+    const old = { weapon: 'pistol', parts: { action: 'p_act_auto', chambering: 'p_ch_9mm', barrel: 'p_bar_std', grip: 'p_grip_std', magazine: 'p_mag_15', muzzle: 'p_mz_none', sight: 'p_sg_iron', rail: 'p_rail_none', brace: 'p_br_none' }, barrelIn: 4.5, layout: 'conventional', ammo: 'fmj', cosmetics: {} };
+    const loadout = run.loadout as unknown as Record<string, unknown>;
+    delete loadout.primary;
+    delete loadout.secondary;
+    loadout.rifle = null;
+    loadout.pistol = { uid: 'g1', kind: 'weapon', id: 'pistol', build: old };
+    run.stash.push({ uid: 'p1', kind: 'part', id: 'r_op_holo' });
+    migrateXRun(run);
+    expect(run.loadout.primary).toBeNull();
+    expect(run.loadout.secondary?.build?.parts.action).toBe('act_rapid');
+    expect(run.stash[0].id).toBe('op_holo');
+    expect('pistol' in run.loadout).toBe(false);
   });
 
   it('kit moves between the stash and the loadout', () => {

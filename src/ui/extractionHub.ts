@@ -273,7 +273,7 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
     const l = run.loadout;
     c2.append(el('h2', 'Your kit (everything here is at risk on a raid)'));
     const kit = el('table');
-    for (const slot of ['rifle', 'pistol'] as const) {
+    for (const slot of ['primary', 'secondary'] as const) {
       const w = l[slot];
       if (w) kit.append(itemRow(w, [btn('To stash', () => doIt(unequip(run, w.uid), 'Back in the stash'))], `${roundsInKit(l, w)} rds`));
       else kit.append(el('tr', `<td class="muted">${slot}: none</td>`));
@@ -283,7 +283,7 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
       if (a) kit.append(itemRow(a, [btn('To stash', () => doIt(unequip(run, a.uid), 'Back in the stash'))], `T${ARMOR_BY_ID[a.id].tier}`));
     }
     c2.append(kit);
-    if (!l.rifle && !l.pistol) c2.append(el('p', 'No gun: the clinic will lend you its 9mm and two magazines.', 'warn'));
+    if (!l.primary && !l.secondary) c2.append(el('p', 'No gun: the clinic will lend you its 9mm and two magazines.', 'warn'));
     c2.append(el('h2', `Backpack ${slotsUsed(l.pack)}/${backpackCapacity(run)} (slower past ${CONFIG.extraction.freeSlots})`));
     const pack = el('table');
     for (const it of l.pack) pack.append(itemRow(it, [btn('To stash', () => doIt(unequip(run, it.uid), 'Back in the stash'))]));
@@ -329,7 +329,7 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
       const t = el('table');
       for (const e of entries) {
         const name =
-          e.kind === 'part' ? `${PART[e.id].name} <span class="muted">(${PART[e.id].weapon} ${PART[e.id].slot})</span>` : e.kind === 'armor' ? ARMOR_BY_ID[e.id].name + ` (T${ARMOR_BY_ID[e.id].tier})` : e.kind === 'ammo' ? `${e.rounds} rds ${e.key}` : LOOT_BY_ID[e.id].name;
+          e.kind === 'part' ? `${PART[e.id].name} <span class="muted">(${PART[e.id].slot})</span>` : e.kind === 'armor' ? ARMOR_BY_ID[e.id].name + ` (T${ARMOR_BY_ID[e.id].tier})` : e.kind === 'ammo' ? `${e.rounds} rds ${e.key}` : LOOT_BY_ID[e.id].name;
         const tr = el('tr', `<td>${name}</td><td>${$(e.price)}</td>`);
         const td = el('td');
         td.append(btn('Buy', () => doIt(buy(run, e), 'Bought'), run.cash < e.price));
@@ -340,8 +340,8 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
     };
     const recv = el('p', 'Receivers: ');
     recv.append(
-      btn(`Rifle ${$(300 * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run, 'rifle'), 'Rifle bought')),
-      btn(`Pistol ${$(150 * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run, 'pistol'), 'Pistol bought')),
+      btn(`Carbine ${$(300 * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run, 'carbine'), 'Carbine bought')),
+      btn(`Sidearm ${$(150 * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run, 'sidearm'), 'Sidearm bought')),
     );
     c1.append(recv);
     group('Supplies', stock.filter((e) => e.kind === 'loot'));
@@ -382,7 +382,7 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
   }
 
   function gunsmith(body: HTMLElement): void {
-    const weapons = [run.loadout.rifle, run.loadout.pistol, ...run.stash.filter((it) => it.kind === 'weapon')].filter((x): x is Item => !!x && !x.loaner);
+    const weapons = [run.loadout.primary, run.loadout.secondary, ...run.stash.filter((it) => it.kind === 'weapon')].filter((x): x is Item => !!x && !x.loaner);
     const c1 = el('div', '', 'col');
     c1.append(el('h2', 'Weapons'));
     if (!weapons.length) c1.append(el('p', 'No weapons. Buy a receiver from the trader, or take one off a body.', 'muted'));
@@ -397,8 +397,8 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
       c2.append(t);
       c2.append(el('p', `${s.caliber.name} · ${s.mode} ${Math.round(s.rate)} RPM · spread ${s.spread.toFixed(1)}° · range ${Math.round(s.range)} · ${Math.round(s.velocity)} m/s`, 'muted'));
       c2.append(el('h2', 'Fit a part from the stash'));
-      const parts = run.stash.filter((it) => it.kind === 'part' && PART[it.id]?.weapon === w.build!.weapon);
-      if (!parts.length) c2.append(el('p', 'No parts for this weapon in the stash.', 'muted'));
+      const parts = run.stash.filter((it) => it.kind === 'part' && !!PART[it.id]);
+      if (!parts.length) c2.append(el('p', 'No parts in the stash. Any part fits any gun.', 'muted'));
       for (const p of parts) {
         const row = el('p', `${PART[p.id].name} <span class="muted">(${PART[p.id].slot}) ${PART[p.id].effect}</span> `);
         row.append(btn('Fit', () => doIt(fitPart(run, w.uid, p.uid), 'Fitted')));
@@ -417,7 +417,7 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
       el('p', `${f.weather.name}, ${f.time}, storm risk ${Math.round(f.stormRisk * 100)}%. The notice board has more.`),
     );
     c1.append(el('h2', 'What you take'));
-    const guns = [l.rifle, l.pistol].filter((x): x is Item => !!x);
+    const guns = [l.primary, l.secondary].filter((x): x is Item => !!x);
     c1.append(el('p', guns.length ? guns.map((g) => `${itemName(g)} (${roundsInKit(l, g)} rds)`).join('<br>') : 'No gun: the clinic will lend you its 9mm and two magazines.', guns.length ? '' : 'warn'));
     const armor = (['head', 'chest', 'arm', 'leg'] as const).map((z) => l.armor[z]).filter((x): x is Item => !!x);
     c1.append(el('p', armor.length ? armor.map((a) => `${itemName(a)} T${ARMOR_BY_ID[a.id].tier}`).join(', ') : 'No armor.', 'muted'));

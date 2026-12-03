@@ -141,9 +141,9 @@ describe('stomach and darts', () => {
     expect(applyHit(w, 'leg', 'legL', dart, W, new Rng(1))).toEqual({ lethal: false, dropWeapon: false, knockdown: false, sedate: true });
     expect(w.leg).toBe(0);
     expect(w.zones).toEqual([]);
-    const stats = computeStats({ ...starterBuild('pistol'), ammo: 'tranq' });
+    const stats = computeStats({ ...starterBuild('secondary'), ammo: 'tranq' });
     expect(stats.tranq).toBe(true);
-    expect(stats.noise).toBeLessThan(computeStats(starterBuild('pistol')).noise);
+    expect(stats.noise).toBeLessThan(computeStats(starterBuild('secondary')).noise);
     expect(armorHit({ id: 'x', slows: 180, durability: 2, max: 2 }, stats.velocity, stats.armorMul, true).velocity).toBe(0);
   });
 
@@ -201,23 +201,33 @@ describe('armor', () => {
     expect(vitalOutcomes({ ...RIFLE, power: 48, armorMul: 1.5 }, [ARMOR_SLOWS[2]], B.lethalDamage)[1].lethal).toBe(false);
   });
 
-  it('every bare-skin hit from a real round clears the lethal damage, so head and chest hits always kill', () => {
-    for (const [weapon, short] of [['rifle', 8], ['pistol', 2.5]] as const) {
-      for (const p of PARTS.filter((x) => x.weapon === weapon && x.slot === 'chambering')) {
-        const base = starterBuild(weapon);
-        const action = PARTS.find((a) => a.weapon === weapon && a.slot === 'action' && a.action!.accepts.includes(CALIBERS[p.caliber!].class))!.id;
-        for (const ammo of AMMO_AVAILABLE[p.caliber!].filter((v) => !AMMO_VARIANTS[v].lessLethal && v !== 'ap')) {
-          const s = computeStats({ ...base, parts: { ...base.parts, chambering: p.id, action }, barrelIn: short, ammo });
-          expect(s.damage, `${p.caliber} ${ammo}`).toBeGreaterThanOrEqual(B.lethalDamage);
-        }
+  it('every bare-skin hit from a real round clears the lethal damage; only birdshot and breaching powder fall short', () => {
+    for (const p of PARTS.filter((x) => x.slot === 'chambering')) {
+      const family = CALIBERS[p.caliber!].family;
+      // The shortest barrel each family is likely to see: an 8 in rifle, a 2.5 in pistol, a 6 in sawn-off.
+      const base = starterBuild(family === 'pistol' ? 'secondary' : 'primary');
+      const barrel = family === 'rifle' ? base.parts.barrel : 'bar_short';
+      const short = family === 'rifle' ? 8 : family === 'pistol' ? 2.5 : 6;
+      for (const ammo of AMMO_AVAILABLE[p.caliber!].filter((v) => !AMMO_VARIANTS[v].lessLethal && v !== 'ap')) {
+        const s = computeStats({ ...base, parts: { ...base.parts, chambering: p.id, barrel }, barrelIn: short, ammo });
+        if (ammo === 'bird' || ammo === 'breach') expect(s.damage, ammo).toBeLessThan(B.lethalDamage);
+        else expect(s.damage, `${p.caliber} ${ammo}`).toBeGreaterThanOrEqual(B.lethalDamage);
       }
     }
   });
 
+  it('a pellet too weak to kill wounds the torso instead', () => {
+    const w = noWounds();
+    const out = applyHit(w, 'chest', 'chest', { severity: 1, bleed: 0.6, lessLethal: false, weak: true }, W, new Rng(1));
+    expect(out.lethal).toBe(false);
+    expect(w.torso).toBe(1);
+    expect(w.bleed).toBeCloseTo(0.3);
+  });
+
   it('limb wound severity follows the damage that got through', () => {
     expect([woundSeverity(150, B.woundSteps), woundSeverity(250, B.woundSteps), woundSeverity(450, B.woundSteps)]).toEqual([1, 2, 3]);
-    expect(woundSeverity(computeStats(starterBuild('pistol')).damage, B.woundSteps)).toBe(1); // 9mm
-    expect(woundSeverity(computeStats(starterBuild('rifle')).damage, B.woundSteps)).toBe(2); // 5.56
+    expect(woundSeverity(computeStats(starterBuild('secondary')).damage, B.woundSteps)).toBe(1); // 9mm
+    expect(woundSeverity(computeStats(starterBuild('primary')).damage, B.woundSteps)).toBe(2); // 5.56
   });
 
   it('a chest hit the armor stops still leaves a torso wound (bleeding)', () => {

@@ -18,6 +18,7 @@ export interface RoundInfo {
   bleed: number;
   lessLethal: boolean;
   tranq?: boolean; // a dart: sedates instead of wounding
+  breach?: boolean; // a breaching round: blows open a closed door it hits
   range: number; // px before it stops being effective
 }
 
@@ -34,7 +35,8 @@ export const hitDamage = (power: number, velocity: number): number => (power * v
 
 /**
  * A head or chest hit from this round against bare skin and each armor tier (by the m/s each takes
- * off): the damage that gets through and whether it kills.
+ * off): the damage that gets through and whether it kills. Even on bare skin a hit needs
+ * `lethalDamage` to kill, which only weak pellets (birdshot) fall short of.
  */
 export function vitalOutcomes(
   round: Pick<RoundInfo, 'power' | 'velocity' | 'armorMul' | 'lessLethal'>,
@@ -44,7 +46,7 @@ export function vitalOutcomes(
   return [0, ...slows].map((s) => {
     const left = s === 0 ? round.velocity : round.lessLethal ? 0 : Math.max(0, round.velocity - s * round.armorMul);
     const damage = hitDamage(round.power, left);
-    return { damage, lethal: !round.lessLethal && (s === 0 || damage >= lethalDamage) };
+    return { damage, lethal: !round.lessLethal && damage >= lethalDamage };
   });
 }
 
@@ -165,7 +167,13 @@ export function stepBullet(
       c.wounds,
       kind,
       res.zone.id,
-      { severity: woundSeverity(damage, cfg.ballistics.woundSteps), bleed: r.bleed, lessLethal: r.lessLethal, tranq: r.tranq },
+      {
+        severity: woundSeverity(damage, cfg.ballistics.woundSteps),
+        bleed: r.bleed,
+        lessLethal: r.lessLethal,
+        tranq: r.tranq,
+        weak: vital && damage < cfg.ballistics.lethalDamage,
+      },
       cfg.wounds,
       rng,
       c.stomachHits,

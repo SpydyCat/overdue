@@ -22,7 +22,7 @@ for (let t = 0; t < trials; t++) {
   while (!run.over && run.day <= days) {
     // Morning: treat wounds, top up ammo, maybe buy a vest.
     for (const z of ['arm', 'leg', 'torso', 'stomach'] as const) if (run.wounds[z] > 0) treatWounds(run, z, run.wounds[z], MEDICAL[z].perPoint);
-    if ((run.kit.ammo['556:fmj'] ?? 0) < 60) buyAmmo(run.kit, run, 'rifle', '556', 'fmj', 1);
+    if ((run.kit.ammo['556:fmj'] ?? 0) < 60) buyAmmo(run.kit, run, '556', 'fmj', 1);
     if (!run.kit.armor.owned.chest_2 && run.cash > rentAmount(run.rentCycle, CONFIG.run) + 700) buyArmor(run.kit, run, 'chest_2');
     const best = Math.max(...run.board.map((c) => c.fee));
     const i = greedy ? run.board.findIndex((c) => c.fee === best) : run.board.findIndex((c) => c.seed.difficulty === run.board.map((x) => x.seed.difficulty).sort()[1]);

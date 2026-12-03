@@ -1,10 +1,10 @@
-// The workbench (weapon maker) in the hub: build the rifle and pistol from parts, choose and buy
+// The workbench (weapon maker) in the hub: build your two guns from one set of parts, choose and buy
 // ammo, buy and look after armor, and pick cosmetics. An HTML overlay, so tables, sliders and
 // text inputs behave like a normal page. All rules live in logic/kit.ts and logic/weapons.ts.
 import { CONFIG, type ZoneKind } from '../config';
 import { ARMOR, ARMOR_RULES, ARMOR_SLOWS, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
-import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, pricePerRound, type WeaponKind } from '../data/calibers';
-import { BARREL_LENGTH, COSMETICS, COSMETIC_SLOTS, PART, PARTS, RIFLE_LAYOUTS, RIFLE_LENGTH, SLOTS, SLOT_NAMES, type RifleLayout } from '../data/weaponParts';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
+import { BARREL, COSMETICS, COSMETIC_SLOTS, GUN_LENGTH, PART, PARTS, RIFLE_LAYOUTS, SLOTS, SLOT_NAMES, type RifleLayout, type Slot } from '../data/weaponParts';
 import { armorPenalties } from '../logic/armor';
 import {
   ammoBoxPrice,
@@ -49,13 +49,14 @@ import { addPreset, deletePreset, loadPresets } from './profileStore';
 import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
-import { barrelRange, computeStats, tryInstall, weightSpeedMul, type Build, type WeaponStats } from '../logic/weapons';
+import { SLOT_LABEL, WEAPON_SLOTS, barrelRange, computeStats, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 
-export type Tab = 'rifle' | 'pistol' | 'presets' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
+export type Tab = WeaponSlot | 'presets' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
+const isGun = (t: Tab): t is WeaponSlot => t === 'primary' || t === 'secondary';
 
 const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -79,6 +80,8 @@ const STAT_ROWS: [string, (s: WeaponStats) => number | null, string, boolean, nu
   ['Reload', (s) => s.reload, 's', true, 2],
   ['Weight', (s) => s.weight, 'kg', true, 2],
   ['Damage', (s) => s.damage, 'per hit', false, 0],
+  ['Pellets', (s) => (s.pellets > 1 ? s.pellets : null), 'per shot', false, 0],
+  ['Pellet cone', (s) => (s.pellets > 1 ? s.cone : null), 'deg', true, 1],
   ['Barrel', (s) => s.barrelIn, 'in', false, 1],
   ['Length', (s) => s.oal, 'in', true, 1],
   ['Ammo cost', (s) => s.pricePerRound, '$/round', true, 2],
@@ -166,7 +169,7 @@ export interface BenchContext {
  * Open the workbench over the hub (or the range). `save` is called after every change; `close`
  * when done. Keys pressed in the overlay do not reach the game.
  */
-export function openWorkbench(ctx: BenchContext, save: () => void, close: () => void, startTab: Tab = 'rifle'): void {
+export function openWorkbench(ctx: BenchContext, save: () => void, close: () => void, startTab: Tab = 'primary'): void {
   addStyle();
   const { kit, wallet } = ctx;
   const range = ctx.run === null;
@@ -175,7 +178,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   root.className = 'wb';
   document.body.append(root);
   let tab: Tab = startTab;
-  let slot = 'action';
+  let slot: Slot | 'ammo' | 'cosmetics' = 'action';
   let preview: Build | null = null;
   let message = '';
   let confirmDelete: string | null = null; // a preset id: the next click on its Delete removes it
@@ -206,7 +209,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
 
   /** Save the weapon on the bench as a preset, named from the box under the stats. */
   function savePreset(): void {
-    if (tab !== 'rifle' && tab !== 'pistol') return;
+    if (!isGun(tab)) return;
     const name = root.querySelector<HTMLInputElement>('[data-preset-name]')?.value ?? '';
     const r = addPreset(name, kit.builds[tab]);
     if ('error' in r) message = r.error;
@@ -219,28 +222,30 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
 
   /** One-line summary of a preset: caliber, action, barrel, layout, ammo, and its non-starter parts. */
   function presetSummary(p: WeaponPreset): string {
-    const name = (slot: string) => PART[p.parts[slot]]?.name ?? '?';
-    const extras = SLOTS[p.weapon]
-      .filter((s) => s !== 'action' && s !== 'chambering' && s !== 'barrel' && PART[p.parts[s]] && !PART[p.parts[s]].starter)
-      .map(name);
-    const layout = p.weapon === 'rifle' && p.layout === 'bullpup' ? ' · bullpup' : '';
+    const name = (slot: Slot) => PART[p.parts[slot]]?.name ?? '?';
+    const extras = SLOTS.filter((s) => s !== 'action' && s !== 'chambering' && s !== 'barrel' && PART[p.parts[s]] && !PART[p.parts[s]].starter).map(name);
+    const layout = p.layout === 'bullpup' ? ' · bullpup' : '';
     const ammo = AMMO_VARIANTS[p.ammo]?.short ?? p.ammo;
     return `${esc(name('chambering'))} · ${esc(name('action'))} · ${esc(name('barrel').toLowerCase())} ${p.barrelIn} in${layout} · ${esc(ammo)}${extras.length ? `<br>${esc(extras.join(', '))}` : ''}`;
   }
 
   function presetRow(p: WeaponPreset): string {
     const problems = presetProblems(p);
-    const equipped = matchesPreset(p, kit.builds[p.weapon]);
+    const on = WEAPON_SLOTS.filter((w) => matchesPreset(p, kit.builds[w]));
+    const equipped = on.length > 0;
     const price = presetPrice(p);
     const pay = presetCost(p, kit.owned);
-    const parts = new Set(SLOTS[p.weapon].map((s) => p.parts[s])).size;
+    const parts = new Set(SLOTS.map((s) => p.parts[s])).size;
     const missing = presetMissing(p, kit.owned).length;
     const buttons: string[] = [];
-    if (equipped) buttons.push(`<span class="up">${range ? 'On the bench' : 'Equipped'}</span>`);
-    else if (range) buttons.push(`<button data-loadpreset="${p.id}" ${problems.length ? 'disabled' : ''}>Load</button>`);
-    else {
-      const label = pay > 0 ? `Buy &amp; equip ${money(pay)}` : 'Equip';
-      buttons.push(`<button data-equippreset="${p.id}" ${problems.length || wallet.cash < pay ? 'disabled' : ''}>${label}</button>`);
+    if (equipped) buttons.push(`<span class="up">${on.map((w) => SLOT_LABEL[w]).join(' and ')}</span>`);
+    for (const w of WEAPON_SLOTS) {
+      if (on.includes(w)) continue;
+      if (range) buttons.push(`<button data-loadpreset="${p.id}:${w}" ${problems.length ? 'disabled' : ''}>Load as ${SLOT_LABEL[w].toLowerCase()}</button>`);
+      else {
+        const label = `${pay > 0 ? `Buy ${money(pay)} &amp; fit` : 'Fit'} as ${SLOT_LABEL[w].toLowerCase()}`;
+        buttons.push(`<button data-equippreset="${p.id}:${w}" ${problems.length || wallet.cash < pay ? 'disabled' : ''}>${label}</button>`);
+      }
     }
     buttons.push(`<button data-delpreset="${p.id}">${confirmDelete === p.id ? 'Delete?' : 'Delete'}</button>`);
     const own = range || equipped ? '' : missing ? ` · you own ${parts - missing}/${parts} parts` : ' · you own every part';
@@ -253,13 +258,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   function presetsTab(): string {
     const list = loadPresets();
     const intro = range
-      ? 'Presets are kept on this browser across every run. Load one to try it here, or save the weapon you are building (under the stats on the Rifle and Pistol tabs). In a run, the workbench buys and fits a preset in one click.'
-      : `Your saved weapons, kept across runs. One click buys every part you are missing and fits the build. A weapon's price is the sum of its parts; parts you already own cost nothing. Ammo is bought separately. Replaced parts stay in your kit (the pawn shop takes them).`;
-    let html = `<div class="col opts"><p class="muted">${intro}</p>`;
-    for (const w of ['rifle', 'pistol'] as WeaponKind[]) {
-      const mine = list.filter((p) => p.weapon === w);
-      html += `<h2>${w === 'rifle' ? 'Rifles' : 'Pistols'}</h2>${mine.length ? mine.map(presetRow).join('') : '<p class="muted">None saved.</p>'}`;
-    }
+      ? 'Presets are kept on this browser across every run. Load one onto either gun to try it here, or save the gun you are building (under the stats on the Primary and Secondary tabs). In a run, the workbench buys and fits a preset in one click.'
+      : `Your saved builds, kept across runs. One click buys every part you are missing and fits the build to either gun. A build's price is the sum of its parts; parts you already own cost nothing, and both guns share them. Ammo is bought separately. Replaced parts stay in your kit (the pawn shop takes them).`;
+    const html = `<div class="col opts"><p class="muted">${intro}</p><h2>Builds</h2>${list.length ? list.map(presetRow).join('') : '<p class="muted">None saved.</p>'}`;
     return `${html}</div><div class="col stats">${presetStats()}</div>`;
   }
 
@@ -267,25 +268,25 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   let hoverPreset: string | null = null;
   function presetStats(): string {
     const p = loadPresets().find((x) => x.id === hoverPreset);
-    if (!p || presetProblems(p).length) return '<p class="muted">Hover a preset to compare it with your current weapon.</p>';
-    preview = presetBuild(p, kit.builds[p.weapon].cosmetics);
-    const html = statsTable(p.weapon);
+    if (!p || presetProblems(p).length) return '<p class="muted">Hover a preset to compare it with your primary.</p>';
+    preview = presetBuild(p, kit.builds.primary.cosmetics);
+    const html = statsTable('primary');
     preview = null;
     return html;
   }
 
   /** Under the stats on a weapon tab: save what is on the bench. */
-  function saveForm(weapon: WeaponKind): string {
-    const saved = loadPresets().filter((p) => p.weapon === weapon && matchesPreset(p, kit.builds[weapon]));
+  function saveForm(weapon: WeaponSlot): string {
+    const saved = loadPresets().filter((p) => matchesPreset(p, kit.builds[weapon]));
     return `<h2>Preset</h2>
-      <div class="geo-row"><input type="text" maxlength="${PRESET_NAME_MAX}" data-preset-name placeholder="${weapon === 'rifle' ? 'Rifle' : 'Pistol'} name">
+      <div class="geo-row"><input type="text" maxlength="${PRESET_NAME_MAX}" data-preset-name placeholder="Build name">
       <button data-savepreset>Save</button></div>
       <p class="muted">${saved.length ? `Saved as: ${saved.map((p) => esc(p.name)).join(', ')}. ` : ''}Presets are kept across runs; the Presets tab ${range ? 'loads them' : 'buys and fits one in a click'}.</p>`;
   }
 
   // ---------------------------------------------------------------- weapon tab
 
-  function statsTable(weapon: WeaponKind): string {
+  function statsTable(weapon: WeaponSlot): string {
     const cur = kitStats(kit, weapon);
     const next = preview ? computeStats(preview, kit.suppressorShots) : null;
     const rows = STAT_ROWS.map(([label, get, unit, lowerBetter, dp]) => {
@@ -312,70 +313,73 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       s.nightSight ? 'Night sights' : null,
       s.bayonet ? 'Bayonet (V)' : null,
       s.lessLethal ? 'Less-lethal rounds' : null,
+      s.breach ? 'Breaching: shoot a closed door to blow it open' : null,
     ].filter(Boolean);
     // What a head or chest hit does against each armor tier.
     const vs = vitalOutcomes(s, [1, 2, 3, 4].map((t) => ARMOR_SLOWS[t]), CONFIG.ballistics.lethalDamage);
     const armorRow = vs
       .map((o, i) => `<td class="${o.lethal ? 'up' : 'down'}" title="${Math.round(o.damage)} damage gets through">${i ? `T${i}` : 'bare'}<br>${o.lethal ? 'kills' : 'held'}</td>`)
       .join('');
-    return `<h2>${weapon === 'rifle' ? 'Rifle' : 'Pistol'}: ${esc(cur.caliber.name)} ${AMMO_VARIANTS[cur.ammo].short}</h2>
+    const each = s.pellets > 1 ? ` (each of ${s.pellets} pellets)` : '';
+    return `<h2>${SLOT_LABEL[weapon]}: ${esc(cur.caliber.name)} ${AMMO_VARIANTS[cur.ammo].short} <span class="muted">${cur.shape === 'rifle' ? 'long gun' : 'handgun'}</span></h2>
       <table>${rows}</table>
-      <h2>Chest or head hit vs armor${next ? ' (highlighted)' : ''}</h2>
+      <h2>Chest or head hit vs armor${each}${next ? ' (highlighted)' : ''}</h2>
       <table class="vs"><tr>${armorRow}</tr></table>
-      <p class="muted">Armor slows a bullet; a hit kills if ${CONFIG.ballistics.lethalDamage}+ damage gets through (damage = power x velocity / 100). Under that the armor holds and leaves a bruise.</p>
+      <p class="muted">Armor slows a bullet; a hit kills if ${CONFIG.ballistics.lethalDamage}+ damage gets through (damage = power x velocity / 100), even on bare skin. Under that the armor holds and leaves a bruise, or a weak pellet wounds without killing.</p>
       <p class="muted">Move speed in hand: ${pct(move - 1)}${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
       ${preview ? '<p class="muted">Green / red: what the highlighted part would change.</p>' : ''}`;
   }
 
   /** The picture of the weapon (the hovered option previewed on it), with clickable part labels. */
-  function picture(weapon: WeaponKind): string {
+  function picture(weapon: WeaponSlot): string {
     return weaponPicture(preview ?? kit.builds[weapon], slot);
   }
 
   /** The live readout next to the barrel slider. */
-  function geometryReadout(weapon: WeaponKind): string {
+  function geometryReadout(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
     const s = kitStats(kit, weapon);
     const r = barrelRange(b);
-    const len = s.oal !== null ? ` · length <b>${s.oal.toFixed(0)}</b> / ${RIFLE_LENGTH.maxOal} in` : '';
+    const len = ` · length <b>${s.oal.toFixed(0)}</b> / ${GUN_LENGTH.maxOal} in`;
     return `<b>${b.barrelIn} in</b> <span class="muted">(${r.min}-${r.max})</span> · ${Math.round(s.velocity)} m/s · damage <b>${Math.round(s.damage)}</b>${len} · handling ${Math.round(s.handling * 100)}%`;
   }
 
   /** Barrel length slider, and for the rifle the magazine layout: always under the picture. */
-  function geometry(weapon: WeaponKind): string {
+  function geometry(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
     const r = barrelRange(b);
-    const step = BARREL_LENGTH[weapon].stepIn;
+    const step = BARREL.stepIn;
     const bp = RIFLE_LAYOUTS.bullpup;
-    const layout =
-      weapon === 'rifle'
-        ? `<div class="geo-row"><span class="geo-l">Magazine</span>${(Object.keys(RIFLE_LAYOUTS) as RifleLayout[])
-            .map((l) => `<button data-layout="${l}" class="${b.layout === l ? 'on' : ''}">${l === 'conventional' ? 'Normal' : 'Bullpup'}</button>`)
-            .join(' ')}
-            <span class="muted">${
-              b.layout === 'bullpup'
-                ? `Behind the trigger: ${RIFLE_LAYOUTS.conventional.chamberIn - bp.chamberIn} in shorter, sway ${pct(bp.sway)}, recoil ${pct(bp.recoil)}, reload ${pct(bp.reload)}.`
-                : 'In front of the trigger. Bullpup puts it behind: shorter and steadier, slower to reload.'
-            }</span></div>`
-        : '';
+    const stocked = !!PART[b.parts.stock].stockIn;
+    const layout = `<div class="geo-row"><span class="geo-l">Magazine</span>${(Object.keys(RIFLE_LAYOUTS) as RifleLayout[])
+      .map((l) => `<button data-layout="${l}" class="${b.layout === l ? 'on' : ''}" ${l === 'bullpup' && !stocked ? 'disabled' : ''}>${l === 'conventional' ? 'Normal' : 'Bullpup'}</button>`)
+      .join(' ')}
+      <span class="muted">${
+        b.layout === 'bullpup'
+          ? `Behind the trigger: ${RIFLE_LAYOUTS.conventional.receiverIn - bp.receiverIn} in shorter, sway ${pct(bp.sway)}, recoil ${pct(bp.recoil)}, reload ${pct(bp.reload)}.`
+          : stocked
+            ? 'In front of the trigger. Bullpup puts it behind: shorter and steadier, slower to reload.'
+            : 'In front of the trigger. A bullpup needs a stock.'
+      }</span></div>`;
     return `<div class="geo">
       <div class="geo-row"><span class="geo-l">Barrel</span>
         <input type="range" min="${r.min}" max="${Math.max(r.min, r.max)}" step="${step}" value="${b.barrelIn}" data-barrel>
         <span class="geo-read">${geometryReadout(weapon)}</span></div>
       ${layout}
-      <p class="muted">Longer barrels fire faster bullets (more damage, and more of it gets through armor), reach further and are quieter, but are heavier and ${weapon === 'rifle' ? 'make the rifle longer and slower to handle' : 'slower to handle'}. Cutting the barrel is free; the barrel profile sets the lengths you can choose.</p></div>`;
+      <p class="muted">Longer barrels fire faster bullets (more damage, and more of it gets through armor), reach further and are quieter, but are heavier and make the gun longer and slower to handle. How much a round gains depends on it: pistol rounds are nearly done by 6 in, rifle rounds keep going. Cutting the barrel is free; the barrel profile sets the lengths you can choose.</p></div>`;
   }
 
-  function partOptions(weapon: WeaponKind): string {
+  function partOptions(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
     const owned = new Set(kit.owned);
     let html = '';
-    const parts = PARTS.filter((p) => p.weapon === weapon && p.slot === slot);
-    html += `<h2>${SLOT_NAMES[slot]} <span class="muted">(click another part on the picture to change it)</span></h2>`;
+    const s = slot as Slot;
+    const parts = PARTS.filter((p) => p.slot === s);
+    html += `<h2>${SLOT_NAMES[s]} <span class="muted">(click another part on the picture to change it; parts you own fit both guns)</span></h2>`;
     html += parts
       .map((p) => {
         const isOwned = owned.has(p.id);
-        const fitted = b.parts[slot] === p.id;
+        const fitted = b.parts[s] === p.id;
         const check = fitted ? null : tryInstall(b, p.id, new Set([...owned, p.id]));
         const buttons: string[] = [];
         if (!isOwned && p.cost !== null) {
@@ -391,7 +395,8 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
         }
         const why = check && !check.ok ? `<div class="why">${esc(check.reason!)}</div>` : check?.swaps.length ? `<div class="why">Also swaps: ${esc(check.swaps.join(', '))}</div>` : '';
         const weight = p.weight ? ` · ${p.weight > 0 ? '+' : ''}${p.weight} kg` : '';
-        const status = fitted ? 'Fitted' : isOwned ? 'Owned' : p.cost === null ? 'Starter' : '';
+        const other = WEAPON_SLOTS.find((w) => w !== weapon && kit.builds[w].parts[s] === p.id);
+        const status = fitted ? 'Fitted' : other ? `On your ${SLOT_LABEL[other].toLowerCase()}` : isOwned ? 'Owned' : p.cost === null ? 'Starter' : '';
         return `<div class="opt ${fitted ? 'fitted' : ''}" data-preview="${p.id}">
           <div class="name">${esc(p.name)} <span class="muted">${status}</span><small>${esc(p.effect)}${weight}</small>${why}</div>
           <div>${buttons.join(' ')}</div></div>`;
@@ -400,16 +405,19 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     return html;
   }
 
-  function ammoOptions(weapon: WeaponKind): string {
+  function ammoOptions(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
     const cal = CALIBERS[PART[b.parts.chambering].caliber!];
-    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${range ? 'Unlimited on the range.' : `Every shot costs a round. Boxes hold ${BOX_SIZE[weapon]}.`}</p>`;
+    const other = WEAPON_SLOTS.find((w) => w !== weapon)!;
+    const shared = ammoKey(cal.id, b.ammo) === ammoKey(CALIBERS[PART[kit.builds[other].parts.chambering].caliber!].id, kit.builds[other].ammo);
+    const share = shared && !range ? ` Your ${SLOT_LABEL[other].toLowerCase()} loads the same: the two guns split it.` : '';
+    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${range ? 'Unlimited on the range.' : `Every shot costs a round (a whole shell for shotguns). Boxes hold ${boxSize(cal.id)}.${share}`}</p>`;
     html += AMMO_AVAILABLE[cal.id]
       .map((v) => {
         const variant = AMMO_VARIANTS[v];
         const have = kit.ammo[ammoKey(cal.id, v)] ?? 0;
         const loaded = b.ammo === v;
-        const box = ammoBoxPrice(weapon, cal.id, v);
+        const box = ammoBoxPrice(cal.id, v);
         return `<div class="opt ${loaded ? 'fitted' : ''}" data-preview-ammo="${v}">
           <div class="name">${variant.name} <span class="muted">${range ? '' : `${have} rounds · `}${money(pricePerRound(cal.id, v))}/round</span><small>${esc(variant.effect)}</small></div>
           <div>${loaded ? '' : `<button data-load="${v}">Load</button>`}
@@ -420,13 +428,13 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     return html;
   }
 
-  function cosmeticOptions(weapon: WeaponKind): string {
+  function cosmeticOptions(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
-    let html = `<p class="muted">Appearance only: never changes stats.</p>`;
-    for (const sl of COSMETIC_SLOTS[weapon]) {
+    let html = `<p class="muted">Appearance only: never changes stats. Bought once, wearable on both guns.</p>`;
+    for (const sl of COSMETIC_SLOTS) {
       const cur = cosmeticIn(b, sl);
       html += `<h2>${sl[0].toUpperCase()}${sl.slice(1)}</h2>`;
-      html += COSMETICS.filter((c) => c.weapon === weapon && c.slot === sl)
+      html += COSMETICS.filter((c) => c.slot === sl)
         .map((c) => {
           const owned = kit.cosmetics.includes(c.id);
           const on = cur.id === c.id;
@@ -500,7 +508,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const parts = kit.owned
       .map((id) => PART[id])
       .filter((p) => p && p.cost !== null && !fitted.has(p.id))
-      .map((p) => `<div class="opt"><div class="name">${esc(p.name)} <span class="muted">${p.weapon} ${SLOT_NAMES[p.slot].toLowerCase()}</span></div>
+      .map((p) => `<div class="opt"><div class="name">${esc(p.name)} <span class="muted">${SLOT_NAMES[p.slot].toLowerCase()}</span></div>
         <div><button data-sell="${p.id}">Sell ${money(sellPrice(p.cost!, CONFIG.shop))}</button></div></div>`)
       .join('');
     const armor = Object.keys(kit.armor.owned)
@@ -509,12 +517,11 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
         <div><button data-sellarmor="${a.id}">Sell ${money(sellPrice(a.cost, CONFIG.shop))}</button></div></div>`)
       .join('');
     const ammo = Object.entries(kit.ammo)
-      .filter(([key, n]) => n >= BOX_SIZE[CALIBERS[key.split(':')[0]].weapon])
+      .filter(([key, n]) => CALIBERS[key.split(':')[0]] && n >= boxSize(key.split(':')[0]))
       .map(([key, n]) => {
         const [cal, v] = key.split(':');
-        const w = CALIBERS[cal].weapon;
         return `<div class="opt"><div class="name">${esc(CALIBERS[cal].name)} ${AMMO_VARIANTS[v].short} <span class="muted">${n} rounds</span></div>
-          <div><button data-sellammo="${key}">Sell a box ${money(ammoBoxPrice(w, cal, v) * CONFIG.shop.sellShare)}</button></div></div>`;
+          <div><button data-sellammo="${key}">Sell a box ${money(ammoBoxPrice(cal, v) * CONFIG.shop.sellShare)}</button></div></div>`;
       })
       .join('');
     const gadgets = GADGETS.filter((g) => (kit.gadgets[g.id] ?? 0) > 0)
@@ -580,14 +587,14 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   function ammoTab(): string {
     const ownedCalibers = new Set(kit.owned.map((id) => PART[id]?.caliber).filter(Boolean) as string[]);
     let html = `<div class="col opts"><p class="muted">Ammo for every chambering kit you own. Price per round is the caliber's price times the variant's.
-      Rifle boxes hold ${BOX_SIZE.rifle}, pistol boxes ${BOX_SIZE.pistol}.</p>`;
+      Rifle boxes hold ${BOX_SIZE.rifle}, pistol boxes ${BOX_SIZE.pistol}, shells come ${BOX_SIZE.shotgun} to a box.</p>`;
     for (const cal of Object.values(CALIBERS)) {
       if (!ownedCalibers.has(cal.id)) continue;
-      const weapon = cal.weapon;
-      html += `<h2>${esc(cal.name)} <span class="muted">${cal.weapon} · ${cal.class} · power ${cal.power} · ${cal.velocity} m/s · damage ${Math.round((cal.power * cal.velocity) / 100)} · ${cal.range} tiles · noise ${cal.noise}</span></h2><table>`;
+      const per = cal.family === 'shotgun' ? 'per pellet ' : '';
+      html += `<h2>${esc(cal.name)} <span class="muted">${cal.family} round · ${cal.class} · power ${per}${cal.power} · ${cal.velocity} m/s · damage ${per}${Math.round((cal.power * cal.velocity) / 100)} · ${cal.range} tiles · noise ${cal.noise}</span></h2><table>`;
       html += AMMO_AVAILABLE[cal.id]
         .map((v) => {
-          const box = ammoBoxPrice(weapon, cal.id, v);
+          const box = ammoBoxPrice(cal.id, v);
           const have = kit.ammo[ammoKey(cal.id, v)] ?? 0;
           return `<tr><td>${AMMO_VARIANTS[v].name}</td><td>${have} rds</td><td>${money(pricePerRound(cal.id, v))}/rd</td>
             <td><button data-ammo="${cal.id}:${v}:1" ${wallet.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
@@ -604,13 +611,13 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   function render(): void {
     const tabs: [Tab, string][] = range
       ? [
-          ['rifle', 'Rifle'],
-          ['pistol', 'Pistol'],
+          ['primary', 'Primary'],
+          ['secondary', 'Secondary'],
           ['presets', 'Presets'],
         ]
       : [
-          ['rifle', 'Rifle'],
-          ['pistol', 'Pistol'],
+          ['primary', 'Primary'],
+          ['secondary', 'Secondary'],
           ['presets', 'Presets'],
           ['ammo', 'Ammo'],
           ['armor', 'Armor'],
@@ -620,7 +627,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
           ['loans', 'Loan shark'],
         ];
     let body: string;
-    if (tab === 'rifle' || tab === 'pistol') {
+    if (isGun(tab)) {
       const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
       body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats"><div class="statbox">${statsTable(tab)}</div>${saveForm(tab)}</div>`;
     } else {
@@ -647,7 +654,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       return;
     }
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-preview],[data-preview-ammo]');
-    if (tab !== 'rifle' && tab !== 'pistol') return;
+    if (!isGun(tab)) return;
     let next: Build | null = null;
     if (el?.dataset.preview) {
       const check = tryInstall(kit.builds[tab], el.dataset.preview, new Set([...kit.owned, el.dataset.preview]));
@@ -662,7 +669,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   });
 
   /** Redraw the picture, slider readout and stats without touching the slider (so a drag keeps going). */
-  function refreshLive(weapon: WeaponKind): void {
+  function refreshLive(weapon: WeaponSlot): void {
     const pic = root.querySelector('.pic');
     if (pic) pic.innerHTML = picture(weapon);
     const read = root.querySelector('.geo-read');
@@ -675,7 +682,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab],[data-slot],button');
     if (!t) return;
     const d = t.dataset;
-    const weapon = tab as WeaponKind;
+    const weapon = tab as WeaponSlot;
     if (d.delpreset === undefined) confirmDelete = null;
     if (d.tab) {
       tab = d.tab as Tab;
@@ -685,20 +692,21 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       message = '';
       render();
     } else if (d.slot) {
-      slot = d.slot;
+      slot = d.slot as typeof slot;
       preview = null;
       render();
     } else if (d.close !== undefined) done();
     else if (d.savepreset !== undefined) savePreset();
     else if (d.equippreset || d.loadpreset) {
-      const p = loadPresets().find((x) => x.id === (d.equippreset ?? d.loadpreset));
+      const [id, to] = (d.equippreset ?? d.loadpreset)!.split(':') as [string, WeaponSlot];
+      const p = loadPresets().find((x) => x.id === id);
       if (!p) return;
       if (range) {
         // Everything is owned on the range: just put it on the bench.
-        kit.builds[p.weapon] = presetBuild(p, kit.builds[p.weapon].cosmetics);
-        report({ ok: true, note: `Loaded ${p.name}.` }, sfx.latch);
+        kit.builds[to] = presetBuild(p, kit.builds[to].cosmetics);
+        report({ ok: true, note: `Loaded ${p.name} as your ${SLOT_LABEL[to].toLowerCase()}.` }, sfx.latch);
       } else {
-        report(equipPreset(kit, wallet, p), sfx.cash);
+        report(equipPreset(kit, wallet, p, to), sfx.cash);
       }
     } else if (d.delpreset) {
       if (confirmDelete !== d.delpreset) {
@@ -712,15 +720,15 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       }
       render();
     }
-    else if (d.layout) report(setLayout(kit, d.layout as RifleLayout), sfx.latch);
-    else if (d.buy) report(buyPart(kit, wallet, d.buy), sfx.cash);
+    else if (d.layout) report(setLayout(kit, weapon, d.layout as RifleLayout), sfx.latch);
+    else if (d.buy) report(buyPart(kit, wallet, d.buy, weapon), sfx.cash);
     else if (d.fit) report(installPart(kit, weapon, d.fit), sfx.latch);
     else if (d.sell) report(sellPart(kit, wallet, d.sell, CONFIG.shop), sfx.cash);
     else if (d.repack) report(repackSuppressor(kit, wallet, d.repack, CONFIG.shop), sfx.latch);
     else if (d.load) report(setAmmo(kit, weapon, d.load), sfx.reload);
     else if (d.ammo) {
       const [cal, v, n] = d.ammo.split(':');
-      report(buyAmmo(kit, wallet, CALIBERS[cal].weapon, cal, v, Number(n)), sfx.cash);
+      report(buyAmmo(kit, wallet, cal, v, Number(n)), sfx.cash);
     } else if (d.buyarmor) report(buyArmor(kit, wallet, d.buyarmor), sfx.cash);
     else if (d.wear !== undefined) {
       const [zone, id] = d.wear.split(':');
@@ -732,7 +740,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     else if (d.sellgadget) report(sellGadget(kit, wallet, d.sellgadget, CONFIG.shop), sfx.cash);
     else if (d.sellammo) {
       const [cal, v] = d.sellammo.split(':');
-      report(sellAmmo(kit, wallet, CALIBERS[cal].weapon, cal, v, CONFIG.shop), sfx.cash);
+      report(sellAmmo(kit, wallet, cal, v, CONFIG.shop), sfx.cash);
     } else if (d.borrow) {
       borrow(run, Number(d.borrow), CONFIG.loan);
       report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` }, sfx.cash);
@@ -747,14 +755,14 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       const text = root.querySelector<HTMLInputElement>(`[data-text="${d.cos}"]`)?.value;
       const choice = { ...(color ? { color: parseInt(color.slice(1), 16) } : {}), ...(text !== undefined ? { text } : {}) };
       const owned = kit.cosmetics.includes(d.cos);
-      report(owned ? equipCosmetic(kit, d.cos, choice) : buyCosmetic(kit, wallet, d.cos, choice), owned ? sfx.latch : sfx.cash);
+      report(owned ? equipCosmetic(kit, weapon, d.cos, choice) : buyCosmetic(kit, wallet, weapon, d.cos, choice), owned ? sfx.latch : sfx.cash);
     }
   });
 
   // The barrel slider: live while dragging, saved when let go.
   root.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
-    if (el.dataset.barrel === undefined || (tab !== 'rifle' && tab !== 'pistol')) return;
+    if (el.dataset.barrel === undefined || !isGun(tab)) return;
     const r = setBarrel(kit, tab, Number(el.value));
     preview = null;
     const msg = root.querySelector('.msg');

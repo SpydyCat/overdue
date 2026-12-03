@@ -1,6 +1,6 @@
 // Saving the desert extraction run in the browser. Storage can be missing or
 // blocked, so every access is guarded and the run still plays without it (kept in memory).
-import { isXRun, newXRun, type XRun } from '../logic/extraction/run';
+import { isXRun, migrateXRun, newXRun, type XRun } from '../logic/extraction/run';
 import { baseCode } from '../logic/seed';
 import { randomSeed } from '../logic/rng';
 import { read, write } from './runStore';
@@ -14,7 +14,7 @@ onSavesReplaced(() => (current = null));
 export function loadXRun(): XRun | null {
   if (current) return current;
   const r = read(RUN_KEY);
-  current = isXRun(r) ? r : null;
+  current = isXRun(r) ? migrateXRun(r) : null;
   return current;
 }
 

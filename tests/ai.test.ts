@@ -144,8 +144,8 @@ describe('noise', () => {
   });
 
   it('a suppressed pistol is much quieter than the stock one', () => {
-    const stock = computeStats(starterBuild('pistol')).noise;
-    const sup = computeStats({ ...starterBuild('pistol'), parts: { ...starterBuild('pistol').parts, muzzle: 'p_mz_sup' } }).noise;
+    const stock = computeStats(starterBuild('secondary')).noise;
+    const sup = computeStats({ ...starterBuild('secondary'), parts: { ...starterBuild('secondary').parts, muzzle: 'mz_sup' } }).noise;
     expect(sup * 3).toBeLessThan(stock);
   });
 });

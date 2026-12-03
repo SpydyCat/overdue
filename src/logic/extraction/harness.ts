@@ -66,7 +66,7 @@ export function visitRisk(run: XRun, poi: PoiData, nth: number, cfg: XConfig = C
   const h = cfg.harness;
   let r = ((h.risk[poi.id] ?? 0.1) + h.travelRisk) * (reckless ? h.recklessMul : 1);
   r *= Math.max(0.25, 1 - h.armorCut * chestTier(run) - (h.armorCut / 2) * headTier(run));
-  if (run.loadout.rifle && itemValue(run.loadout.rifle) > 700) r *= 1 - h.gunCut;
+  if (run.loadout.primary && itemValue(run.loadout.primary) > 700) r *= 1 - h.gunCut;
   const w = run.wounds.arm + run.wounds.leg + run.wounds.torso + run.wounds.stomach;
   r *= 1 + h.woundRisk * w;
   if (nth >= 2) r *= 1 + h.greedRisk * (nth - 1);
@@ -108,12 +108,12 @@ function shop(run: XRun, s: Strategy, cfg: XConfig): void {
   }
   const level = traderLevelOf(run, cfg);
   const stock = shopStock(level, cfg);
-  // A rifle first, then armor up to what the trader sells, then a backpack.
-  if (!run.loadout.rifle && !run.stash.some((it) => it.kind === 'weapon' && it.id === 'rifle') && run.cash - reserve > 400) buyWeapon(run, 'rifle', cfg);
-  // Careful money goes into the rifle once the basics are covered.
-  const rifle = run.loadout.rifle;
+  // A carbine first, then armor up to what the trader sells, then a backpack.
+  if (!run.loadout.primary && !run.stash.some((it) => it.kind === 'weapon' && it.id === 'rifle') && run.cash - reserve > 400) buyWeapon(run, 'carbine', cfg);
+  // Careful money goes into the primary once the basics are covered.
+  const rifle = run.loadout.primary;
   if (s === 'careful' && rifle && itemValue(rifle) <= 700 && run.cash - reserve > 1500) {
-    const part = stock.find((e) => e.kind === 'part' && e.id === 'r_act_auto');
+    const part = stock.find((e) => e.kind === 'part' && e.id === 'act_auto');
     if (part && buy(run, part, cfg).ok) fitPart(run, rifle.uid, run.stash[run.stash.length - 1].uid);
   }
   for (const zone of ['chest', 'head'] as const) {
@@ -127,10 +127,10 @@ function shop(run: XRun, s: Strategy, cfg: XConfig): void {
   if (run.cash - reserve > 700 && s !== 'scavenger') buyUpgrade(run, 'backpack', cfg);
   if (run.cash - reserve > 900 && run.stash.length > 10) buyUpgrade(run, 'stash', cfg);
   // Weapons in the stash go into the kit.
-  for (const it of [...run.stash]) if (it.kind === 'weapon' && !run.loadout[it.id === 'rifle' ? 'rifle' : 'pistol']) equip(run, it.uid, cfg);
-  // Ammo for the rifle.
-  if (run.loadout.rifle?.build) {
-    const key = ammoFor(run.loadout.rifle.build);
+  for (const it of [...run.stash]) if (it.kind === 'weapon' && (!run.loadout.primary || !run.loadout.secondary)) equip(run, it.uid, cfg);
+  // Ammo for the primary.
+  if (run.loadout.primary?.build) {
+    const key = ammoFor(run.loadout.primary.build);
     if (!run.loadout.pack.some((it) => it.kind === 'ammo' && it.id === key) && run.cash > 60) {
       run.cash -= 50;
       run.loadout.pack.push(ammoItem(run, key, 60));
@@ -197,7 +197,7 @@ export function playBot(seed: string, s: Strategy, maxDays: number, cfg: XConfig
     trace?.(
       `day ${run.day} cash ${Math.round(run.cash)} debt ${run.debt} stash ${run.stash.length} pack ${loadout.pack.length} ` +
         `pois ${p.pois.map((x) => x.id).join('+') || '-'} ${died ? 'DIED' : `found $${carried.reduce((a, it) => a + itemValue(it), 0)}`} ` +
-        `chest T${chestTier(run)} rifle ${run.loadout.rifle ? itemValue(run.loadout.rifle) : '-'}`,
+        `chest T${chestTier(run)} gun ${run.loadout.primary ? itemValue(run.loadout.primary) : '-'}`,
     );
     finishRaid(run, { extracted: !died, cause: died ? 'bot' : undefined, loadout, wounds, banked: 0, kills: 0, poisCleared: p.pois.length, seconds: 900 }, cfg);
     if (!died) {

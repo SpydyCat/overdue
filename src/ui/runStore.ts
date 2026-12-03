@@ -6,7 +6,7 @@ import type { DifficultyCode } from '../data/missionTags';
 import { isRunState, newRun, runSummary, type GameOver, type RunState } from '../logic/run';
 import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
-import { migrateBuild, migrateOwnedParts } from '../logic/weapons';
+import { migrateKit } from '../logic/kit';
 import { parseSeed, randomSeed } from '../logic/rng';
 import { onSavesReplaced, savedLocally } from './account';
 
@@ -96,10 +96,8 @@ export function loadRun(): RunState | null {
     current.history ??= [];
     current.daily ??= null;
     current.standing ??= { lantern: 0, halberd: 0, exchange: 0 };
-    // Fixed barrels and the magazine slider became barrel profiles, a length and a layout.
-    current.kit.builds.rifle = migrateBuild(current.kit.builds.rifle);
-    current.kit.builds.pistol = migrateBuild(current.kit.builds.pistol);
-    current.kit.owned = migrateOwnedParts(current.kit.owned);
+    // The rifle and pistol became one gun (and fixed barrels became profiles cut to length).
+    migrateKit(current.kit);
   }
   return current;
 }
