@@ -117,9 +117,8 @@ export const PARTS: PartData[] = [
   chamber({ id: 'ch_44', name: '.44 Magnum', cost: 320, weight: 0.2, caliber: '44mag', effect: 'Massive recoil. Magazines hold two thirds as many.' }),
   chamber({ id: 'ch_12ga', name: '12 gauge', cost: 300, weight: 1.1, caliber: '12ga', effect: 'Shells: buckshot, birdshot, slugs, flechettes, rubber, breaching. Magazines hold a quarter as many.' }),
   // ================================================================ barrel profile (cut to length on the bench)
-  barrel({ id: 'bar_short', name: 'Short profile', cost: null, starter: true, weight: 0, barrel: { minIn: 2.5, maxIn: 8, kgPerIn: 0.06 }, effect: 'Any length from 2.5 to 8 in: handgun length.' }),
   barrel({ id: 'bar_match', name: 'Match short profile', cost: 260, weight: 0.05, barrel: { minIn: 3.5, maxIn: 10, kgPerIn: 0.06 }, mods: { spread: -0.06 }, effect: '3.5 to 10 in. Spread -6%.' }),
-  barrel({ id: 'bar_std', name: 'Standard profile', cost: null, starter: true, weight: 0, barrel: { minIn: 8, maxIn: 20, kgPerIn: 0.06 }, effect: 'Any length from 8 to 20 in.' }),
+  barrel({ id: 'bar_std', name: 'Standard profile', cost: null, starter: true, weight: 0, barrel: { minIn: 2.5, maxIn: 20, kgPerIn: 0.06 }, effect: 'Any length from 2.5 in (a pocket pistol) to 20 in (a rifle).' }),
   barrel({ id: 'bar_heavy', name: 'Heavy profile', cost: 240, weight: 0.2, barrel: { minIn: 10, maxIn: 20, kgPerIn: 0.08 }, mods: { range: 0.03, spread: -0.08, recoil: -0.05 }, effect: '10 to 20 in, thicker walls. Range +3%, spread -8%, recoil -5%.' }),
   barrel({ id: 'bar_long', name: 'Precision profile', cost: 520, weight: 0.2, barrel: { minIn: 14, maxIn: 26, kgPerIn: 0.06 }, mods: { spread: -0.06 }, effect: '14 to 26 in: the only barrel that goes past 20 in. Spread -6%.' }),
   // ================================================================ stock (all against a fixed stock)
@@ -192,7 +191,7 @@ export const PART: Record<string, PartData> = Object.fromEntries(PARTS.map((p) =
  * swapped: a plain semi-auto 9mm, short barrel, no stock.
  */
 export const BASE_GUN: { parts: Record<Slot, string>; barrelIn: number } = {
-  parts: { action: 'act_semi', chambering: 'ch_9mm', barrel: 'bar_short', stock: 'stk_none', grip: 'grip_std', magazine: 'mag_15', muzzle: 'mz_none', optic: 'op_iron', underbarrel: 'ub_none', rail: 'rail_none' },
+  parts: { action: 'act_semi', chambering: 'ch_9mm', barrel: 'bar_std', stock: 'stk_none', grip: 'grip_std', magazine: 'mag_15', muzzle: 'mz_none', optic: 'op_iron', underbarrel: 'ub_none', rail: 'rail_none' },
   barrelIn: 4.5,
 };
 
@@ -367,8 +366,9 @@ export const OLD_PART_IDS: Record<string, string> = {
   r_bar_std: 'bar_std',
   r_bar_heavy: 'bar_heavy',
   r_bar_long: 'bar_long',
-  p_bar_std: 'bar_short',
+  p_bar_std: 'bar_std',
   p_bar_match: 'bar_match',
+  bar_short: 'bar_std', // the short profile (2.5 to 8 in) merged into the standard one
   r_stk_fixed: 'stk_fixed',
   r_stk_none: 'stk_none',
   r_stk_skeleton: 'stk_skeleton',
@@ -442,10 +442,10 @@ export const OLD_PART_IDS: Record<string, string> = {
   r_bar_16h: 'bar_heavy',
   r_bar_20: 'bar_std',
   r_bar_26: 'bar_long',
-  p_bar_25: 'bar_short',
-  p_bar_35: 'bar_short',
-  p_bar_45: 'bar_short',
-  p_bar_55: 'bar_short',
+  p_bar_25: 'bar_std',
+  p_bar_35: 'bar_std',
+  p_bar_45: 'bar_std',
+  p_bar_55: 'bar_std',
   p_bar_7: 'bar_match',
 };
 

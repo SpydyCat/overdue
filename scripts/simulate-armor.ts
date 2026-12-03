@@ -14,8 +14,8 @@ const kitFor = (cal: string) => PARTS.find((p) => p.slot === 'chambering' && p.c
 /** Short, reference and long barrels for each family: [profile, inches]. */
 const BARRELS: Record<string, [string, number][]> = {
   rifle: [['bar_std', 8], ['bar_std', 16], ['bar_long', 26]],
-  pistol: [['bar_short', 2.5], ['bar_short', 4.5], ['bar_match', 7]],
-  shotgun: [['bar_short', 6], ['bar_std', 18], ['bar_long', 26]],
+  pistol: [['bar_std', 2.5], ['bar_std', 4.5], ['bar_std', 16]],
+  shotgun: [['bar_std', 6], ['bar_std', 18], ['bar_long', 26]],
 };
 const tiers = [0, 1, 2, 3, 4];
 

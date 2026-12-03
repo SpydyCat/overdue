@@ -206,7 +206,7 @@ describe('armor', () => {
       const family = CALIBERS[p.caliber!].family;
       // The shortest barrel each family is likely to see: an 8 in rifle, a 2.5 in pistol, a 6 in sawn-off.
       const base = starterBuild(family === 'pistol' ? 'secondary' : 'primary');
-      const barrel = family === 'rifle' ? base.parts.barrel : 'bar_short';
+      const barrel = base.parts.barrel; // the standard profile runs 2.5 to 20 in
       const short = family === 'rifle' ? 8 : family === 'pistol' ? 2.5 : 6;
       for (const ammo of AMMO_AVAILABLE[p.caliber!].filter((v) => !AMMO_VARIANTS[v].lessLethal && v !== 'ap')) {
         const s = computeStats({ ...base, parts: { ...base.parts, chambering: p.id, barrel }, barrelIn: short, ammo });

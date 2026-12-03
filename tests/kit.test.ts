@@ -69,6 +69,34 @@ describe('workbench', () => {
     expect(k.builds.primary.ammo).toBe('buck');
   });
 
+  it('either slot takes any build: an SMG as the primary, a marksman rifle as the secondary', () => {
+    const k = newKit(S);
+    const w = wallet();
+    // Primary: the rifle becomes a 9mm SMG with a short barrel and a brace.
+    for (const id of ['act_rapid', 'stk_brace']) buyPart(k, w, id, 'primary');
+    expect(installPart(k, 'primary', 'ch_9mm').ok).toBe(true);
+    expect(setBarrel(k, 'primary', 6).ok).toBe(true);
+    // Secondary: the pistol becomes a 7.62x51 marksman rifle with a 20 in barrel and a scope.
+    for (const id of ['act_heavy', 'ch_762x51', 'op_4x']) buyPart(k, w, id, 'secondary');
+    expect(installPart(k, 'secondary', 'stk_fixed').ok).toBe(true);
+    expect(installPart(k, 'secondary', 'mag_30').ok).toBe(true);
+    expect(setBarrel(k, 'secondary', 20).ok).toBe(true);
+    const smg = computeStats(k.builds.primary);
+    const dmr = computeStats(k.builds.secondary);
+    expect([smg.mode, smg.caliber.id, smg.barrelIn]).toEqual(['auto', '9mm', 6]);
+    expect([dmr.caliber.id, dmr.barrelIn, dmr.capacity, dmr.shape]).toEqual(['762x51', 20, 20, 'rifle']);
+    expect(dmr.range).toBeGreaterThan(smg.range * 2);
+  });
+
+  it('both guns cut their barrel anywhere from 2.5 to 20 in on the starter profile', () => {
+    const k = newKit(S);
+    for (const slot of ['primary', 'secondary'] as const) {
+      expect(setBarrel(k, slot, 2.5).ok).toBe(true);
+      expect(setBarrel(k, slot, 20).ok).toBe(true);
+      expect(setBarrel(k, slot, 20.5).ok).toBe(false);
+    }
+  });
+
   it('a part that does not fit is still bought but not fitted', () => {
     const k = newKit(S);
     const r = buyPart(k, wallet(), 'mag_belt'); // the semi-auto carbine cannot feed a belt

@@ -35,13 +35,13 @@ A gun's final stats are the baseline, plus the caliber and ammo variant, plus ev
 
 **The bare gun** is a 0.6 kg receiver: Spread 5.0 from a 4.5 in barrel (longer barrels tighten it), Recoil 2.0 and Sway 1.5 with a fixed stock (+20% each with no stock), Flash 10 tiles, Settle 0.15 s, and 280 RPM for semi-auto on select-fire actions. Weight is the receiver, the barrel (kg per inch from its profile) and every part; the chambering kit carries most of it, because a rifle round needs a bigger bolt and receiver than a pistol round.
 
-**One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with a 4.5 in short barrel, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`), and the desert trader sells it as "Gun" to be built up at the gunsmith.
+**One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with its standard barrel cut to 4.5 in, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`), and the desert trader sells it as "Gun" to be built up at the gunsmith.
 
 **Starting guns** (owned from day 1): a rifle build and a pistol build, both the base gun, made only of starter parts. Change either into anything.
 
 |  | Primary: rifle build | Secondary: pistol build (the base gun) |
 | --- | --- | --- |
-| Build | Semi-auto, 5.56mm, 16 in standard barrel, fixed stock, standard grip, 30-round magazine, iron sights | Semi-auto, 9mm, 4.5 in short barrel, no stock, standard grip, 15-round magazine, iron sights |
+| Build | Semi-auto, 5.56mm, standard barrel cut to 16 in, fixed stock, standard grip, 30-round magazine, iron sights | Semi-auto, 9mm, standard barrel cut to 4.5 in, no stock, standard grip, 15-round magazine, iron sights |
 | Rate | 280 RPM | 280 RPM |
 | Spread | 4.0 | 5.0 |
 | Recoil | 2.0 | 2.4 |
@@ -181,9 +181,8 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 
 | Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
-| Short profile (starter) | Any length from 2.5 to 8 in: handgun length. | 0 | Owned |
 | Match short profile | 3.5 to 10 in. Spread -6%. | +0.05 | $260 |
-| Standard profile (starter) | Any length from 8 to 20 in. | 0 | Owned |
+| Standard profile (starter) | Any length from 2.5 in (a pocket pistol) to 20 in (a rifle). Both guns start on it, so either can be cut to anything in that range. | 0 | Owned |
 | Heavy profile | 10 to 20 in, thicker walls. Range +3%, spread -8%, recoil -5%. | +0.2 | $240 |
 | Precision profile | 14 to 26 in: the only barrel that goes past 20 in. Spread -6%. | +0.2 | $520 |
 

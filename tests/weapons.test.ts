@@ -238,11 +238,11 @@ describe('layout, length and barrels', () => {
   });
 
   it('the barrel range is the profile, cut short where the gun would pass 42 in', () => {
-    expect(barrelRange(starterBuild('primary'))).toEqual({ min: 8, max: 20 });
+    expect(barrelRange(starterBuild('primary'))).toEqual({ min: 2.5, max: 20 });
     expect(barrelRange(carbine({ barrel: 'bar_long' }, { barrelIn: 20 }))).toEqual({ min: 14, max: 26 });
     expect(barrelRange(carbine({ barrel: 'bar_long', muzzle: 'mz_suph' }, { barrelIn: 20 }))).toEqual({ min: 14, max: 21 });
     expect(barrelRange(carbine({ barrel: 'bar_long', muzzle: 'mz_suph' }, { barrelIn: 20, layout: 'bullpup' }))).toEqual({ min: 14, max: 26 });
-    expect(barrelRange(starterBuild('secondary'))).toEqual({ min: 2.5, max: 8 });
+    expect(barrelRange(starterBuild('secondary'))).toEqual({ min: 2.5, max: 20 }); // both guns: 2.5 to 20 in
   });
 
   it('handling from length: -1.5% per inch over 28, +1% per inch under (max +15%)', () => {
@@ -305,7 +305,7 @@ describe('old saves (separate rifle and pistol parts)', () => {
   it('an old pistol: brace becomes a stock, sight an optic, grips the furniture', () => {
     const old = { weapon: 'pistol', parts: { action: 'p_act_auto', chambering: 'p_ch_9mm', barrel: 'p_bar_std', grip: 'p_grip_std', magazine: 'p_mag_33', muzzle: 'p_mz_none', sight: 'p_sg_night', rail: 'p_rail_combo', brace: 'p_br_brace' }, barrelIn: 3.5, layout: 'conventional', ammo: 'fmj', cosmetics: { grips: { id: 'p_grips_wood' } } };
     const b = migrateBuild(old, 'secondary');
-    expect(b.parts).toMatchObject({ action: 'act_rapid', barrel: 'bar_short', magazine: 'mag_30', optic: 'op_night', rail: 'rail_combo', stock: 'stk_brace', underbarrel: 'ub_none' });
+    expect(b.parts).toMatchObject({ action: 'act_rapid', barrel: 'bar_std', magazine: 'mag_30', optic: 'op_night', rail: 'rail_combo', stock: 'stk_brace', underbarrel: 'ub_none' });
     expect(b.barrelIn).toBe(3.5);
     expect(b.cosmetics.furniture.id).toBe('c_furniture_walnut');
   });

@@ -58,14 +58,14 @@ export function weaponPicture(b: Build, selected: string): string {
   const finish = COSMETIC[finishId]?.color ?? 0x222222;
   const furnitureId = cosmeticIn(b, 'furniture').id.split('_').pop()!;
   const colors = { finish: hex(finish), furniture: FURNITURE[furnitureId] ?? FURNITURE.polymer };
-  const { pen, anchors } = drawGun(b, selected, colors);
+  const { pen, anchors, zoom } = drawGun(b, selected, colors);
   const cal = buildCaliber(b);
   anchors.push({ slot: 'ammo', x: W - 200, y: 0, side: 'bottom', title: 'Ammo', value: `${cal.name} ${AMMO_VARIANTS[b.ammo].short}` });
   anchors.push({ slot: 'cosmetics', x: W - 60, y: 0, side: 'bottom', title: 'Cosmetics', value: COSMETIC[finishId]?.name ?? 'Finish' });
   return `<svg class="wp" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
     <rect x="0" y="0" width="${W}" height="${H}" fill="#1c2027"/>
     <g opacity="0.06" stroke="#fff">${Array.from({ length: 24 }, (_, i) => `<line x1="${i * 40}" y1="60" x2="${i * 40}" y2="${H - 60}"/>`).join('')}</g>
-    <g stroke="#6f7784" stroke-width="1">${pen.out.join('\n')}</g>
+    <g stroke="#6f7784" stroke-width="${(1 / zoom).toFixed(2)}" transform="translate(${W / 2},${BORE}) scale(${zoom}) translate(${-W / 2},${-BORE})">${pen.out.join('\n')}</g>
     ${labels(anchors, selected)}
   </svg>`;
 }
@@ -101,10 +101,17 @@ function labels(anchors: Anchor[], selected: string): string {
 
 const partName = (b: Build, slot: Slot) => PART[b.parts[slot]].name;
 
-function drawGun(b: Build, selected: string, col: { finish: string; furniture: string }): { pen: Pen; anchors: Anchor[] } {
+const BORE = 160; // y of the bore line
+const PX_PER_IN = 20; // drawing scale, the same for every gun so nothing stretches
+const MAX_ZOOM = 1; // never zoom in (a short gun's grip and magazine would leave the frame); very long guns shrink evenly to fit
+
+function drawGun(b: Build, selected: string, col: { finish: string; furniture: string }): { pen: Pen; anchors: Anchor[]; zoom: number } {
   const oal = overallLength(b);
   // Fit the whole gun (plus a little room) across the picture; small guns are drawn larger.
-  const scale = Math.min(46, 760 / Math.max(oal, 8));
+  // Always the same inches-to-pixels scale, so nothing stretches as the barrel changes; the whole
+  // picture is zoomed out evenly (both directions) if a very long gun would not fit.
+  const scale = PX_PER_IN;
+  const zoom = Math.min(MAX_ZOOM, 760 / (Math.max(oal, 8) * scale));
   const pen = new Pen((W - oal * scale) / 2, scale, selected);
   const anchors: Anchor[] = [];
   const bore = 160;
@@ -278,5 +285,10 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   pen.part('rail', ra || pen.rect(rx, rx + 1.2, ry, ry + 4, 'transparent'));
   anchors.push({ slot: 'rail', x: pen.x(rx + 0.8), y: ry + (rl === 'rail_none' ? 0 : 12), side: 'bottom', title: SLOT_NAMES.rail, value: partName(b, 'rail') });
 
-  return { pen, anchors };
+  // Leader lines go to where each part ends up after the zoom.
+  for (const a of anchors) {
+    a.x = W / 2 + (a.x - W / 2) * zoom;
+    a.y = BORE + (a.y - BORE) * zoom;
+  }
+  return { pen, anchors, zoom };
 }
