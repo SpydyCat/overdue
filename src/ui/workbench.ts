@@ -301,7 +301,10 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       return `<tr><td>${label}</td><td>${a.toFixed(dp)}${delta}</td><td class="muted">${unit}</td></tr>`;
     }).join('');
     const s = next ?? cur;
-    const move = weightSpeedMul(s.weight, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg);
+    // Both guns weigh on you: this one (or the highlighted change) plus the other.
+    const otherKg = kitStats(kit, WEAPON_SLOTS.find((w) => w !== weapon)!).weight;
+    const carried = s.weight + otherKg;
+    const move = weightSpeedMul(carried, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg);
     const flags = [
       s.mode === 'select' ? 'Select-fire (B in a mission)' : null,
       s.burst ? `${s.burst.count}-round burst` : null,
@@ -326,7 +329,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       <h2>Chest or head hit vs armor${each}${next ? ' (highlighted)' : ''}</h2>
       <table class="vs"><tr>${armorRow}</tr></table>
       <p class="muted">Armor slows a bullet; a hit kills if ${CONFIG.ballistics.lethalDamage}+ damage gets through (damage = power x velocity / 100), even on bare skin. Under that the armor holds and leaves a bruise, or a weak pellet wounds without killing.</p>
-      <p class="muted">Move speed in hand: ${pct(move - 1)}${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
+      <p class="muted">Carrying both guns: ${carried.toFixed(1)} kg, move speed ${pct(move - 1)} (free up to ${CONFIG.firearms.weightFreeKg} kg, then ${CONFIG.firearms.weightPerKg * 100}% per kg)${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
       ${preview ? '<p class="muted">Green / red: what the highlighted part would change.</p>' : ''}`;
   }
 

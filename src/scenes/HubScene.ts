@@ -11,7 +11,7 @@ import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
 import { kitStats, loadoutRounds, wornArmor } from '../logic/kit';
-import { SLOT_LABEL, computeStats, templateWith, type WeaponSlot } from '../logic/weapons';
+import { SLOT_LABEL, computeStats, recipeBuild, type WeaponSlot } from '../logic/weapons';
 import { scaleLabel } from '../logic/morale';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
 import { relation } from '../logic/factions';
@@ -377,7 +377,7 @@ export class HubScene extends WalkScene {
     const tiers = [...new Set(b.data.guards.map((g) => g.tier).filter(isTier))];
     const weaponIds = tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isSidearmPreset)) : kit.weapons;
     const guns = weaponIds.map(([id]) => {
-      const s = computeStats(templateWith(ENEMY_WEAPONS[id]));
+      const s = computeStats(recipeBuild(ENEMY_WEAPONS[id]));
       if (s.caliber.family === 'shotgun') return 'shotguns';
       if (s.shape === 'rifle') return s.caliber.family === 'pistol' ? 'SMGs' : 'rifles';
       return s.mode === 'auto' ? 'SMGs' : 'pistols';

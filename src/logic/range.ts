@@ -51,7 +51,7 @@ export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponSlot | 'r
     const b = saved?.[slot] ?? saved?.[old[slot]];
     if (!b || typeof b !== 'object') continue;
     try {
-      kit.builds[slot] = migrateBuild(b, slot === 'primary' ? 'carbine' : 'sidearm');
+      kit.builds[slot] = migrateBuild(b, slot);
     } catch {
       // A broken save: keep the starter gun.
     }

@@ -108,8 +108,8 @@ function shop(run: XRun, s: Strategy, cfg: XConfig): void {
   }
   const level = traderLevelOf(run, cfg);
   const stock = shopStock(level, cfg);
-  // A carbine first, then armor up to what the trader sells, then a backpack.
-  if (!run.loadout.primary && !run.stash.some((it) => it.kind === 'weapon' && it.id === 'rifle') && run.cash - reserve > 400) buyWeapon(run, 'carbine', cfg);
+  // A gun first, then armor up to what the trader sells, then a backpack.
+  if (!run.loadout.primary && !run.stash.some((it) => it.kind === 'weapon') && run.cash - reserve > 400) buyWeapon(run, cfg);
   // Careful money goes into the primary once the basics are covered.
   const rifle = run.loadout.primary;
   if (s === 'careful' && rifle && itemValue(rifle) <= 700 && run.cash - reserve > 1500) {

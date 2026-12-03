@@ -96,6 +96,6 @@ export function readPreset(x: unknown): WeaponPreset | null {
   const p = x as Partial<WeaponPreset> & { weapon?: string };
   if (!p || typeof p !== 'object' || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.parts || typeof p.parts !== 'object') return null;
   if (typeof p.barrelIn !== 'number' || typeof p.ammo !== 'string') return null;
-  const b = migrateBuild(p, p.weapon === 'pistol' ? 'sidearm' : 'carbine');
+  const b = migrateBuild(p, p.weapon === 'pistol' ? 'secondary' : 'primary');
   return presetFromBuild(p.id, p.name, b);
 }

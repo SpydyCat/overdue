@@ -8,7 +8,7 @@ import { POIS, TIMES, WEATHER, type TimeOfDay, type WeatherData } from '../../da
 import { PART } from '../../data/weaponParts';
 import { applyShift, scaleShift, type Conduct } from '../morale';
 import { Rng, parseSeed } from '../rng';
-import { WEAPON_SLOTS, migrateBuild, migratePartId, starterBuild, templateBuild, tryInstall, type WeaponSlot } from '../weapons';
+import { WEAPON_SLOTS, baseBuild, migrateBuild, migratePartId, starterBuild, tryInstall, type WeaponSlot } from '../weapons';
 import {
   insuranceAvailable,
   insurancePremium,
@@ -148,7 +148,7 @@ export function migrateXRun(run: XRun): XRun {
     delete l.pistol;
   }
   const fix = (it: Item | null | undefined) => {
-    if (it?.kind === 'weapon') it.build = migrateBuild(it.build, it.id === 'pistol' ? 'sidearm' : 'carbine');
+    if (it?.kind === 'weapon') it.build = migrateBuild(it.build, it.id === 'pistol' ? 'secondary' : 'primary');
     if (it?.kind === 'part') it.id = migratePartId(it.id) ?? it.id;
   };
   for (const it of [l.primary, l.secondary, ...l.pack, ...run.stash, ...run.returning]) fix(it);
@@ -525,12 +525,15 @@ export function discard(run: XRun, uid: string): Res {
 }
 
 /** A bare weapon to build on (the trader sells receivers). */
-export function buyWeapon(run: XRun, kind: 'carbine' | 'sidearm', cfg: XConfig = X()): Res {
-  const price = Math.round((kind === 'carbine' ? 300 : 150) * cfg.traderSellMarkup);
+/** The trader's gun: the plain base gun, to build into whatever you like at the gunsmith. */
+export const GUN_PRICE = 150;
+
+export function buyWeapon(run: XRun, cfg: XConfig = X()): Res {
+  const price = Math.round(GUN_PRICE * cfg.traderSellMarkup);
   if (run.cash < price) return { ok: false, reason: 'Not enough cash' };
   if (stashUsed(run) + 1 > stashCapacity(run, cfg)) return { ok: false, reason: 'Stash full' };
   run.cash -= price;
-  run.stash.push(weaponItem(run, templateBuild(kind)));
+  run.stash.push(weaponItem(run, baseBuild()));
   return { ok: true, amount: price };
 }
 

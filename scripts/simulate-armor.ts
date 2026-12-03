@@ -7,7 +7,7 @@ import { AMMO_AVAILABLE, AMMO_VARIANTS, CALIBERS } from '../src/data/calibers';
 import { PARTS } from '../src/data/weaponParts';
 import { armorHit } from '../src/logic/armor';
 import { hitDamage } from '../src/logic/combat';
-import { computeStats, templateBuild, type Build } from '../src/logic/weapons';
+import { computeStats, starterBuild, type Build } from '../src/logic/weapons';
 
 const lethal = CONFIG.ballistics.lethalDamage;
 const kitFor = (cal: string) => PARTS.find((p) => p.slot === 'chambering' && p.caliber === cal)!.id;
@@ -22,7 +22,7 @@ const tiers = [0, 1, 2, 3, 4];
 console.log(`Chest hit kills at ${lethal} damage. Armor takes off: ${tiers.slice(1).map((t) => `T${t} ${ARMOR_SLOWS[t]} m/s`).join(', ')}\n`);
 console.log(`${'round'.padEnd(26)}${'barrel'.padStart(7)}${'m/s'.padStart(6)}  ${tiers.map((t) => (t ? `T${t}` : 'bare').padStart(8)).join('')}`);
 for (const cal of Object.values(CALIBERS)) {
-  const base = templateBuild('carbine');
+  const base = starterBuild('primary');
   const parts = { ...base.parts, chambering: kitFor(cal.id) };
   for (const v of AMMO_AVAILABLE[cal.id]) {
     if (AMMO_VARIANTS[v].lessLethal) continue;

@@ -26,7 +26,7 @@ import {
   type Kit,
   type Wallet,
 } from '../src/logic/kit';
-import { computeStats, starterBuild, templateBuild, type Build } from '../src/logic/weapons';
+import { computeStats, starterBuild, type Build } from '../src/logic/weapons';
 
 const S = CONFIG.shop;
 const wallet = (cash = 10000, day = 1): Wallet => ({ cash, day });
@@ -195,7 +195,7 @@ describe('workbench', () => {
     } as unknown as Kit;
     const k = migrateKit(old);
     expect(k.builds.primary.parts.muzzle).toBe('mz_sup');
-    expect(k.builds.secondary).toEqual(templateBuild('sidearm'));
+    expect(k.builds.secondary).toEqual(starterBuild('secondary'));
     expect(k.owned).toEqual(expect.arrayContaining(['mz_sup', 'act_semi', 'ch_556', 'ch_9mm', 'stk_none']));
     expect(k.suppressorShots).toEqual({ mz_sup: 300 });
     expect(k.cosmetics).toContain('c_finish_tan');
@@ -204,8 +204,8 @@ describe('workbench', () => {
 });
 
 describe('firearm', () => {
-  const stats = (parts: Partial<Build['parts']> = {}, base: 'carbine' | 'sidearm' = 'carbine') => {
-    const b = templateBuild(base);
+  const stats = (parts: Partial<Build['parts']> = {}, base: 'primary' | 'secondary' = 'primary') => {
+    const b = starterBuild(base);
     return computeStats({ ...b, parts: { ...b.parts, ...parts } });
   };
   const ready = (g: GunState) => ((g.readyLeft = 0), g);
@@ -284,7 +284,7 @@ describe('firearm', () => {
   });
 
   it('revolvers load by hand: 0.6 s a round, at most the full 2.8 s', () => {
-    const s = stats({ action: 'act_revolver' }, 'sidearm');
+    const s = stats({ action: 'act_revolver' }, 'secondary');
     const g = ready(newGun(s, 30));
     g.reserve += g.mag - 4;
     g.mag = 4;

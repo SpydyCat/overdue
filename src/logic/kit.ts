@@ -351,8 +351,8 @@ export function migrateKit(kit: Kit): Kit {
   const old = (kit.builds ?? {}) as unknown as Record<string, unknown>;
   kit.builds =
     'primary' in old
-      ? { primary: migrateBuild(old.primary, 'carbine'), secondary: migrateBuild(old.secondary, 'sidearm') }
-      : { primary: migrateBuild(old.rifle, 'carbine'), secondary: migrateBuild(old.pistol, 'sidearm') };
+      ? { primary: migrateBuild(old.primary, 'primary'), secondary: migrateBuild(old.secondary, 'secondary') }
+      : { primary: migrateBuild(old.rifle, 'primary'), secondary: migrateBuild(old.pistol, 'secondary') };
   kit.owned = migrateOwnedParts(kit.owned ?? []);
   for (const slot of WEAPON_SLOTS) for (const id of Object.values(kit.builds[slot].parts)) if (!kit.owned.includes(id)) kit.owned.push(id);
   const shots: Record<string, number> = {};

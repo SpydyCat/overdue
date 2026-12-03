@@ -4,7 +4,7 @@ Nov 28, 2026 · @Sajeev
 
 ## Rules and stats
 
-There is **one gun**. The player carries two of them, a **primary** and a **secondary** (keys 1 and 2, Q swaps), and builds each from the same parts: any action, any chambering, any barrel, any stock. Whether a build ends up a pocket pistol, a carbine, a sniper rifle or a buckshot machine gun depends only on the parts. Owning a part lets both guns use it, and so does owning a cosmetic.
+There is **one gun**. The player carries two of them, a **primary** and a **secondary** (keys 1 and 2, Q swaps), and builds each from the same parts: any action, any chambering, any barrel, any stock. Whether a build ends up a pocket pistol, a carbine, a sniper rifle or a buckshot machine gun depends only on the parts. Owning a part lets both guns use it, and so does owning a cosmetic. Nothing ties a slot to a kind of gun: two rifles, two shotguns or two pistols are all fine, and the cost is weight (see Weight below).
 
 Almost anything goes: a 9mm in a 16 in barrel, a rifle round in a 4 in barrel, 12 gauge through a belt-fed full-auto. **Bad ideas are allowed and the physics punishes them**: velocity, range and noise compare the barrel with the round's own reference barrel, weight and length come from the parts, and ammo cost comes from the round. Only what cannot physically work is refused:
 
@@ -29,15 +29,17 @@ A gun's final stats are the baseline, plus the caliber and ammo variant, plus ev
 | Ready | Time to raise the gun after drawing or sprinting: 0.1 s + 0.11 s per kg | seconds |
 | Mag | Rounds held before reloading | rounds |
 | Reload | Time to swap a magazine | seconds |
-| Weight | Slows the player; each kg above 3.0 kg of gun in hand costs 1.5% move speed | kg |
+| Weight | Slows the player all mission: the weight of **both guns you carry** above 4.5 kg costs 2% move speed per kg (never below half speed). A rifle and a pistol (about 4.6 kg) are about free; two rifles cost about 5%; a belt-fed shotgun and a rifle about 10%. A gun you drop stops counting. | kg |
 | Pellets | Projectiles per shot (shells); each is its own hit | count |
 | Cost | Purchase price; the pawn shop buys parts back at 40% | dollars |
 
 **The bare gun** is a 0.6 kg receiver: Spread 5.0 from a 4.5 in barrel (longer barrels tighten it), Recoil 2.0 and Sway 1.5 with a fixed stock (+20% each with no stock), Flash 10 tiles, Settle 0.15 s, and 280 RPM for semi-auto on select-fire actions. Weight is the receiver, the barrel (kg per inch from its profile) and every part; the chambering kit carries most of it, because a rifle round needs a bigger bolt and receiver than a pistol round.
 
-**Starting guns** (owned from day 1, built from starter parts):
+**One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with a 4.5 in short barrel, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`), and the desert trader sells it as "Gun" to be built up at the gunsmith.
 
-|  | Primary: carbine | Secondary: sidearm |
+**Starting guns** (owned from day 1): a rifle build and a pistol build, both the base gun, made only of starter parts. Change either into anything.
+
+|  | Primary: rifle build | Secondary: pistol build (the base gun) |
 | --- | --- | --- |
 | Build | Semi-auto, 5.56mm, 16 in standard barrel, fixed stock, standard grip, 30-round magazine, iron sights | Semi-auto, 9mm, 4.5 in short barrel, no stock, standard grip, 15-round magazine, iron sights |
 | Rate | 280 RPM | 280 RPM |

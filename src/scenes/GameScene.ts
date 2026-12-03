@@ -15,7 +15,7 @@ import { armorHit, armorPenalties, armorSet, type ArmorSet } from '../logic/armo
 import { ARMOR_BY_ID } from '../data/armor';
 import { firingMode, newGun, raise, startReload, totalRounds, updateGun, type GunState } from '../logic/firearm';
 import { applyUsage, cosmeticIn, gadgetUses, kitStats, loadoutRounds, newKit, wornArmor, type Kit, type KitUsage } from '../logic/kit';
-import { SLOT_LABEL, WEAPON_SLOTS, computeStats, starterBuild, templateWith, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
+import { SLOT_LABEL, WEAPON_SLOTS, computeStats, recipeBuild, starterBuild, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { continueRun, loadRun, payMul, RUN_CFG } from '../ui/runStore';
@@ -903,7 +903,7 @@ export class GameScene extends Phaser.Scene {
   /** A weapon from the difficulty's enemy kit (or a tier's own list), built from the same parts as yours. */
   protected enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): { name: string; stats: WeaponStats } {
     const preset = ENEMY_WEAPONS[this.rng.weighted(weapons, ([, w]) => w)[0]];
-    return { name: preset.name, stats: computeStats(templateWith(preset)) };
+    return { name: preset.name, stats: computeStats(recipeBuild(preset)) };
   }
 
   protected spawnEnemy(
@@ -1565,7 +1565,9 @@ export class GameScene extends Phaser.Scene {
     // ---- movement: mode, armor, weapon weight, aiming, leg wounds
     const pc = CONFIG.player;
     const mode = this.sprinting ? pc.sprintMul : this.sneaking ? pc.sneakMul : 1;
-    const weight = g ? weightSpeedMul(g.stats.weight, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg) : 1;
+    // Every gun you carry weighs on you, not just the one in your hands (a dropped one stops counting).
+    const carried = Object.values(this.guns).reduce((kg, x) => kg + (x?.stats.weight ?? 0), 0);
+    const weight = weightSpeedMul(carried, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg);
     const aimMul = aiming ? pc.aimMoveMul : 1 + (g?.stats.notAimingMove ?? 0);
     const base = { ...pc, maxSpeed: pc.maxSpeed * mode * weight * aimMul * this.armorPen.speedMul * this.extraSpeedMul() };
     const params = woundedMoveParams(base, this.player.wounds, CONFIG.wounds);

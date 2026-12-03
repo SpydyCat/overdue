@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AMMO_AVAILABLE, BOX_SIZE, CALIBERS as CAL, pricePerRound } from '../src/data/calibers';
-import { PART, PARTS, SLOTS, TEMPLATES } from '../src/data/weaponParts';
+import { BASE_GUN, PART, PARTS, SLOTS, STARTER_RECIPES } from '../src/data/weaponParts';
+import { ENEMY_WEAPONS } from '../src/data/enemyLoadouts';
 import {
   barrelRange,
   buildProblems,
@@ -11,7 +12,8 @@ import {
   muzzleVelocity,
   overallLength,
   starterBuild,
-  templateBuild,
+  baseBuild,
+  recipeBuild,
   tryInstall,
   trySetBarrel,
   trySetLayout,
@@ -21,11 +23,11 @@ import {
 
 const ALL = new Set(PARTS.map((p) => p.id));
 const carbine = (parts: Partial<Build['parts']> = {}, extra: Partial<Build> = {}): Build => {
-  const b = templateBuild('carbine');
+  const b = starterBuild('primary');
   return { ...b, ...extra, parts: { ...b.parts, ...parts } };
 };
 const sidearm = (parts: Partial<Build['parts']> = {}, extra: Partial<Build> = {}): Build => {
-  const b = templateBuild('sidearm');
+  const b = starterBuild('secondary');
   return { ...b, ...extra, parts: { ...b.parts, ...parts } };
 };
 const cost = (ids: string[]) => ids.reduce((s, id) => s + PART[id].cost!, 0);
@@ -59,9 +61,20 @@ describe('one gun: the starting builds', () => {
     expect(s.handling).toBeCloseTo(1.15);
     expect(s.shape).toBe('pistol');
   });
-  it('the templates only use starter parts, and every slot has a starter', () => {
-    for (const t of Object.values(TEMPLATES)) for (const id of Object.values(t.parts)) expect(PART[id].starter).toBe(true);
+  it('one base gun: the starting guns are recipes on it, made only of starter parts', () => {
+    for (const id of Object.values(BASE_GUN.parts)) expect(PART[id].starter).toBe(true);
+    for (const r of Object.values(STARTER_RECIPES)) for (const id of Object.values(r.parts)) expect(PART[id!].starter).toBe(true);
     for (const slot of SLOTS) expect(PARTS.some((p) => p.slot === slot && p.starter)).toBe(true);
+    expect(starterBuild('secondary')).toEqual(baseBuild()); // the pistol build is the base gun as it comes
+  });
+
+  it('every enemy gun is a valid recipe on the same base gun', () => {
+    for (const [id, p] of Object.entries(ENEMY_WEAPONS)) {
+      const b = recipeBuild(p);
+      expect(buildProblems(b), id).toEqual([]);
+      for (const [slot, part] of Object.entries(p.parts)) expect(b.parts[slot as keyof typeof b.parts], `${id} ${slot}`).toBe(part);
+      expect(b.ammo, id).toBe(p.ammo);
+    }
   });
 });
 
@@ -114,9 +127,13 @@ describe('modifier rules', () => {
     expect(AMMO_AVAILABLE['45acp']).not.toContain('subsonic');
   });
 
-  it('weight slows you 1.5% per kg above 3 kg', () => {
-    expect(weightSpeedMul(3.6)).toBeCloseTo(0.991);
-    expect(weightSpeedMul(1.0)).toBe(1);
+  it('both guns you carry weigh on you: 2% per kg above 4.5 kg', () => {
+    const w = (slot: 'primary' | 'secondary') => computeStats(starterBuild(slot)).weight;
+    expect(weightSpeedMul(w('primary') + w('secondary'))).toBeGreaterThan(0.99); // a rifle and a pistol: about free
+    expect(weightSpeedMul(w('primary') * 2)).toBeCloseTo(1 - (w('primary') * 2 - 4.5) * 0.02); // two rifles: about -5%
+    const mg = computeStats(starterBuild('primary')).weight + computeStats({ ...starterBuild('primary'), parts: { ...starterBuild('primary').parts, action: 'act_auto', chambering: 'ch_12ga', magazine: 'mag_belt' } }).weight;
+    expect(weightSpeedMul(mg)).toBeLessThan(0.92); // a belt-fed shotgun and a rifle: much slower
+    expect(weightSpeedMul(100)).toBe(0.5); // never slower than half speed
   });
 });
 
@@ -287,7 +304,7 @@ describe('old saves (separate rifle and pistol parts)', () => {
 
   it('an old pistol: brace becomes a stock, sight an optic, grips the furniture', () => {
     const old = { weapon: 'pistol', parts: { action: 'p_act_auto', chambering: 'p_ch_9mm', barrel: 'p_bar_std', grip: 'p_grip_std', magazine: 'p_mag_33', muzzle: 'p_mz_none', sight: 'p_sg_night', rail: 'p_rail_combo', brace: 'p_br_brace' }, barrelIn: 3.5, layout: 'conventional', ammo: 'fmj', cosmetics: { grips: { id: 'p_grips_wood' } } };
-    const b = migrateBuild(old, 'sidearm');
+    const b = migrateBuild(old, 'secondary');
     expect(b.parts).toMatchObject({ action: 'act_rapid', barrel: 'bar_short', magazine: 'mag_30', optic: 'op_night', rail: 'rail_combo', stock: 'stk_brace', underbarrel: 'ub_none' });
     expect(b.barrelIn).toBe(3.5);
     expect(b.cosmetics.furniture.id).toBe('c_furniture_walnut');
@@ -301,8 +318,8 @@ describe('old saves (separate rifle and pistol parts)', () => {
   });
 
   it('garbage becomes the template', () => {
-    expect(migrateBuild(null, 'sidearm')).toEqual(templateBuild('sidearm'));
-    expect(migrateBuild({ parts: { action: 'act_revolver', chambering: 'ch_556' } })).toEqual(templateBuild('carbine'));
+    expect(migrateBuild(null, 'secondary')).toEqual(starterBuild('secondary'));
+    expect(migrateBuild({ parts: { action: 'act_revolver', chambering: 'ch_556' } })).toEqual(starterBuild('primary'));
   });
 });
 

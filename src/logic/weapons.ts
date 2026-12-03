@@ -23,14 +23,15 @@ import {
   PART,
   RIFLE_LAYOUTS,
   SLOTS,
-  TEMPLATES,
+  BASE_GUN,
+  STARTER_RECIPES,
   migrateCosmeticId,
   type FireMode,
   type ModStat,
   type PartData,
   type RifleLayout,
+  type GunRecipe,
   type Slot,
-  type TemplateId,
 } from '../data/weaponParts';
 
 /** The two guns you carry. Either can be any build. */
@@ -55,24 +56,24 @@ export interface Build {
   cosmetics: Record<string, CosmeticChoice>;
 }
 
-export function templateBuild(id: TemplateId): Build {
-  const t = TEMPLATES[id];
-  const parts = { ...t.parts };
-  return { parts, barrelIn: t.barrelIn, layout: 'conventional', ammo: defaultAmmo(PART[parts.chambering].caliber!), cosmetics: {} };
+/** The base gun every other gun is built from (data/weaponParts.ts BASE_GUN). */
+export function baseBuild(): Build {
+  const parts = { ...BASE_GUN.parts };
+  return { parts, barrelIn: BASE_GUN.barrelIn, layout: 'conventional', ammo: defaultAmmo(PART[parts.chambering].caliber!), cosmetics: {} };
 }
 
-/** A template with some parts swapped (enemy guns, trader stock). Invalid results fall back to the template. */
-export function templateWith(p: { base: TemplateId; parts: Partial<Record<Slot, string>>; barrelIn?: number; ammo?: string }): Build {
-  const b = templateBuild(p.base);
-  const next: Build = { ...b, parts: { ...b.parts, ...p.parts } as Record<Slot, string>, barrelIn: p.barrelIn ?? b.barrelIn };
+/** The base gun with a recipe's parts swapped in (starting guns, enemy guns). An invalid recipe gives the base gun. */
+export function recipeBuild(r: GunRecipe): Build {
+  const b = baseBuild();
+  const next: Build = { ...b, parts: { ...b.parts, ...r.parts } as Record<Slot, string>, barrelIn: r.barrelIn ?? b.barrelIn };
   const cal = buildCaliber(next);
-  next.ammo = p.ammo && AMMO_AVAILABLE[cal.id].includes(p.ammo) ? p.ammo : defaultAmmo(cal.id);
+  next.ammo = r.ammo && AMMO_AVAILABLE[cal.id].includes(r.ammo) ? r.ammo : defaultAmmo(cal.id);
   return buildProblems(next).length ? b : next;
 }
 
-/** What a new run carries: a carbine and a 9mm sidearm. */
+/** What a new run carries in each slot: a rifle build and a pistol build, both from the base gun. */
 export function starterBuild(slot: WeaponSlot): Build {
-  return templateBuild(slot === 'primary' ? 'carbine' : 'sidearm');
+  return recipeBuild(STARTER_RECIPES[slot]);
 }
 
 export interface WeaponStats {
@@ -360,9 +361,9 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
   };
 }
 
-/** Move speed multiplier from the weapon in hand: each kg above 3.0 costs 1.5%. */
-export function weightSpeedMul(weightKg: number, freeKg = 3.0, perKg = 0.015): number {
-  return 1 - Math.max(0, weightKg - freeKg) * perKg;
+/** Move speed multiplier from the weight of every gun you carry: each kg above the free weight costs `perKg`. */
+export function weightSpeedMul(weightKg: number, freeKg = 4.5, perKg = 0.02): number {
+  return Math.max(0.5, 1 - Math.max(0, weightKg - freeKg) * perKg);
 }
 
 // ---------------------------------------------------------------- changing a build
@@ -460,7 +461,7 @@ export const migratePartId = (id: string): string | null => (PART[id] ? id : (OL
  * Any saved build, today's or from before the rifle and pistol became one gun (or before barrels
  * were cut on the bench), as a valid build. What cannot be saved falls back to the template.
  */
-export function migrateBuild(raw: unknown, fallback: TemplateId = 'carbine'): Build {
+export function migrateBuild(raw: unknown, fallback: WeaponSlot = 'primary'): Build {
   const old = (raw && typeof raw === 'object' ? raw : {}) as {
     weapon?: string;
     parts?: Record<string, string>;
@@ -470,8 +471,8 @@ export function migrateBuild(raw: unknown, fallback: TemplateId = 'carbine'): Bu
     ammo?: string;
     cosmetics?: Record<string, CosmeticChoice>;
   };
-  const template: TemplateId = old.weapon === 'pistol' ? 'sidearm' : old.weapon === 'rifle' ? 'carbine' : fallback;
-  const out = templateBuild(template);
+  const template: WeaponSlot = old.weapon === 'pistol' ? 'secondary' : old.weapon === 'rifle' ? 'primary' : fallback;
+  const out = starterBuild(template);
   let oldBarrelIn: number | undefined;
   for (const id of Object.values(old.parts ?? {})) {
     const now = typeof id === 'string' ? migratePartId(id) : null;
@@ -489,7 +490,7 @@ export function migrateBuild(raw: unknown, fallback: TemplateId = 'carbine'): Bu
     if (id) out.cosmetics[OLD_COSMETIC_SLOTS[slot] ?? slot] = { ...choice, id };
   }
   fitBarrel(out, []);
-  if (buildProblems(out).length) return { ...templateBuild(template), cosmetics: out.cosmetics };
+  if (buildProblems(out).length) return { ...starterBuild(template), cosmetics: out.cosmetics };
   return out;
 }
 

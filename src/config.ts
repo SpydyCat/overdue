@@ -466,8 +466,8 @@ export const CONFIG = {
     laserSeen: 6, // tiles: guards this close to your laser dot notice it
     knockdown: 4, // s a less-lethal head, chest or stomach hit keeps someone down
     tranq: { delay: 3, sleep: 90 }, // s from a dart to sleep; s asleep
-    weightFreeKg: 3.0, // weapon weight above this slows you
-    weightPerKg: 0.015,
+    weightFreeKg: 4.5, // the weight of both guns you carry above this slows you (a rifle and a pistol is about 4.6 kg)
+    weightPerKg: 0.02, // move speed lost per kg over
     bayonet: { range: 40, cone: 1.2, cooldown: 0.8 }, // px, rad, s
     singleMapRounds: 300, // rounds per gun when playing a single map
     impactNoise: 4.5, // tiles: noise where a bullet hits a wall (lets you lure guards)

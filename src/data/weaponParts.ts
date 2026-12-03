@@ -187,12 +187,30 @@ export const PART: Record<string, PartData> = Object.fromEntries(PARTS.map((p) =
 
 // ---------------------------------------------------------------- starting guns
 
-/** The two guns a new run starts with, and the templates other code builds on. */
-export const TEMPLATES = {
-  carbine: { parts: { action: 'act_semi', chambering: 'ch_556', barrel: 'bar_std', stock: 'stk_fixed', grip: 'grip_std', magazine: 'mag_30', muzzle: 'mz_none', optic: 'op_iron', underbarrel: 'ub_none', rail: 'rail_none' }, barrelIn: 16 },
-  sidearm: { parts: { action: 'act_semi', chambering: 'ch_9mm', barrel: 'bar_short', stock: 'stk_none', grip: 'grip_std', magazine: 'mag_15', muzzle: 'mz_none', optic: 'op_iron', underbarrel: 'ub_none', rail: 'rail_none' }, barrelIn: 4.5 },
-} satisfies Record<string, { parts: Record<Slot, string>; barrelIn: number }>;
-export type TemplateId = keyof typeof TEMPLATES;
+/**
+ * The base gun. Every gun in the game (yours, the enemies', the trader's) is this one with parts
+ * swapped: a plain semi-auto 9mm, short barrel, no stock.
+ */
+export const BASE_GUN: { parts: Record<Slot, string>; barrelIn: number } = {
+  parts: { action: 'act_semi', chambering: 'ch_9mm', barrel: 'bar_short', stock: 'stk_none', grip: 'grip_std', magazine: 'mag_15', muzzle: 'mz_none', optic: 'op_iron', underbarrel: 'ub_none', rail: 'rail_none' },
+  barrelIn: 4.5,
+};
+
+/** A gun as the parts that differ from the base gun. */
+export interface GunRecipe {
+  parts: Partial<Record<Slot, string>>;
+  barrelIn?: number; // if not the base's
+  ammo?: string; // if not the caliber's default
+}
+
+/** What turns the base gun into a basic 5.56 rifle: the recipe many other guns start from. */
+export const RIFLE_PARTS: Partial<Record<Slot, string>> = { chambering: 'ch_556', barrel: 'bar_std', stock: 'stk_fixed', magazine: 'mag_30' };
+
+/** A new run starts with one rifle build and one pistol build; change either as you like. */
+export const STARTER_RECIPES: { primary: GunRecipe; secondary: GunRecipe } = {
+  primary: { parts: RIFLE_PARTS, barrelIn: 16 },
+  secondary: { parts: {} },
+};
 
 // ---------------------------------------------------------------- layout and length
 

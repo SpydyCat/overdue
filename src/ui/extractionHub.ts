@@ -17,6 +17,7 @@ import {
   buyRumor,
   buyUpgrade,
   buyWeapon,
+  GUN_PRICE,
   canRaid,
   canteenCapacity,
   discard,
@@ -338,11 +339,8 @@ export function createTownUi(run: XRun, act: TownActions): TownUi {
       }
       c1.append(t);
     };
-    const recv = el('p', 'Receivers: ');
-    recv.append(
-      btn(`Carbine ${$(300 * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run, 'carbine'), 'Carbine bought')),
-      btn(`Sidearm ${$(150 * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run, 'sidearm'), 'Sidearm bought')),
-    );
+    const recv = el('p', 'Guns (a plain 9mm to build on at the gunsmith): ');
+    recv.append(btn(`Gun ${$(GUN_PRICE * CONFIG.extraction.traderSellMarkup)}`, () => doIt(buyWeapon(run), 'Gun bought')));
     c1.append(recv);
     group('Supplies', stock.filter((e) => e.kind === 'loot'));
     group('Armor', stock.filter((e) => e.kind === 'armor'));

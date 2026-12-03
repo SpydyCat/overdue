@@ -5,7 +5,7 @@ import { BOX_SIZE, ammoKey, pricePerRound } from '../../data/calibers';
 import { ENEMY_WEAPONS } from '../../data/enemyLoadouts';
 import { GEAR_BANDS, LOOT_BY_ID, gearSlots, type LootTier } from '../../data/extraction/loot';
 import { PART } from '../../data/weaponParts';
-import { buildCaliber, computeStats, templateWith, type Build } from '../weapons';
+import { buildCaliber, computeStats, recipeBuild, type Build } from '../weapons';
 
 export type ItemKind = 'loot' | 'part' | 'armor' | 'weapon' | 'ammo';
 
@@ -62,7 +62,7 @@ export function ammoItem(src: UidSource, key: string, rounds: number): Item {
 export function presetBuild(presetId: string): Build {
   const preset = ENEMY_WEAPONS[presetId];
   if (!preset) throw new Error(`no weapon preset ${presetId}`);
-  return templateWith(preset);
+  return recipeBuild(preset);
 }
 
 export function presetWeapon(src: UidSource, presetId: string): Item {
