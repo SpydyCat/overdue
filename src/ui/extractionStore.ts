@@ -4,10 +4,12 @@ import { isXRun, newXRun, type XRun } from '../logic/extraction/run';
 import { baseCode } from '../logic/seed';
 import { randomSeed } from '../logic/rng';
 import { read, write } from './runStore';
+import { onSavesReplaced } from './account';
 
 const RUN_KEY = 'overdue.extraction';
 
 let current: XRun | null = null;
+onSavesReplaced(() => (current = null));
 
 export function loadXRun(): XRun | null {
   if (current) return current;

@@ -4,7 +4,9 @@ import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
-import { continueRun, exportRunLog, loadBest, loadRun, loadRunLog, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
+import { continueRun, loadBest, loadRun, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
+import { account, logOut, onAccountChange, onSavesReplaced, syncStatus, type SyncStatus } from '../ui/account';
+import { openAccountPrompt, type AccountMode } from '../ui/accountPrompt';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
 import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
@@ -26,6 +28,9 @@ export class MenuScene extends Phaser.Scene {
   private notice!: Phaser.GameObjects.Text;
   private promptOpen = false;
   private confirmNewUntil = 0;
+  private accountPanel: Phaser.GameObjects.GameObject[] = [];
+  /** The cloud save arrived while a form was open: redraw the menu once it closes. */
+  private restartAfterPrompt = false;
 
   constructor() {
     super('Menu');
@@ -97,7 +102,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.notice = this.add.text(W / 2, 164 + this.items.length * step - 18, '', { fontFamily: 'monospace', fontSize: '13px', color: '#ffd34d' }).setOrigin(0.5);
     this.add
-      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off  |  L export run log', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
+      .text(W / 2, H - 24, 'Up / Down to choose, Enter to select  |  K sound on/off', { fontFamily: 'monospace', fontSize: '12px', color: '#5f6672' })
       .setOrigin(0.5);
 
     const kb = this.input.keyboard!;
@@ -109,8 +114,88 @@ export class MenuScene extends Phaser.Scene {
     kb.addKey(K.S).on('down', () => move(1));
     kb.addKey(K.ENTER).on('down', () => !this.promptOpen && this.items[this.selected].action());
     kb.addKey(K.K).on('down', () => this.say(toggleMute() ? 'Sound off' : 'Sound on'));
-    kb.addKey(K.L).on('down', () => !this.promptOpen && this.exportLog());
     this.select(0);
+
+    this.restartAfterPrompt = false;
+    this.drawAccountPanel();
+    const offStatus = onAccountChange(() => this.drawAccountPanel());
+    // Logging in, logging out, or the cloud save arriving after page load changes what is saved.
+    const offSaves = onSavesReplaced(() => {
+      if (this.promptOpen) this.restartAfterPrompt = true;
+      else this.scene.restart();
+    });
+    this.events.once('shutdown', () => {
+      offStatus();
+      offSaves();
+    });
+  }
+
+  /** The account box on the right: log in / sign up as a guest, log out / delete when logged in. */
+  private drawAccountPanel(): void {
+    this.accountPanel.forEach((o) => o.destroy());
+    this.accountPanel = [];
+    const W = CONFIG.view.width;
+    const x = W - 128;
+    const me = account();
+    const STATUS: Record<SyncStatus, [string, string]> = {
+      guest: ['Saves stay on this device', '#7c8491'],
+      syncing: ['Syncing...', '#ffd34d'],
+      synced: ['Saved to your account', '#6fdc6f'],
+      offline: ['Server offline: saved here', '#ffa23d'],
+    };
+    const [statusText, statusColor] = STATUS[syncStatus()];
+    const add = <T extends Phaser.GameObjects.GameObject>(o: T): T => {
+      this.accountPanel.push(o);
+      return o;
+    };
+    add(this.add.text(x, 156, me ? me.name : 'Guest', { fontFamily: 'monospace', fontSize: '16px', color: '#e8ecf1' }).setOrigin(0.5));
+    add(this.add.text(x, 176, statusText, { fontFamily: 'monospace', fontSize: '11px', color: statusColor }).setOrigin(0.5));
+
+    const button = (y: number, label: string, action: () => void, danger = false) => {
+      const box = add(uiBox(this, 'button', x, y, 200, 34, CONFIG.look.ui.button).setInteractive({ useHandCursor: true }));
+      const text = add(this.add.text(x, y, label, { fontFamily: 'monospace', fontSize: '15px', color: danger ? '#ff9b8a' : '#d8dde6' }).setOrigin(0.5));
+      box.on('pointerover', () => {
+        box.setTint(CONFIG.look.ui.hover);
+        text.setColor('#ffffff');
+      });
+      box.on('pointerout', () => {
+        box.setTint(CONFIG.look.ui.button);
+        text.setColor(danger ? '#ff9b8a' : '#d8dde6');
+      });
+      box.on('pointerdown', action);
+    };
+    if (me) {
+      button(214, 'Log out', () => void this.logOutClicked());
+      button(256, 'Delete account', () => this.openAccount('delete'), true);
+    } else {
+      button(214, 'Log in', () => this.openAccount('login'));
+      button(256, 'Sign up', () => this.openAccount('signup'));
+    }
+  }
+
+  private openAccount(mode: AccountMode): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    openAccountPrompt(
+      mode,
+      (ok) => {
+        this.promptOpen = false;
+        kb.enabled = true;
+        kb.resetKeys();
+        if (this.restartAfterPrompt) this.scene.restart();
+        else if (ok) this.say(mode === 'delete' ? 'Account deleted.' : `Logged in as ${account()?.name}.`);
+      },
+      account()?.name ?? '',
+    );
+  }
+
+  private async logOutClicked(): Promise<void> {
+    if (this.promptOpen) return;
+    await logOut();
+    // logOut replaces the saves, which restarts this scene.
   }
 
   private select(i: number): void {
@@ -158,15 +243,6 @@ export class MenuScene extends Phaser.Scene {
       saveXRun(run);
     }
     this.scene.start('XHub');
-  }
-
-  private exportLog(): void {
-    if (loadRunLog().length === 0) {
-      this.say('No finished survival runs to export yet.');
-      return;
-    }
-    exportRunLog();
-    this.say(`Run log downloaded (${loadRunLog().length} runs).`);
   }
 
   private newGame(): void {

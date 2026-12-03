@@ -8,6 +8,7 @@ import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
 import { migrateBuild, migrateOwnedParts } from '../logic/weapons';
 import { parseSeed, randomSeed } from '../logic/rng';
+import { onSavesReplaced, savedLocally } from './account';
 
 const RUN_KEY = 'overdue.run';
 const BEST_KEY = 'overdue.best';
@@ -42,6 +43,7 @@ export function write(key: string, value: unknown): void {
   try {
     if (value === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, JSON.stringify(value));
+    savedLocally(key);
   } catch {
     // Storage unavailable: the run still plays, it just will not be there after a reload.
   }
@@ -49,6 +51,7 @@ export function write(key: string, value: unknown): void {
 
 /** Kept in memory too, so a run carries on between scenes even when storage is blocked. */
 let current: RunState | null = null;
+onSavesReplaced(() => (current = null));
 
 export function startNewRun(): RunState {
   current = newRun(baseCode(randomSeed()), RUN_CFG, payMul, CONFIG.shop);
@@ -70,27 +73,8 @@ export function startDailyRun(date = today()): RunState {
   return current;
 }
 
-const LOG_KEY = 'overdue.runlog';
-
-/** Finished runs, newest last, for balance tuning. */
-export function loadRunLog(): ReturnType<typeof runSummary>[] {
-  const l = read(LOG_KEY);
-  return Array.isArray(l) ? l : [];
-}
-
-function logRun(run: RunState): void {
-  write(LOG_KEY, [...loadRunLog(), runSummary(run)].slice(-100));
-}
-
-/** Download the run log as JSON. */
-export function exportRunLog(): void {
-  const blob = new Blob([JSON.stringify(loadRunLog(), null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `overdue-runs-${today()}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
+// There used to be a log of finished runs here. It only grew, so it is gone; clear old copies.
+write('overdue.runlog', null);
 
 /** The run in progress, if there is one that has not ended. */
 export function loadRun(): RunState | null {
@@ -134,7 +118,6 @@ export function loadBest(): BestScore | null {
 export function continueRun(scene: Phaser.Scene, run: RunState): void {
   saveRun(run);
   if (run.over) {
-    logRun(run);
     const { previous, isRecord } = recordScore(run.over);
     scene.scene.start('GameOver', { over: run.over, previous, isRecord, summary: runSummary(run), history: run.history ?? [] });
   } else {

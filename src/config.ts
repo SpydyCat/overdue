@@ -726,6 +726,24 @@ export const CONFIG = {
       downedSeconds: 20,
     },
   },
+  /** Accounts on the game server (server/accounts.ts) and saves synced to them (src/ui/account.ts). */
+  accounts: {
+    port: 8787, // the server listens here; Vite proxies /api to it in dev
+    nameMin: 3,
+    nameMax: 20,
+    passwordMin: 8,
+    passwordMax: 200,
+    /** An account with no login or other use for this many days is deleted by the daily sweep. */
+    inactiveDays: 180,
+    /** A login stays valid this many days after it was last used. */
+    sessionDays: 30,
+    sweepHours: 24, // how often the server looks for old accounts and sessions
+    maxSaveBytes: 1_000_000, // largest save one account may store
+    /** Failed logins or sign-ups allowed per address in the window, then that address waits. */
+    failLimit: 10,
+    failWindowMinutes: 10,
+    pushDelayMs: 2000, // wait this long after a change before uploading, so bursts of saves send once
+  },
 } as const;
 
 export type ZoneKind = 'head' | 'chest' | 'stomach' | 'arm' | 'leg';

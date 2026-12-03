@@ -5,3 +5,6 @@ dist/
 
 # Raw downloaded asset packs; scripts/import-audio.mjs copies what the game uses into public/audio
 Assets/
+
+# Account database written by the game server (server/main.ts)
+/data/

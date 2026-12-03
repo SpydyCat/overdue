@@ -4,18 +4,25 @@
 // Math.random here only varies how sounds play; it never touches gameplay.
 import { CONFIG } from '../config';
 import { SOUNDS, type SoundId } from '../data/sounds';
+import { onSavesReplaced, savedLocally } from './account';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 const buffers = new Map<SoundId, AudioBuffer[]>();
-let muted = (() => {
+const storedMute = (): boolean => {
   try {
     return window.localStorage.getItem('overdue.muted') === '1';
   } catch {
     return false;
   }
-})();
+};
+let muted = storedMute();
+// Logging in can bring a different sound setting.
+onSavesReplaced(() => {
+  muted = storedMute();
+  if (master) master.gain.value = muted ? 0 : CONFIG.sound.volume;
+});
 
 export function unlockAudio(): void {
   if (!ctx) {
@@ -66,6 +73,7 @@ export function toggleMute(): boolean {
   muted = !muted;
   try {
     window.localStorage.setItem('overdue.muted', muted ? '1' : '0');
+    savedLocally('overdue.muted');
   } catch {
     // ignore
   }

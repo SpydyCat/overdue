@@ -8,6 +8,7 @@ import { ExtractionHubScene } from './scenes/ExtractionHubScene';
 import { RaidScene } from './scenes/RaidScene';
 import { unlockAudio } from './ui/sfx';
 import { GradePipeline } from './ui/look';
+import { initAccount } from './ui/account';
 
 function start(): void {
   const game = new Phaser.Game({
@@ -50,6 +51,8 @@ document.fonts
   .load('32px "Kenney Future"')
   .catch(() => undefined)
   .then(start);
+
+initAccount();
 
 // Browsers only start audio after a user gesture.
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, unlockAudio, { capture: true });
