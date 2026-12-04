@@ -49,7 +49,7 @@ import { addPreset, deletePreset, loadPresets } from './profileStore';
 import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
-import { SLOT_LABEL, WEAPON_SLOTS, barrelRange, computeStats, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
+import { SLOT_LABEL, WEAPON_SLOTS, barrelRange, computeStats, layoutProblems, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
@@ -224,7 +224,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   function presetSummary(p: WeaponPreset): string {
     const name = (slot: Slot) => PART[p.parts[slot]]?.name ?? '?';
     const extras = SLOTS.filter((s) => s !== 'action' && s !== 'chambering' && s !== 'barrel' && PART[p.parts[s]] && !PART[p.parts[s]].starter).map(name);
-    const layout = p.layout === 'bullpup' ? ' · bullpup' : '';
+    const layout = p.layout === 'front' ? '' : ` · ${RIFLE_LAYOUTS[p.layout]?.name.toLowerCase() ?? p.layout} magazine`;
     const ammo = AMMO_VARIANTS[p.ammo]?.short ?? p.ammo;
     return `${esc(name('chambering'))} · ${esc(name('action'))} · ${esc(name('barrel').toLowerCase())} ${p.barrelIn} in${layout} · ${esc(ammo)}${extras.length ? `<br>${esc(extras.join(', '))}` : ''}`;
   }
@@ -352,18 +352,24 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const b = kit.builds[weapon];
     const r = barrelRange(b);
     const step = BARREL.stepIn;
-    const bp = RIFLE_LAYOUTS.bullpup;
-    const stocked = !!PART[b.parts.stock].stockIn;
+    const front = RIFLE_LAYOUTS.front;
+    const effects = (l: RifleLayout): string => {
+      const d = RIFLE_LAYOUTS[l];
+      const shorter = front.receiverIn - d.receiverIn;
+      const bits = [
+        shorter ? `${shorter} in shorter` : null,
+        ...(['sway', 'recoil', 'reload', 'handling'] as const).filter((k) => d[k]).map((k) => `${k} ${pct(d[k])}`),
+      ].filter(Boolean);
+      return bits.length ? bits.join(', ') : 'the baseline';
+    };
+    const why = (l: RifleLayout) => layoutProblems(l, b)[0];
     const layout = `<div class="geo-row"><span class="geo-l">Magazine</span>${(Object.keys(RIFLE_LAYOUTS) as RifleLayout[])
-      .map((l) => `<button data-layout="${l}" class="${b.layout === l ? 'on' : ''}" ${l === 'bullpup' && !stocked ? 'disabled' : ''}>${l === 'conventional' ? 'Normal' : 'Bullpup'}</button>`)
+      .map((l) => {
+        const no = why(l);
+        return `<button data-layout="${l}" class="${b.layout === l ? 'on' : ''}" ${no ? `disabled title="${esc(no)}"` : `title="${esc(`${RIFLE_LAYOUTS[l].where}: ${effects(l)}`)}"`}>${RIFLE_LAYOUTS[l].name}</button>`;
+      })
       .join(' ')}
-      <span class="muted">${
-        b.layout === 'bullpup'
-          ? `Behind the trigger: ${RIFLE_LAYOUTS.conventional.receiverIn - bp.receiverIn} in shorter, sway ${pct(bp.sway)}, recoil ${pct(bp.recoil)}, reload ${pct(bp.reload)}.`
-          : stocked
-            ? 'In front of the trigger. Bullpup puts it behind: shorter and steadier, slower to reload.'
-            : 'In front of the trigger. A bullpup needs a stock.'
-      }</span></div>`;
+      <span class="muted">${RIFLE_LAYOUTS[b.layout].where}: ${effects(b.layout)}. A bullpup needs a stock; a magazine in the grip needs a pistol round.</span></div>`;
     return `<div class="geo">
       <div class="geo-row"><span class="geo-l">Barrel</span>
         <input type="range" min="${r.min}" max="${Math.max(r.min, r.max)}" step="${step}" value="${b.barrelIn}" data-barrel>

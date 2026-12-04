@@ -132,7 +132,7 @@ describe('workbench', () => {
     expect(k.builds.primary.barrelIn).toBe(24);
     expect(setLayout(k, 'primary', 'bullpup').ok).toBe(true);
     expect(setBarrel(k, 'primary', 26).ok).toBe(true); // 0 + 26 + 5 + 7 = 38 in as a bullpup
-    expect(setLayout(k, 'primary', 'conventional').ok).toBe(true);
+    expect(setLayout(k, 'primary', 'front').ok).toBe(true);
     expect(k.builds.primary.barrelIn).toBe(24);
     expect(setLayout(k, 'secondary', 'bullpup').ok).toBe(false); // no stock to sit in
     expect(w.cash).toBe(2000 - 520 - 500);

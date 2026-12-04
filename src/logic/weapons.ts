@@ -25,6 +25,7 @@ import {
   SLOTS,
   BASE_GUN,
   STARTER_RECIPES,
+  defaultLayout,
   migrateCosmeticId,
   type FireMode,
   type ModStat,
@@ -59,7 +60,8 @@ export interface Build {
 /** The base gun every other gun is built from (data/weaponParts.ts BASE_GUN). */
 export function baseBuild(): Build {
   const parts = { ...BASE_GUN.parts };
-  return { parts, barrelIn: BASE_GUN.barrelIn, layout: 'conventional', ammo: defaultAmmo(PART[parts.chambering].caliber!), cosmetics: {} };
+  const cal = CALIBERS[PART[parts.chambering].caliber!];
+  return { parts, barrelIn: BASE_GUN.barrelIn, layout: defaultLayout(cal.family, !!PART[parts.stock].stockIn), ammo: defaultAmmo(cal.id), cosmetics: {} };
 }
 
 /** The base gun with a recipe's parts swapped in (starting guns, enemy guns). An invalid recipe gives the base gun. */
@@ -67,6 +69,7 @@ export function recipeBuild(r: GunRecipe): Build {
   const b = baseBuild();
   const next: Build = { ...b, parts: { ...b.parts, ...r.parts } as Record<Slot, string>, barrelIn: r.barrelIn ?? b.barrelIn };
   const cal = buildCaliber(next);
+  next.layout = r.layout ?? defaultLayout(cal.family, !!PART[next.parts.stock].stockIn, !!PART[next.parts.action].action?.cylinder);
   next.ammo = r.ammo && AMMO_AVAILABLE[cal.id].includes(r.ammo) ? r.ammo : defaultAmmo(cal.id);
   return buildProblems(next).length ? b : next;
 }
@@ -192,6 +195,16 @@ export function magCapacity(listed: number, cal: CaliberData): number {
 
 // ---------------------------------------------------------------- validity
 
+/** Why a build cannot take a magazine layout (empty when it can). */
+export function layoutProblems(layout: RifleLayout, b: Build): string[] {
+  const lay = RIFLE_LAYOUTS[layout];
+  if (!lay) return [`Unknown magazine layout: ${layout}`];
+  if (lay.needs === 'stock' && !slotPart(b, 'stock').stockIn) return ['A bullpup needs a stock for the action to sit in'];
+  if ((layout === 'top' || layout === 'grip') && slotPart(b, 'action').action?.cylinder) return ['A revolver has no magazine: its rounds sit in the cylinder'];
+  if (lay.needs === 'pistol' && buildCaliber(b).family !== 'pistol') return [`A magazine in the grip needs a pistol-sized round, not ${buildCaliber(b).name}`];
+  return [];
+}
+
 /** Everything wrong with a build (empty when it can be used). */
 export function buildProblems(b: Build): string[] {
   const out: string[] = [];
@@ -206,11 +219,11 @@ export function buildProblems(b: Build): string[] {
   const magPart = slotPart(b, 'magazine');
   const mag = magPart.mag;
   if (!action.cylinder && mag?.needsModes && !mag.needsModes.includes(action.mode)) out.push(`${magPart.name} needs an automatic action`);
-  if (!action.cylinder) {
+  if (!action.cylinder && b.layout === 'grip') {
     const max = slotPart(b, 'grip').maxMag;
     if (max !== undefined && mag && mag.capacity > max) out.push(`${slotPart(b, 'grip').name} grip fits magazines up to ${max} rounds`);
   }
-  if (b.layout === 'bullpup' && !slotPart(b, 'stock').stockIn) out.push('A bullpup needs a stock for the action to sit in');
+  out.push(...layoutProblems(b.layout, b));
   const r = barrelRange(b);
   if (r.max < r.min - 1e-9) {
     out.push(`No ${slotPart(b, 'barrel').name.toLowerCase()} barrel fits: the gun would be over ${GUN_LENGTH.maxOal} in`);
@@ -249,9 +262,10 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
   add('noise', barrel.noise);
 
   const lay = RIFLE_LAYOUTS[b.layout];
-  pct.reload += lay.reload;
+  if (!action.cylinder) pct.reload += lay.reload; // a revolver has no magazine for the layout to move
   pct.sway += lay.sway;
   pct.recoil += lay.recoil;
+  pct.handling += lay.handling;
   const oal = overallLength(b);
   pct.handling += lengthHandling(oal);
 
@@ -388,8 +402,8 @@ function fitBarrel(next: Build, swaps: string[]): void {
 
 /**
  * Try installing a part. Where a swap keeps the build valid using parts you own (a magazine the
- * new grip or action can take, ammo made for a new caliber, a barrel cut to fit, a bullpup going
- * back to conventional without a stock), it is done automatically. Otherwise the part is refused
+ * new grip or action can take, ammo made for a new caliber, a barrel cut to fit, the magazine
+ * moving in front of the trigger when its layout no longer fits), it is done automatically. Otherwise the part is refused
  * with the reason.
  */
 export function tryInstall(b: Build, partId: string, owned: ReadonlySet<string>): InstallCheck {
@@ -404,7 +418,14 @@ export function tryInstall(b: Build, partId: string, owned: ReadonlySet<string>)
     return refuse(b, part.slot === 'chambering' ? `The ${PART[next.parts.action].name.toLowerCase()} cannot take it` : `Cannot take ${cal.name}: fit a pistol or 12 gauge chambering first`);
   }
   // Magazines that need an automatic action, or that the grip cannot take.
-  const magFits = (p: PartData) => !(p.mag!.needsModes && !p.mag!.needsModes.includes(action.mode)) && !(PART[next.parts.grip].maxMag !== undefined && p.mag!.capacity > PART[next.parts.grip].maxMag!);
+  // The layout no longer fits (no stock for a bullpup, no pistol round for the grip): the magazine
+  // goes in front of the trigger. Done before checking magazines, since the grip only limits them there.
+  if (layoutProblems(next.layout, next).length) {
+    next.layout = 'front';
+    swaps.push('magazine in front of the trigger');
+  }
+  const gripMax = next.layout === 'grip' ? PART[next.parts.grip].maxMag : undefined;
+  const magFits = (p: PartData) => !(p.mag!.needsModes && !p.mag!.needsModes.includes(action.mode)) && !(gripMax !== undefined && p.mag!.capacity > gripMax);
   if (!action.cylinder && !magFits(PART[next.parts.magazine])) {
     if (part.slot === 'magazine') return refuse(b, buildProblems(next)[0] ?? 'Does not fit');
     const fallback = own('magazine')
@@ -413,11 +434,6 @@ export function tryInstall(b: Build, partId: string, owned: ReadonlySet<string>)
     if (!fallback) return refuse(b, 'Needs a different magazine first');
     next.parts.magazine = fallback.id;
     swaps.push(fallback.name);
-  }
-  // No stock: a bullpup has nothing to sit in.
-  if (next.layout === 'bullpup' && !PART[next.parts.stock].stockIn) {
-    next.layout = 'conventional';
-    swaps.push('conventional layout');
   }
   // A new caliber may not be sold in the loaded variant: back to its default load.
   if (!AMMO_AVAILABLE[cal.id].includes(next.ammo)) {
@@ -441,7 +457,7 @@ export function trySetBarrel(b: Build, barrelIn: number): InstallCheck {
   return problems.length ? refuse(b, problems[0]) : { ok: true, reason: null, build: next, swaps: [] };
 }
 
-/** Switch between a conventional and a bullpup layout, cutting the barrel if it no longer fits. */
+/** Move the magazine (front, bullpup, top or grip), cutting the barrel if it no longer fits. */
 export function trySetLayout(b: Build, layout: RifleLayout): InstallCheck {
   const next = { ...b, layout };
   const swaps: string[] = [];
@@ -466,7 +482,7 @@ export function migrateBuild(raw: unknown, fallback: WeaponSlot = 'primary'): Bu
     weapon?: string;
     parts?: Record<string, string>;
     barrelIn?: number;
-    layout?: RifleLayout;
+    layout?: string;
     magPos?: number;
     ammo?: string;
     cosmetics?: Record<string, CosmeticChoice>;
@@ -481,9 +497,13 @@ export function migrateBuild(raw: unknown, fallback: WeaponSlot = 'primary'): Bu
     oldBarrelIn ??= OLD_BARREL_IN[id];
   }
   out.barrelIn = typeof old.barrelIn === 'number' ? old.barrelIn : (oldBarrelIn ?? out.barrelIn);
-  out.layout = old.layout ?? (old.weapon === 'rifle' && (old.magPos ?? 0.5) < 0.25 ? 'bullpup' : 'conventional');
-  if (out.layout === 'bullpup' && !PART[out.parts.stock].stockIn) out.layout = 'conventional';
   const cal = buildCaliber(out);
+  // 'conventional' was the old name for front, and a plain handgun then drew its magazine in the grip.
+  const natural = defaultLayout(cal.family, !!PART[out.parts.stock].stockIn, !!PART[out.parts.action].action?.cylinder);
+  const oldBullpup = !old.layout && old.weapon === 'rifle' && (old.magPos ?? 0.5) < 0.25;
+  const saved = oldBullpup ? 'bullpup' : !old.layout || old.layout === 'conventional' ? natural : old.layout;
+  out.layout = saved in RIFLE_LAYOUTS ? (saved as RifleLayout) : natural;
+  if (layoutProblems(out.layout, out).length) out.layout = 'front';
   out.ammo = old.ammo && AMMO_AVAILABLE[cal.id].includes(old.ammo) ? old.ammo : defaultAmmo(cal.id);
   for (const [slot, choice] of Object.entries(old.cosmetics ?? {})) {
     const id = choice && migrateCosmeticId(choice.id);

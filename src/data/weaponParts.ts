@@ -199,6 +199,7 @@ export const BASE_GUN: { parts: Record<Slot, string>; barrelIn: number } = {
 export interface GunRecipe {
   parts: Partial<Record<Slot, string>>;
   barrelIn?: number; // if not the base's
+  layout?: RifleLayout; // if not the default for its caliber and stock
   ammo?: string; // if not the caliber's default
 }
 
@@ -213,16 +214,37 @@ export const STARTER_RECIPES: { primary: GunRecipe; secondary: GunRecipe } = {
 
 // ---------------------------------------------------------------- layout and length
 
-export type RifleLayout = 'conventional' | 'bullpup';
+export type RifleLayout = 'front' | 'bullpup' | 'top' | 'grip';
+
+export interface LayoutData {
+  name: string;
+  where: string; // where the magazine sits, for the workbench
+  receiverIn: number; // receiver length added to the gun
+  reload: number;
+  sway: number;
+  recoil: number;
+  handling: number;
+  /** What the layout needs: a stock to sit in (bullpup), or a pistol-sized round to fit in the grip. */
+  needs?: 'stock' | 'pistol';
+}
 
 /**
- * Where the magazine sits. A bullpup puts the action inside the stock, so the same barrel makes a
- * shorter gun, steadier but slower to reload. It needs a stock to sit in.
+ * Where the magazine sits. In front of the trigger is the baseline. A bullpup puts the action
+ * inside the stock, so the same barrel makes a much shorter gun, steadier but slower to reload; it
+ * needs a stock to sit in. A top magazine lies flat along the receiver: shorter, a little steadier,
+ * slow to reload. A magazine in the grip makes a short, quick gun, but only pistol rounds fit a hand.
  */
-export const RIFLE_LAYOUTS: Record<RifleLayout, { name: string; receiverIn: number; reload: number; sway: number; recoil: number }> = {
-  conventional: { name: 'Conventional', receiverIn: 6, reload: 0, sway: 0, recoil: 0 },
-  bullpup: { name: 'Bullpup', receiverIn: 0, reload: 0.2, sway: -0.2, recoil: -0.1 },
+export const RIFLE_LAYOUTS: Record<RifleLayout, LayoutData> = {
+  front: { name: 'Front', where: 'In front of the trigger', receiverIn: 6, reload: 0, sway: 0, recoil: 0, handling: 0 },
+  bullpup: { name: 'Bullpup', where: 'Behind the trigger, in the stock', receiverIn: 0, reload: 0.2, sway: -0.2, recoil: -0.1, handling: 0, needs: 'stock' },
+  top: { name: 'Top', where: 'Flat along the top of the receiver', receiverIn: 3, reload: 0.3, sway: -0.1, recoil: 0, handling: 0 },
+  grip: { name: 'Grip', where: 'Inside the pistol grip', receiverIn: 3, reload: -0.1, sway: 0, recoil: 0, handling: 0.03, needs: 'pistol' },
 };
+
+/** The layout a gun gets when nothing says otherwise: a stockless pistol-round gun is a handgun with the magazine in the grip. */
+export function defaultLayout(family: CaliberFamily, stocked: boolean, revolver = false): RifleLayout {
+  return family === 'pistol' && !stocked && !revolver ? 'grip' : 'front';
+}
 
 /** Overall length (receiver + barrel + muzzle + stock): long guns turn slowly, short ones quickly. */
 export const GUN_LENGTH = {

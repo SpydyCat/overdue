@@ -11,7 +11,8 @@ Almost anything goes: a 9mm in a 16 in barrel, a rifle round in a 4 in barrel, 1
 - A **revolver cylinder** takes pistol rounds and shells, not rifle rounds.
 - A **belt box** needs an automatic action (full-auto, high-rate or select-fire).
 - A **bullpup** needs a stock for the action to sit in.
-- A **compact grip** only fits magazines of 10 rounds or fewer.
+- A **magazine in the grip** needs a pistol-sized round (9mm, .45, 5.7, 10mm, .44), and a compact grip then only fits magazines of 10 rounds or fewer.
+- A **revolver** has no magazine to move: front or bullpup only.
 - The gun can be at most **42 in** long.
 
 A gun's final stats are the baseline, plus the caliber and ammo variant, plus every part, plus barrel length and overall length. Percentage modifiers on the same stat add together (a -10% and a +5% make -5%), then apply to the baseline once. The exception is Noise: reductions multiply (a 35% cut and a 50% cut leave 32.5% of the baseline), and noise never drops below 10% of the caliber's base value. All values are tunable and live in `src/data/weaponParts.ts`, `src/data/calibers.ts` and `src/config.ts`.
@@ -203,7 +204,7 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 | Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
 | Standard (starter) | The baseline. | 0 | Owned |
-| Compact | Fits magazines up to 10 rounds. Handling +6%, sway +6%. | -0.08 | $60 |
+| Compact | With the magazine in the grip, fits magazines up to 10 rounds. Handling +6%, sway +6%. | -0.08 | $60 |
 | Competition | Recoil -18%, sway -12%, handling -6%. | +0.35 | $220 |
 | Ergonomic | Sway -4%. The sway penalty from arm wounds is 25% smaller. | +0.05 | $140 |
 | Two-hand | Sway -15%, ready +0.1 s. | +0.2 | $180 |
@@ -275,19 +276,30 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 
 ## Layout and length
 
-The magazine sits either in front of the trigger (**normal**, the starter) or behind it (**bullpup**). A bullpup puts the action inside the stock, so the same barrel makes a shorter gun; it needs a stock to sit in.
+The magazine sits in one of four places:
 
-- **Overall length (OAL)** = receiver (6 in normal, 0 in bullpup) + barrel + muzzle device + stock.
+- **Front** (the long-gun default): in front of the trigger.
+- **Bullpup**: behind the trigger, the action inside the stock, so the same barrel makes a much shorter gun. Needs a stock.
+- **Top**: lying flat along the top of the receiver, sights raised above it. Shorter than front and a little steadier, but awkward and slow to reload. Fits any round.
+- **Grip**: up the pistol grip, like a handgun or a compact SMG. Short and quick to reload. Needs a pistol-sized round, and is where a compact grip's 10-round limit applies. A stockless pistol-round gun starts this way.
+
+Fitting a part the layout cannot take (taking the stock off a bullpup, a rifle round in a grip-magazine gun, a revolver cylinder) moves the magazine to the front, and says so.
+
+- **Overall length (OAL)** = receiver (from the layout) + barrel + muzzle device + stock.
 - **Ballistics use barrel length alone.** Velocity, range, spread and noise come from the barrel, so a bullpup keeps a long barrel in a short gun.
-- **Handling from length:** Handling is 100%, minus 1.5% per inch of OAL over 28 in, or plus 1% per inch under 28 in (up to +15%). A stockless 4.5 in handgun is about 10.5 in long and gets the full +15%.
-- **Maximum OAL is 42 in.** The barrel slider stops at the longest barrel that fits. Fitting a longer muzzle device or stock, or switching to the normal layout, cuts the barrel to fit, and says so.
+- **Handling from length:** Handling is 100%, minus 1.5% per inch of OAL over 28 in, or plus 1% per inch under 28 in (up to +15%). A stockless 4.5 in handgun with the magazine in the grip is 7.5 in long and gets the full +15%.
+- **Maximum OAL is 42 in.** The barrel slider stops at the longest barrel that fits. Fitting a longer muzzle device or stock, or moving the magazine somewhere longer, cuts the barrel to fit, and says so.
 
-| Layout | Receiver | OAL (16 in barrel, fixed stock, no muzzle) | Reload | Sway | Recoil |
-| --- | --- | --- | --- | --- | --- |
-| Normal (starter) | 6 in | 29 in | Baseline | Baseline | Baseline |
-| Bullpup | 0 in | 23 in | +20% | -20% | -10% |
+| Layout | Receiver | OAL (16 in barrel, fixed stock, no muzzle) | Reload | Sway | Recoil | Handling | Needs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Front | 6 in | 29 in | Baseline | Baseline | Baseline | Baseline | - |
+| Bullpup | 0 in | 23 in | +20% | -20% | -10% | Baseline | A stock |
+| Top | 3 in | 26 in | +30% | -10% | Baseline | Baseline | A magazine (not a revolver) |
+| Grip | 3 in | 26 in | -10% | Baseline | Baseline | +3% | A pistol round (not a revolver) |
 
-**Worked example:** the same 20 in barrel with a fixed stock and no muzzle. As a bullpup the OAL is 27 in, Handling +1%, with the bullpup's slower reload and steadier aim. In the normal layout the OAL is 33 in and Handling is -7.5%. The ballistics are identical.
+A revolver ignores the layout's reload change: its cylinder is loaded the same wherever the action sits.
+
+**Worked example:** the same 20 in barrel with a fixed stock and no muzzle. As a bullpup the OAL is 27 in, Handling +1%, with the bullpup's slower reload and steadier aim. With the magazine on top it is 30 in. In front the OAL is 33 in and Handling is -7.5%. The ballistics are identical.
 
 ## Barrel length
 
@@ -305,7 +317,7 @@ The magazine sits either in front of the trigger (**normal**, the starter) or be
 
 **Distance** does not slow bullets: fights are close-quarters, so a round hits as hard at the end of its range as at the muzzle. Range is still where it stops being effective.
 
-The workbench shows the gun as a picture with a label on every part (click one to see its options), drawn from the parts (a short stockless build reads as a pistol, a stocked long one as a rifle), the barrel slider with live readouts for velocity, damage, OAL and Handling, and the Normal / Bullpup choice.
+The workbench shows the gun as a picture with a label on every part (click one to see its options), drawn from the parts (a short stockless build reads as a pistol, a stocked long one as a rifle), the barrel slider with live readouts for velocity, damage, OAL and Handling, and the Front / Bullpup / Top / Grip choice (a layout the gun cannot take is greyed out, with the reason).
 
 ## Cosmetics
 

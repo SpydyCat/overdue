@@ -113,7 +113,7 @@ export function setBarrel(kit: Kit, slot: WeaponSlot, barrelIn: number): Result 
   return ok();
 }
 
-/** Put a gun's magazine in front of the trigger (conventional) or behind it (bullpup). */
+/** Move a gun's magazine: in front of the trigger, behind it (bullpup), on top, or in the grip. */
 export function setLayout(kit: Kit, slot: WeaponSlot, layout: RifleLayout): Result {
   const check = trySetLayout(kit.builds[slot], layout);
   if (!check.ok) return no(check.reason!);

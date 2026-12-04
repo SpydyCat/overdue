@@ -117,6 +117,8 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   const bore = 160;
   const stockIn = PART[b.parts.stock].stockIn ?? 0;
   const bull = b.layout === 'bullpup';
+  const inGrip = b.layout === 'grip';
+  const onTop = b.layout === 'top';
   const recIn = RIFLE_LAYOUTS[b.layout].receiverIn;
   const cal = buildCaliber(b);
   const shell = cal.family === 'shotgun';
@@ -131,6 +133,7 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   const recTop = bore - (big ? 18 : 22);
   const recBot = bore + (big ? 18 : 12);
   const u = scale / 19; // pixels per inch relative to the old rifle drawing, for fixed-size details
+  const topMag = onTop && !revolver ? (big ? 16 : 12) : 0; // a top magazine lifts the sights above it
 
   // ---- stock
   const stock = b.parts.stock;
@@ -179,9 +182,9 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   anchors.push({ slot: 'action', x: pen.x(r0 + (r1 - r0) * 0.3), y: recTop, side: 'top', title: SLOT_NAMES.action, value: partName(b, 'action') });
   anchors.push({ slot: 'chambering', x: pen.x(r1 - 0.9), y: recTop + 10, side: 'top', title: SLOT_NAMES.chambering, value: partName(b, 'chambering') });
 
-  // ---- grip: under the receiver, ahead of the magazine on a bullpup
+  // ---- grip: under the receiver, ahead of the magazine on a bullpup, at the back of a short receiver
   const grip = b.parts.grip;
-  const gx = bull ? r1 + 0.5 : handgun ? r0 + 0.3 : r1 - 4.6;
+  const gx = bull ? r1 + 0.5 : handgun ? r0 + 0.3 : recIn < 6 ? r0 + 0.5 : r1 - 4.6;
   const gLen = grip === 'grip_compact' ? 52 : 72;
   let g = pen.poly([[gx, recBot], [gx + 1.5, recBot], [gx + 1.1, recBot + gLen], [gx - 0.5, recBot + gLen]], col.furniture);
   if (grip === 'grip_magwell') g += pen.poly([[gx - 0.6, recBot + gLen - 6], [gx + 1.3, recBot + gLen - 6], [gx + 1.4, recBot + gLen + 2], [gx - 0.7, recBot + gLen + 2]], STEEL);
@@ -190,22 +193,28 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   pen.part('grip', g);
   anchors.push({ slot: 'grip', x: pen.x(gx + 0.6), y: recBot + 40, side: 'bottom', title: SLOT_NAMES.grip, value: partName(b, 'grip') });
 
-  // ---- magazine: in the grip on a handgun, behind the grip on a bullpup, in front of it otherwise
+  // ---- magazine: up the grip, behind the grip on a bullpup, flat on top, or in front of the grip
   const mag = PART[b.parts.magazine];
   const cap = mag.mag?.capacity ?? 30;
   let m = '';
   const mw = shell ? 2.2 : big ? 1.6 : 1.3;
-  const mx = handgun ? gx - 0.2 : bull ? r0 + 1 : r1 - 2.9;
-  const top = handgun ? recBot + gLen - 4 : recBot;
-  if (!revolver) {
+  const mx = onTop ? r0 + 0.3 : inGrip ? gx - 0.2 : bull ? r0 + 1 : r1 - 2.9;
+  const top = onTop ? recTop - 4 - topMag : inGrip ? recBot + gLen - 4 : recBot;
+  if (!revolver && onTop) {
+    // Lying flat along the receiver, rounds feeding down at the back.
+    const len = Math.min(16, 3 + cap * (mag.mag?.sides ? 0.2 : 0.18)) * (shell ? 1.3 : 1);
+    m += pen.rect(mx, mx + len, top, top + topMag, DARK, `rx="3" stroke="${STEEL}"`);
+    if (mag.mag?.sides) m += pen.rect(mx, mx + len, top - topMag * 0.6, top, DARK, `rx="3" stroke="${STEEL}"`);
+    pen.part('magazine', m);
+  } else if (!revolver) {
     if (b.parts.magazine === 'mag_50' || b.parts.magazine === 'mag_75') {
       const rad = b.parts.magazine === 'mag_75' ? 40 : 32;
       m += pen.rect(mx, mx + mw, top, top + 12, DARK) + `<circle cx="${pen.x(mx + mw / 2)}" cy="${top + rad + 10}" r="${rad}" fill="${DARK}" stroke="${STEEL}"/>`;
     } else if (b.parts.magazine === 'mag_belt') {
       m += pen.rect(mx - 1, mx + 2.6, top, top + 70, '#3a3f2a', 'rx="4"');
     } else {
-      const h = Math.min(130, (handgun ? 4 : 20) + cap * (handgun ? 3 : 2.6));
-      const lean = handgun ? 0 : Math.min(1.6, cap / 25);
+      const h = Math.min(130, (inGrip ? 4 : 20) + cap * (inGrip ? 3 : 2.6));
+      const lean = inGrip ? 0 : Math.min(1.6, cap / 25);
       const shape = (o: number) => pen.poly([[mx + o, top], [mx + mw + o, top], [mx + mw + o + lean, top + h], [mx + o + lean, top + h]], DARK, `stroke="${STEEL}"`);
       m += shape(0);
       if (mag.mag?.sides) m += shape(mw + 0.1);
@@ -214,10 +223,10 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   }
   anchors.push({
     slot: 'magazine',
-    x: pen.x(revolver ? r1 - 1 : mx + mw / 2),
-    y: revolver ? recBot : top + 20,
-    side: 'bottom',
-    title: revolver ? 'Cylinder' : `${SLOT_NAMES.magazine}${bull ? ' (bullpup)' : ''}`,
+    x: pen.x(revolver ? r1 - 1 : onTop ? mx + 1 : mx + mw / 2),
+    y: revolver ? recBot : onTop ? top : top + 20,
+    side: onTop && !revolver ? 'top' : 'bottom',
+    title: revolver ? 'Cylinder' : `${SLOT_NAMES.magazine}${b.layout === 'front' ? '' : ` (${RIFLE_LAYOUTS[b.layout].name.toLowerCase()})`}`,
     value: revolver ? 'Revolver' : partName(b, 'magazine'),
   });
 
@@ -243,7 +252,7 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   // ---- optic on the top rail
   const optic = b.parts.optic;
   const ox = handgun ? r0 + 1.4 : bull ? r1 + 1.5 : r1 - 1;
-  const railY = recTop - 4;
+  const railY = recTop - 4 - topMag;
   let o = '';
   const scope = (len: number, r2: number) =>
     pen.rect(ox - len / 2, ox + len / 2, railY - 14 - r2, railY - 14 + r2, DARK, 'rx="4"') +

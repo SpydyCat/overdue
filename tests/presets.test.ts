@@ -37,7 +37,7 @@ const sumParts = (b: Build) => SLOTS.reduce((s, slot) => s + (PART[b.parts[slot]
 
 describe('weapon presets', () => {
   it('a preset round-trips its build, without cosmetics', () => {
-    const b = { ...loadedRifle(), layout: 'conventional' as const, cosmetics: { finish: { id: 'c_finish_tan' } } };
+    const b = { ...loadedRifle(), layout: 'front' as const, cosmetics: { finish: { id: 'c_finish_tan' } } };
     const p = presetFromBuild('a', 'Mine', b);
     expect(presetBuild(p, b.cosmetics)).toEqual(b);
     expect(matchesPreset(p, b)).toBe(true);
