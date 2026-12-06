@@ -57,7 +57,9 @@ import { spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConf
 import { hasLineOfSight, segmentCircle, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
 import { stickAimPoint } from '../logic/input';
-import { PAD, PadReader, type PadKeyMap } from '../ui/controls';
+import { KbMouse, PAD, PadReader, type PadButton, type PadKeyMap } from '../ui/controls';
+import type { ActionId, Bindings } from '../logic/bindings';
+import { kbName, loadBindings, padName } from '../ui/bindingsStore';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { Rng } from '../logic/rng';
@@ -81,7 +83,6 @@ const HUD_DEPTH = 986;
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
 import { noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
-type WasdKeys = Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
 type Palette = { chest: number; stomach: number; arm: number; leg: number; head: number };
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
@@ -210,7 +211,6 @@ export class GameScene extends Phaser.Scene {
   /** Seconds E has been held on the current interaction (planting, untying). */
   protected holdTime = 0;
   protected holdGfx!: Phaser.GameObjects.Graphics;
-  protected keyE!: Phaser.Input.Keyboard.Key;
   protected exitPad: Phaser.GameObjects.Rectangle | null = null;
   protected exitArmed = false;
   protected resultShown = false;
@@ -228,7 +228,6 @@ export class GameScene extends Phaser.Scene {
   protected escArmedAt = -Infinity; // run mode: Esc twice within a moment to walk away
   protected combat!: CombatConfig;
   protected world!: AiWorld;
-  protected keys!: WasdKeys;
   protected elapsed = 0;
 
   protected player!: Character;
@@ -271,7 +270,6 @@ export class GameScene extends Phaser.Scene {
   protected gadgetUsed = 0;
   protected taserCooldown = 0;
   protected medHold = 0; // s G has been held with a medkit
-  protected keyG!: Phaser.Input.Keyboard.Key;
   protected grenades: Grenade[] = [];
   protected blindFor = 0; // s left dazzled by your own flashbang
   protected blindRect!: Phaser.GameObjects.Rectangle;
@@ -1091,59 +1089,33 @@ export class GameScene extends Phaser.Scene {
   protected setupInput(): void {
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
-    this.keys = { up: kb.addKey(K.W), down: kb.addKey(K.S), left: kb.addKey(K.A), right: kb.addKey(K.D) };
+    this.binds = loadBindings(); // the scene object is reused, so pick up changes from the menu
+    this.kbm = new KbMouse(this);
+    // Keys the browser would otherwise act on (Tab, Space, arrows, F-keys) stay with the game.
+    const bound = Object.values(this.binds.kb).filter((b): b is string => !!b && b.startsWith('key:')).map((b) => Number(b.slice(4)));
+    kb.addCapture(bound);
     // capture=true stops the browser opening its help page on F1.
     kb.addKey(K.F1, true).on('down', () => this.setDebug(!this.debugVisible));
-    // Same seed on retry, so a room plays out the same way given the same inputs.
-    // R reloads; on a single map, R on the result screen (or Backspace any time) restarts.
-    kb.addKey(K.R).on('down', () => {
-      if (this.resultShown && this.mode === 'single') this.loadSeed(this.seed);
-      else this.reload();
-    });
     this.input.on('pointermove', () => (this.padAim = false));
+    // Mode keys stay fixed; everything you do in the mission is a binding (handleActions).
     if (this.mode === 'range') {
-      kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
       kb.addKey(K.TAB, true).on('down', () => this.openRangeBench());
       kb.addKey(K.T).on('down', () => this.cycleTargets('armor'));
       kb.addKey(K.Y).on('down', () => this.cycleTargets('facing'));
       kb.addKey(K.BACKSPACE).on('down', () => this.resetRange());
     } else if (this.mode === 'single') {
+      // Same seed on retry, so a room plays out the same way given the same inputs.
       kb.addKey(K.BACKSPACE).on('down', () => this.loadSeed(this.seed));
       kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
       kb.addKey(K.ENTER).on('down', () => this.openPrompt());
-      kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
     } else {
       // In a run there are no retries: the result goes back to the run.
       kb.addKey(K.ENTER).on('down', () => this.resultShown && this.reportToRun());
       kb.addKey(K.SPACE).on('down', () => this.resultShown && this.reportToRun());
-      kb.addKey(K.ESC).on('down', () => this.walkAway());
     }
-    // E opens doors, unless you are next to something to hold E on (planting, untying).
-    this.keyE = kb.addKey(K.E);
-    this.keyE.on('down', () => this.interactPressed());
-    kb.addKey(K.ONE).on('down', () => this.draw('primary'));
-    kb.addKey(K.TWO).on('down', () => this.draw('secondary'));
-    kb.addKey(K.Q).on('down', () => this.draw(this.hand === 'primary' ? 'secondary' : 'primary'));
-    kb.addKey(K.C).on('down', () => (this.sneaking = !this.sneaking));
-    this.keySprint = kb.addKey(K.SHIFT);
-    kb.addKey(K.B).on('down', () => this.toggleFireMode());
-    kb.addKey(K.V).on('down', () => void this.bayonetStab());
-    kb.addKey(K.K).on('down', () => this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb'));
-    kb.addKey(K.F).on('down', () => this.useUpgrade('kick'));
-    this.keyG = kb.addKey(K.G);
-    this.keyG.on('down', () => this.useGadget());
-    kb.addKey(K.T).on('down', () => this.useUpgrade('decoy'));
-    kb.addKey(K.X).on('down', () => this.useUpgrade('pulse'));
-    kb.addKey(K.Z).on('down', () => this.useUpgrade('slowmo'));
-    kb.addKey(K.H).on('down', () => this.useUpgrade('dressing'));
-    kb.addKey(K.M).on('down', () => this.toggleMap());
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (p.leftButtonDown()) this.shotBuffer = 0.12;
-    });
     this.input.mouse?.disableContextMenu();
   }
 
-  protected keySprint!: Phaser.Input.Keyboard.Key;
 
   /** E, or A on a pad: hold-to-use if there is something to hold it on, else the nearest door. */
   protected interactPressed(): void {
@@ -1157,7 +1129,7 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- gamepad
 
-  /** The first pad connected. Sticks and triggers are read in updatePlayer, buttons in readPad. */
+  /** The first pad connected. Sticks are read in updatePlayer, buttons in handleActions. */
   protected pad = new PadReader();
   /** True once the pad has been used to aim; moving the mouse hands the aim back. */
   protected padAim = false;
@@ -1170,59 +1142,81 @@ export class GameScene extends Phaser.Scene {
     return null;
   }
 
-  /** Is the use button held (E or pad A)? */
+  /** Your bindings (Controls in the menu), read when the mission starts. */
+  protected binds: Bindings = loadBindings();
+  protected kbm!: KbMouse;
+
+  /** Is the action's key, mouse button or pad button held? */
+  protected actHeld(a: ActionId): boolean {
+    const p = this.binds.pad[a];
+    return this.kbm.held(this.binds.kb[a]) || (p !== null && this.pad.held(p as PadButton));
+  }
+  /** Was it pressed this frame? */
+  protected actPressed(a: ActionId): boolean {
+    const p = this.binds.pad[a];
+    return this.kbm.pressed(this.binds.kb[a]) || (p !== null && this.pad.pressed(p as PadButton));
+  }
+
+  /** Is the use button held? */
   protected interactHeld(): boolean {
-    return this.keyE.isDown || this.pad.held(PAD.A);
+    return this.actHeld('interact');
   }
 
   /**
-   * Pad buttons, once per frame. Layout: left stick move, right stick aim, RT fire, LT aim, LB
-   * sprint (hold), L3 sneak, A use / door, X reload, Y swap weapon, B bayonet or door kick,
-   * RB gadget, R3 fire mode, d-pad decoy / pulse / slow-mo / dressing, View map, Menu back.
+   * Read the pad and the keyboard/mouse, then do what was pressed this frame. Sticks, and what
+   * is held (fire, aim, sprint, use, gadget), are read where they are used.
    */
-  protected readPad(): void {
+  protected handleActions(): void {
     const pad = this.pad;
+    const kbOn = this.input.keyboard!.enabled; // off while a prompt or the workbench is open
     pad.poll();
-    pad.muted = !this.input.keyboard!.enabled; // a prompt or the workbench is open
-    if (!pad.connected) return;
+    pad.muted = !kbOn;
+    this.kbm.poll(kbOn);
     const r = pad.right();
     if (r.x !== 0 || r.y !== 0) {
       this.padAim = true;
       this.padAimAngle = Math.atan2(r.y, r.x);
-    } else if (pad.active() && !this.padAim) {
+    } else if (pad.connected && pad.active() && !this.padAim) {
       // Picking up the pad: the aim starts where you already face.
       this.padAim = true;
       this.padAimAngle = this.player.facing;
     }
-    if (pad.muted) return;
+    if (!kbOn) return;
+    const did = (a: ActionId) => this.actPressed(a);
     if (this.resultShown) {
+      // The result screen keeps fixed pad buttons, like the menus: A go on, Y new map, B/Menu out.
       if (this.mode === 'single') {
-        if (pad.pressed(PAD.A)) this.loadSeed(this.seed);
+        if (pad.pressed(PAD.A) || did('reload')) this.loadSeed(this.seed);
         else if (pad.pressed(PAD.Y)) this.loadSeed(randomSeedInfo(this.seed.difficulty));
-        else if (pad.pressed(PAD.MENU) || pad.pressed(PAD.B)) this.scene.start('Menu');
+        else if (pad.pressed(PAD.MENU) || pad.pressed(PAD.B) || did('back')) this.scene.start('Menu');
       } else if (this.mode === 'run') {
         if (pad.pressed(PAD.A) || pad.pressed(PAD.MENU)) this.reportToRun();
       }
       return;
     }
-    if (pad.pressed(PAD.MENU)) {
+    if (did('back')) {
       if (this.mode === 'run' || this.mode === 'raid') this.walkAway();
       else this.scene.start('Menu');
       return;
     }
-    if (pad.pressed(PAD.A)) this.interactPressed();
-    if (pad.pressed(PAD.X)) this.reload();
-    if (pad.pressed(PAD.Y)) this.draw(this.hand === 'primary' ? 'secondary' : 'primary');
-    if (pad.pressed(PAD.B) && !this.bayonetStab() && this.upgrades.includes('kick')) this.useUpgrade('kick');
-    if (pad.pressed(PAD.RB)) this.useGadget();
-    if (pad.pressed(PAD.R3)) this.toggleFireMode();
-    if (pad.pressed(PAD.L3)) this.sneaking = !this.sneaking;
-    if (pad.pressed(PAD.UP)) this.useUpgrade('decoy');
-    if (pad.pressed(PAD.RIGHT)) this.useUpgrade('pulse');
-    if (pad.pressed(PAD.LEFT)) this.useUpgrade('slowmo');
-    if (pad.pressed(PAD.DOWN)) this.useUpgrade('dressing');
-    if (pad.pressed(PAD.VIEW)) this.toggleMap();
-    if (pad.pressed(PAD.RT)) this.shotBuffer = 0.12;
+    if (did('interact')) this.interactPressed();
+    if (did('reload')) this.reload();
+    if (did('swap')) this.draw(this.hand === 'primary' ? 'secondary' : 'primary');
+    if (did('primary')) this.draw('primary');
+    if (did('secondary')) this.draw('secondary');
+    // The bayonet and the kick may share a button: a stab if there is someone to stab, else a kick.
+    const stabbed = did('bayonet') && this.bayonetStab();
+    if (did('kick') && !stabbed) this.useUpgrade('kick');
+    if (did('gadget')) this.useGadget();
+    if (did('fireMode')) this.toggleFireMode();
+    if (did('sneak')) this.sneaking = !this.sneaking;
+    if (did('decoy')) this.useUpgrade('decoy');
+    if (did('pulse')) this.useUpgrade('pulse');
+    if (did('slowmo')) this.useUpgrade('slowmo');
+    if (did('dressing')) this.useUpgrade('dressing');
+    if (did('map')) this.toggleMap();
+    if (did('mute')) this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb');
+    if (did('fire')) this.shotBuffer = 0.12;
   }
 
   /** The aim point for this frame: the mouse, or a point out along the right stick. */
@@ -1366,20 +1360,26 @@ export class GameScene extends Phaser.Scene {
     this.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000);
     this.mapGfx = this.add.graphics().setScrollFactor(0).setDepth(990);
     this.blindRect = this.add.rectangle(0, 0, CONFIG.view.width, CONFIG.view.height, 0xffffff, 1).setOrigin(0).setScrollFactor(0).setDepth(989).setAlpha(0);
+    // Help from your bindings, so it stays true after you rebind.
+    const k = (a: ActionId) => kbName(this.binds.kb[a]);
+    const pd = (a: ActionId) => padName(this.binds.pad[a]);
+    const moveKeys = [k('moveUp'), k('moveLeft'), k('moveDown'), k('moveRight')];
+    const move = moveKeys.every((n) => n.length === 1) ? moveKeys.join('') : moveKeys.join('/');
+    const esc = k('back');
     const keysHelp =
       this.mode === 'run'
-        ? 'Esc x2 walk away'
+        ? `${esc} x2 walk away`
         : this.mode === 'raid'
-          ? 'H drink  U bandage  F fast pickup | arrows + Space loot | M map | Esc x2 abandon'
+          ? `H drink  U bandage  F fast pickup | arrows + Space loot | ${k('map')} map | ${esc} x2 abandon`
           : this.mode === 'range'
-            ? 'Tab workbench | T target armor  Y turn targets | Bksp reset | Esc menu'
-            : 'Bksp restart | Esc menu';
+            ? `Tab workbench | T target armor  Y turn targets | Bksp reset | ${esc} menu`
+            : `Bksp restart | ${esc} menu`;
     this.add
       .text(
         CONFIG.view.width - 8,
         8,
-        `WASD move  Shift sprint  C sneak | LMB shoot  RMB aim  R reload  B mode  V bayonet  G gadget | 1/2/Q weapon | E door / hold E use\n${keysHelp} | F1 debug\n` +
-          'Pad: LS move  RS aim  RT shoot  LT aim  LB sprint  L3 sneak | A use  X reload  Y swap  B stab/kick  RB gadget  R3 mode | View map  Menu back',
+        `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} bayonet  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('swap')} weapon | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
+          `Pad: LS move  RS aim  ${pd('fire')} shoot  ${pd('aim')} aim  ${pd('sprint')} sprint  ${pd('sneak')} sneak | ${pd('interact')} use  ${pd('reload')} reload  ${pd('swap')} swap  ${pd('bayonet')} stab  ${pd('kick')} kick  ${pd('gadget')} gadget  ${pd('fireMode')} mode | ${pd('map')} map  ${pd('back')} back`,
         { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' },
       )
       .setOrigin(1, 0)
@@ -1423,7 +1423,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- frame
 
   update(_time: number, deltaMs: number): void {
-    if (!this.benchOpen) this.readPad();
+    if (!this.benchOpen) this.handleActions();
     if (this.resultShown || this.benchOpen) return; // world frozen on the result screen and at the range bench
     const dt = Math.min(deltaMs, 100) / 1000;
     this.elapsed += dt;
@@ -1635,19 +1635,18 @@ export class GameScene extends Phaser.Scene {
 
   protected updatePlayer(dt: number, aim: Vec2): void {
     const input: MoveInput = {
-      up: this.keys.up.isDown,
-      down: this.keys.down.isDown,
-      left: this.keys.left.isDown,
-      right: this.keys.right.isDown,
+      up: this.actHeld('moveUp'),
+      down: this.actHeld('moveDown'),
+      left: this.actHeld('moveLeft'),
+      right: this.actHeld('moveRight'),
       stick: this.pad.left(),
     };
     const moving = input.up || input.down || input.left || input.right || input.stick!.x !== 0 || input.stick!.y !== 0;
     const g = this.held;
-    const pointer = this.input.activePointer;
-    const aimHeld = pointer.rightButtonDown() || this.pad.held(PAD.LT);
+    const aimHeld = this.actHeld('aim');
     const wasSprinting = this.sprinting;
     // A torso wound (bleeding) or a gut shot stops you sprinting until it is treated.
-    this.sprinting = moving && (this.keySprint.isDown || this.pad.held(PAD.LB)) && !aimHeld && canSprint(this.player.wounds);
+    this.sprinting = moving && this.actHeld('sprint') && !aimHeld && canSprint(this.player.wounds);
     if (this.sprinting) this.sneaking = false;
     if (wasSprinting && !this.sprinting && g) raise(g.gun, g.stats); // lowered while sprinting
     const aiming = !!g && aimHeld && !this.sprinting;
@@ -1695,7 +1694,7 @@ export class GameScene extends Phaser.Scene {
       if (other !== g) updateGun(other.gun, other.stats, { down: false, pressed: false }, dt, CONFIG.firearms.recovery);
     }
     if (!g) return;
-    const down = (pointer.leftButtonDown() || this.pad.held(PAD.RT)) && !this.sprinting;
+    const down = this.actHeld('fire') && !this.sprinting;
     const pressed = this.shotBuffer > 0 && !this.sprinting;
     const r = updateGun(g.gun, g.stats, { down, pressed }, dt, CONFIG.firearms.recovery);
     if (pressed && (r.shots > 0 || r.empty || g.gun.burstLeft > 0)) this.shotBuffer = 0;
@@ -1930,7 +1929,7 @@ export class GameScene extends Phaser.Scene {
 
     const m = CONFIG.gadgets.medkit;
     const canHeal = this.gadget === 'medkit' && this.gadgetLeft > 0 && this.player.alive && this.player.downFor <= 0 && !this.sprinting;
-    if (canHeal && (this.keyG.isDown || this.pad.held(PAD.RB))) {
+    if (canHeal && this.actHeld('gadget')) {
       this.medHold += dt;
       const t = Math.min(1, this.medHold / m.seconds);
       const p = this.player.pos;

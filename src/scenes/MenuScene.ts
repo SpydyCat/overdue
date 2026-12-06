@@ -13,6 +13,7 @@ import { preloadUi, uiBox } from '../ui/uiKit';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { finishRaid } from '../logic/extraction/run';
 import { loadXRun, saveXRun } from '../ui/extractionStore';
+import { openControlsScreen } from '../ui/controlsScreen';
 
 interface MenuItem {
   label: string;
@@ -83,6 +84,7 @@ export class MenuScene extends Phaser.Scene {
         detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
         action: () => this.scene.start('Game', { mode: 'range' }),
       },
+      { label: 'Controls', detail: 'Rebind keyboard, mouse and controller', action: () => this.controls() },
     ];
     this.confirmNewUntil = 0;
     const step = 48;
@@ -264,6 +266,24 @@ export class MenuScene extends Phaser.Scene {
     // Quit in the middle of a job last time: that job counts as walked away from.
     if (run.active) abandonMission(run, RUN_CFG, payMul);
     continueRun(this, run);
+  }
+
+  /** Rebind keys and pad buttons. */
+  private controls(): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    // The menu under the screen must not take clicks either (the workbench does the same).
+    this.input.enabled = false;
+    openControlsScreen(() => {
+      this.promptOpen = false;
+      kb.enabled = true;
+      kb.resetKeys();
+      // A frame later, so the click that closed the screen does not also pick a menu item.
+      this.time.delayedCall(0, () => (this.input.enabled = true));
+    });
   }
 
   /** Ask for a seed. The box starts with a fresh random seed (or one from a shared link). */

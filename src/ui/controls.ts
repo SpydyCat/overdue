@@ -147,6 +147,12 @@ function tap(k: BridgeKey): void {
   setTimeout(() => sendKey('keyup', KEYS[k]), 30);
 }
 
+let bridgeSuspended = false;
+/** Stop the bridge sending keys (while a screen listens to the pad itself, e.g. to rebind it). */
+export function suspendPadBridge(on: boolean): void {
+  bridgeSuspended = on;
+}
+
 /** Start the menu bridge once for the whole game. Any connected pad drives it. */
 export function startPadMenuBridge(game: Phaser.Game): void {
   const readers = [0, 1, 2, 3].map((i) => new PadReader(i));
@@ -159,6 +165,7 @@ export function startPadMenuBridge(game: Phaser.Game): void {
     requestAnimationFrame(frame);
     if (!pads().some((p) => p && p.connected)) return;
     for (const r of readers) r.poll();
+    if (bridgeSuspended) return;
     const scenes = game.scene.getScenes(true) as unknown as PadAware[];
     const own = scenes.find((s) => typeof s.padKeys === 'function');
     const map = own ? own.padKeys!() : DEFAULT_KEYS;
@@ -191,4 +198,59 @@ export function startPadMenuBridge(game: Phaser.Game): void {
     }
   };
   requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- keyboard and mouse, by binding
+
+/**
+ * Keyboard and mouse state for one scene, keyed the way bindings are written (`key:87`,
+ * `mouse:0`), so any action can sit on any key or mouse button. Call poll() once per frame
+ * before asking what was pressed.
+ */
+export class KbMouse {
+  private down = new Set<string>();
+  private fresh = new Set<string>();
+  private now = new Set<string>();
+
+  constructor(scene: Phaser.Scene) {
+    const kb = scene.input.keyboard!;
+    const press = (k: string) => {
+      if (!this.down.has(k)) this.fresh.add(k);
+      this.down.add(k);
+    };
+    kb.on('keydown', (e: KeyboardEvent) => !e.repeat && press(`key:${e.keyCode}`));
+    kb.on('keyup', (e: KeyboardEvent) => this.down.delete(`key:${e.keyCode}`));
+    const button = (p: Phaser.Input.Pointer) => `mouse:${(p.event as MouseEvent | undefined)?.button ?? 0}`;
+    scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => press(button(p)));
+    scene.input.on('pointerup', (p: Phaser.Input.Pointer) => this.down.delete(button(p)));
+    scene.input.on('pointerupoutside', (p: Phaser.Input.Pointer) => this.down.delete(button(p)));
+    // The side buttons would otherwise go back or forward a page.
+    const stopNav = (e: MouseEvent) => e.button >= 3 && e.preventDefault();
+    const canvas = scene.game.canvas;
+    canvas.addEventListener('mousedown', stopNav);
+    canvas.addEventListener('mouseup', stopNav);
+    const clear = () => this.down.clear();
+    window.addEventListener('blur', clear);
+    scene.events.once('shutdown', () => {
+      canvas.removeEventListener('mousedown', stopNav);
+      canvas.removeEventListener('mouseup', stopNav);
+      window.removeEventListener('blur', clear);
+    });
+  }
+
+  /** Start a frame. While `enabled` is false (a prompt has the keyboard) nothing reads as held. */
+  poll(enabled: boolean): void {
+    this.now = this.fresh;
+    this.fresh = new Set();
+    if (!enabled) {
+      this.down.clear();
+      this.now.clear();
+    }
+  }
+  held(input: string | null): boolean {
+    return !!input && this.down.has(input);
+  }
+  pressed(input: string | null): boolean {
+    return !!input && this.now.has(input);
+  }
 }
