@@ -38,6 +38,7 @@ import {
 } from '../logic/ai';
 import { visibleAreas, type HitResolution, type ZoneDef } from '../logic/body';
 import { makeCharacter, type Character } from '../logic/character';
+import { PlayerSlot } from './playerSlot';
 import { newEscort, updateEscort, type Escort } from '../logic/escort';
 import {
   brief,
@@ -208,8 +209,6 @@ export class GameScene extends Phaser.Scene {
   protected intelView: Phaser.GameObjects.Container | null = null;
   protected hostage: HostageView | null = null;
   protected equipment: EquipmentView | null = null;
-  /** Seconds E has been held on the current interaction (planting, untying). */
-  protected holdTime = 0;
   protected holdGfx!: Phaser.GameObjects.Graphics;
   protected exitPad: Phaser.GameObjects.Rectangle | null = null;
   protected exitArmed = false;
@@ -230,28 +229,233 @@ export class GameScene extends Phaser.Scene {
   protected world!: AiWorld;
   protected elapsed = 0;
 
-  protected player!: Character;
-  protected kit: Kit | null = null; // run mode: your weapons, ammo and armor
-  protected guns: Partial<Record<WeaponSlot, PlayerGun>> = {};
-  protected hand: WeaponSlot = 'secondary';
-  protected sneaking = false;
-  protected sprinting = false;
-  protected aimT = 0; // 0..1, how settled the aim is while holding right mouse
-  protected stillFor = 0; // s standing still (bipods)
-  protected stepTimer = 0;
-  protected meleeCooldown = 0;
-  protected armorPen = { speedMul: 1, noiseMul: 1, swayMul: 1 };
   protected lightGfx!: Phaser.GameObjects.Graphics;
   protected lightMap: LightMap | null = null;
-  protected beamPoly: Vec2[] | null = null;
-  protected visionPoly: Vec2[] | null = null;
   /** Shots and blasts in a blackout: they punch through the darkness for a moment. */
   protected darkFlashes: { pos: Vec2; radius: number; ms: number; left: number }[] = [];
-  protected playerProxy!: Phaser.GameObjects.Arc;
-  protected playerBody!: Phaser.Physics.Arcade.Body;
-  protected playerView!: Phaser.GameObjects.Container;
-  protected playerGfx!: Phaser.GameObjects.Graphics;
-  protected shotBuffer = 0; // s left in which a click still fires once the gun can
+
+  // ---------------------------------------------------------------- players
+
+  /** Everyone playing this mission (one now; local co-op adds a second). */
+  protected players: PlayerSlot[] = [];
+  /**
+   * The player the code is acting for. Per-player state (`this.player`, `this.guns`,
+   * `this.hand`...) is read and written through it, so the same methods serve every player.
+   */
+  protected me!: PlayerSlot;
+
+  /** Run `fn` once per player with `me` set to them, then point `me` back at the first player. */
+  protected forEachPlayer(fn: (slot: PlayerSlot) => void): void {
+    for (const slot of this.players) {
+      this.me = slot;
+      fn(slot);
+    }
+    this.me = this.players[0];
+  }
+  protected get player(): Character {
+    return this.me.char;
+  }
+  protected set player(v: Character) {
+    this.me.char = v;
+  }
+  protected get kit(): Kit | null {
+    return this.me.kit;
+  }
+  protected set kit(v: Kit | null) {
+    this.me.kit = v;
+  }
+  protected get guns(): Partial<Record<WeaponSlot, PlayerGun>> {
+    return this.me.guns;
+  }
+  protected set guns(v: Partial<Record<WeaponSlot, PlayerGun>>) {
+    this.me.guns = v;
+  }
+  protected get hand(): WeaponSlot {
+    return this.me.hand;
+  }
+  protected set hand(v: WeaponSlot) {
+    this.me.hand = v;
+  }
+  protected get sneaking(): boolean {
+    return this.me.sneaking;
+  }
+  protected set sneaking(v: boolean) {
+    this.me.sneaking = v;
+  }
+  protected get sprinting(): boolean {
+    return this.me.sprinting;
+  }
+  protected set sprinting(v: boolean) {
+    this.me.sprinting = v;
+  }
+  protected get aimT(): number {
+    return this.me.aimT;
+  }
+  protected set aimT(v: number) {
+    this.me.aimT = v;
+  }
+  protected get stillFor(): number {
+    return this.me.stillFor;
+  }
+  protected set stillFor(v: number) {
+    this.me.stillFor = v;
+  }
+  protected get stepTimer(): number {
+    return this.me.stepTimer;
+  }
+  protected set stepTimer(v: number) {
+    this.me.stepTimer = v;
+  }
+  protected get meleeCooldown(): number {
+    return this.me.meleeCooldown;
+  }
+  protected set meleeCooldown(v: number) {
+    this.me.meleeCooldown = v;
+  }
+  protected get armorPen(): PlayerSlot['armorPen'] {
+    return this.me.armorPen;
+  }
+  protected set armorPen(v: PlayerSlot['armorPen']) {
+    this.me.armorPen = v;
+  }
+  protected get beamPoly(): Vec2[] | null {
+    return this.me.beamPoly;
+  }
+  protected set beamPoly(v: Vec2[] | null) {
+    this.me.beamPoly = v;
+  }
+  protected get visionPoly(): Vec2[] | null {
+    return this.me.visionPoly;
+  }
+  protected set visionPoly(v: Vec2[] | null) {
+    this.me.visionPoly = v;
+  }
+  protected get playerProxy(): Phaser.GameObjects.Arc {
+    return this.me.proxy;
+  }
+  protected set playerProxy(v: Phaser.GameObjects.Arc) {
+    this.me.proxy = v;
+  }
+  protected get playerBody(): Phaser.Physics.Arcade.Body {
+    return this.me.body;
+  }
+  protected set playerBody(v: Phaser.Physics.Arcade.Body) {
+    this.me.body = v;
+  }
+  protected get playerView(): Phaser.GameObjects.Container {
+    return this.me.view;
+  }
+  protected set playerView(v: Phaser.GameObjects.Container) {
+    this.me.view = v;
+  }
+  protected get playerGfx(): Phaser.GameObjects.Graphics {
+    return this.me.gfx;
+  }
+  protected set playerGfx(v: Phaser.GameObjects.Graphics) {
+    this.me.gfx = v;
+  }
+  protected get shotBuffer(): number {
+    return this.me.shotBuffer;
+  }
+  protected set shotBuffer(v: number) {
+    this.me.shotBuffer = v;
+  }
+  protected get decoys(): number {
+    return this.me.decoys;
+  }
+  protected set decoys(v: number) {
+    this.me.decoys = v;
+  }
+  protected get dressingUsed(): boolean {
+    return this.me.dressingUsed;
+  }
+  protected set dressingUsed(v: boolean) {
+    this.me.dressingUsed = v;
+  }
+  protected get gadget(): string | null {
+    return this.me.gadget;
+  }
+  protected set gadget(v: string | null) {
+    this.me.gadget = v;
+  }
+  protected get gadgetLeft(): number {
+    return this.me.gadgetLeft;
+  }
+  protected set gadgetLeft(v: number) {
+    this.me.gadgetLeft = v;
+  }
+  protected get gadgetUsed(): number {
+    return this.me.gadgetUsed;
+  }
+  protected set gadgetUsed(v: number) {
+    this.me.gadgetUsed = v;
+  }
+  protected get taserCooldown(): number {
+    return this.me.taserCooldown;
+  }
+  protected set taserCooldown(v: number) {
+    this.me.taserCooldown = v;
+  }
+  protected get medHold(): number {
+    return this.me.medHold;
+  }
+  protected set medHold(v: number) {
+    this.me.medHold = v;
+  }
+  protected get blindFor(): number {
+    return this.me.blindFor;
+  }
+  protected set blindFor(v: number) {
+    this.me.blindFor = v;
+  }
+  protected get hasRevive(): boolean {
+    return this.me.hasRevive;
+  }
+  protected set hasRevive(v: boolean) {
+    this.me.hasRevive = v;
+  }
+  protected get usedRevive(): boolean {
+    return this.me.usedRevive;
+  }
+  protected set usedRevive(v: boolean) {
+    this.me.usedRevive = v;
+  }
+  protected get holdTime(): number {
+    return this.me.holdTime;
+  }
+  protected set holdTime(v: number) {
+    this.me.holdTime = v;
+  }
+  protected get pad(): PadReader {
+    return this.me.pad;
+  }
+  protected set pad(v: PadReader) {
+    this.me.pad = v;
+  }
+  protected get padAim(): boolean {
+    return this.me.padAim;
+  }
+  protected set padAim(v: boolean) {
+    this.me.padAim = v;
+  }
+  protected get padAimAngle(): number {
+    return this.me.padAimAngle;
+  }
+  protected set padAimAngle(v: number) {
+    this.me.padAimAngle = v;
+  }
+  protected get aimPoint(): Vec2 {
+    return this.me.aimPoint;
+  }
+  protected set aimPoint(v: Vec2) {
+    this.me.aimPoint = v;
+  }
+  protected get crosshair(): Phaser.GameObjects.Graphics {
+    return this.me.crosshair;
+  }
+  protected set crosshair(v: Phaser.GameObjects.Graphics) {
+    this.me.crosshair = v;
+  }
 
   protected enemies: EnemyView[] = [];
   protected civilians: CivilianView[] = [];
@@ -262,21 +466,10 @@ export class GameScene extends Phaser.Scene {
   protected slowCooldown = 0;
   protected pulseFor = 0;
   protected pulseCooldown = 0;
-  protected decoys = 0;
-  protected dressingUsed = false;
-  /** The gadget slot (G): what is in it, uses left this mission, and consumables used. */
-  protected gadget: string | null = null;
-  protected gadgetLeft = 0;
-  protected gadgetUsed = 0;
-  protected taserCooldown = 0;
-  protected medHold = 0; // s G has been held with a medkit
   protected grenades: Grenade[] = [];
-  protected blindFor = 0; // s left dazzled by your own flashbang
   protected blindRect!: Phaser.GameObjects.Rectangle;
   protected timeLeft: number | null = null; // TIME modifier
   protected loudShots = 0; // for heat
-  protected hasRevive = false; // run mode: a single-use revive in your pocket
-  protected usedRevive = false;
   protected aborted = false; // left at the exit before finishing
   protected alarmSounded = false;
   protected darkRT: Phaser.GameObjects.RenderTexture | null = null;
@@ -310,7 +503,6 @@ export class GameScene extends Phaser.Scene {
   protected bulletGfx!: Phaser.GameObjects.Graphics;
   protected stainGfx!: Phaser.GameObjects.Graphics;
   protected indicatorGfx!: Phaser.GameObjects.Graphics;
-  protected crosshair!: Phaser.GameObjects.Graphics;
   protected hud!: Phaser.GameObjects.Text;
   protected banner!: Phaser.GameObjects.Text;
 
@@ -324,6 +516,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[] }): void {
+    // A fresh slot each mission: the scene object itself is reused on restart.
+    this.players = [new PlayerSlot(0)];
+    this.me = this.players[0];
     this.recon = data.recon ?? [];
     this.worldScale = 1;
     this.slowFor = 0;
@@ -465,8 +660,10 @@ export class GameScene extends Phaser.Scene {
       d.img?.setMask(wallMask);
     }
 
-    this.createPlayer(walls);
-    this.physics.add.collider(this.playerProxy, doorBlocks);
+    this.forEachPlayer((p) => {
+      this.createPlayer(walls);
+      this.physics.add.collider(p.proxy, doorBlocks);
+    });
     if (this.mode === 'range') {
       this.createTargets(walls, doorBlocks);
     } else {
@@ -479,7 +676,7 @@ export class GameScene extends Phaser.Scene {
     this.lightGfx = this.add.graphics().setDepth(3);
     this.indicatorGfx = this.add.graphics().setDepth(8);
     this.holdGfx = this.add.graphics().setDepth(9);
-    this.crosshair = this.add.graphics().setDepth(950);
+    this.forEachPlayer((p) => (p.crosshair = this.add.graphics().setDepth(950)));
     // Fog over everything you cannot see: walls and floor stay readable, people are hidden.
     this.fogRect = this.add.rectangle(0, 0, this.room.widthPx, this.room.heightPx, 0x000000, CONFIG.vision.fog).setOrigin(0).setDepth(7.5);
     this.fogMaskGfx = this.make.graphics({}, false);
@@ -823,7 +1020,8 @@ export class GameScene extends Phaser.Scene {
     const kit = this.kit ?? newKit(CONFIG.shop);
     const worn = this.kit ? wornArmor(kit) : [];
     this.armorPen = armorPenalties(worn.map((a) => a.id));
-    this.player = makeCharacter('player', 'player', this.room.spawn, 0, p.hitRadius, this.rng.range(0, Math.PI * 2), armorSet(worn));
+    const id = this.me.index === 0 ? 'player' : `player${this.me.index + 1}`;
+    this.player = makeCharacter(id, 'player', this.room.spawn, 0, p.hitRadius, this.rng.range(0, Math.PI * 2), armorSet(worn));
     // Wounds you carry from earlier days, until the clinic treats them.
     const carried = this.mode === 'run' ? loadRun()?.wounds : undefined;
     if (carried) {
@@ -933,7 +1131,7 @@ export class GameScene extends Phaser.Scene {
     body.setCollideWorldBounds(true);
     this.physics.add.collider(proxy, walls);
     this.physics.add.collider(proxy, doorBlocks);
-    this.physics.add.collider(this.playerProxy, proxy);
+    for (const pl of this.players) this.physics.add.collider(pl.proxy, proxy);
 
     const gfx = this.add.graphics();
     const view = this.add.container(spawn.pos.x, spawn.pos.y, [gfx]).setDepth(5).setRotation(spawn.facing);
@@ -1096,7 +1294,8 @@ export class GameScene extends Phaser.Scene {
     kb.addCapture(bound);
     // capture=true stops the browser opening its help page on F1.
     kb.addKey(K.F1, true).on('down', () => this.setDebug(!this.debugVisible));
-    this.input.on('pointermove', () => (this.padAim = false));
+    // Moving the mouse hands the keyboard player's aim back to the mouse.
+    this.input.on('pointermove', () => this.players.forEach((p) => p.keyboard && (p.padAim = false)));
     // Mode keys stay fixed; everything you do in the mission is a binding (handleActions).
     if (this.mode === 'range') {
       kb.addKey(K.TAB, true).on('down', () => this.openRangeBench());
@@ -1129,13 +1328,6 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- gamepad
 
-  /** The first pad connected. Sticks are read in updatePlayer, buttons in handleActions. */
-  protected pad = new PadReader();
-  /** True once the pad has been used to aim; moving the mouse hands the aim back. */
-  protected padAim = false;
-  protected padAimAngle = 0;
-  /** Where you are aiming this frame (mouse or stick), in world space. */
-  protected aimPoint: Vec2 = { x: 0, y: 0 };
 
   /** Mission scenes read the pad themselves, so the menu bridge stays off. */
   padKeys(): PadKeyMap | null {
@@ -1149,12 +1341,12 @@ export class GameScene extends Phaser.Scene {
   /** Is the action's key, mouse button or pad button held? */
   protected actHeld(a: ActionId): boolean {
     const p = this.binds.pad[a];
-    return this.kbm.held(this.binds.kb[a]) || (p !== null && this.pad.held(p as PadButton));
+    return (this.me.keyboard && this.kbm.held(this.binds.kb[a])) || (p !== null && this.pad.held(p as PadButton));
   }
   /** Was it pressed this frame? */
   protected actPressed(a: ActionId): boolean {
     const p = this.binds.pad[a];
-    return this.kbm.pressed(this.binds.kb[a]) || (p !== null && this.pad.pressed(p as PadButton));
+    return (this.me.keyboard && this.kbm.pressed(this.binds.kb[a])) || (p !== null && this.pad.pressed(p as PadButton));
   }
 
   /** Is the use button held? */
@@ -1167,11 +1359,16 @@ export class GameScene extends Phaser.Scene {
    * is held (fire, aim, sprint, use, gadget), are read where they are used.
    */
   protected handleActions(): void {
-    const pad = this.pad;
     const kbOn = this.input.keyboard!.enabled; // off while a prompt or the workbench is open
+    this.kbm.poll(kbOn);
+    this.forEachPlayer((slot) => this.handlePlayerActions(slot, kbOn));
+  }
+
+  /** One player's presses this frame (`me` is that player). */
+  protected handlePlayerActions(slot: PlayerSlot, kbOn: boolean): void {
+    const pad = slot.pad;
     pad.poll();
     pad.muted = !kbOn;
-    this.kbm.poll(kbOn);
     const r = pad.right();
     if (r.x !== 0 || r.y !== 0) {
       this.padAim = true;
@@ -1428,8 +1625,11 @@ export class GameScene extends Phaser.Scene {
     const dt = Math.min(deltaMs, 100) / 1000;
     this.elapsed += dt;
 
-    this.player.pos = { x: this.playerBody.center.x, y: this.playerBody.center.y };
-    const aim = (this.aimPoint = this.currentAim());
+    this.forEachPlayer((p) => {
+      p.char.pos = { x: p.body.center.x, y: p.body.center.y };
+      p.aimPoint = this.currentAim();
+    });
+    const aim = this.aimPoint; // the first player's: the camera still follows them
     for (const e of this.enemies) e.guard.char.pos = { x: e.body.center.x, y: e.body.center.y };
     if (this.hostage) this.hostage.char.pos = { x: this.hostage.body.center.x, y: this.hostage.body.center.y };
     for (const c of this.allCharacters()) {
@@ -1448,15 +1648,15 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
-    this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
-
-    if (this.mode === 'range') {
-      // Unlimited ammo: the reserve is topped up as you shoot.
-      for (const g of Object.values(this.guns)) g.gun.reserve = Math.max(g.gun.reserve, CONFIG.range.rounds);
-    }
-    if (this.player.alive && this.player.downFor <= 0) this.updatePlayer(dt, aim);
-    else if (this.player.alive) this.playerBody.setVelocity(0, 0);
-    else this.playerBody.setVelocity(0, 0);
+    this.forEachPlayer((p) => {
+      p.meleeCooldown = Math.max(0, p.meleeCooldown - dt);
+      if (this.mode === 'range') {
+        // Unlimited ammo: the reserve is topped up as you shoot.
+        for (const g of Object.values(p.guns)) g.gun.reserve = Math.max(g.gun.reserve, CONFIG.range.rounds);
+      }
+      if (p.char.alive && p.char.downFor <= 0) this.updatePlayer(dt, p.aimPoint);
+      else p.body.setVelocity(0, 0);
+    });
 
     // Slow motion: the world runs slower, you do not.
     this.slowCooldown = Math.max(0, this.slowCooldown - dt);
@@ -1495,8 +1695,10 @@ export class GameScene extends Phaser.Scene {
     this.updatePickups();
     this.noises = this.noises.filter((n) => (n.age += deltaMs) < CONFIG.noise.debugDisplayMs);
 
-    this.playerView.setPosition(this.player.pos.x, this.player.pos.y);
-    this.playerView.setRotation(this.player.facing + this.swayNow());
+    this.forEachPlayer((p) => {
+      p.view.setPosition(p.char.pos.x, p.char.pos.y);
+      p.view.setRotation(p.char.facing + this.swayNow());
+    });
     // Aiming pushes the camera further along your aim; scopes push it further still.
     const held = this.held;
     const look = this.aimT > 0 && held ? CONFIG.camera.aimLookAhead + (CONFIG.firearms.aimLook * (1 + held.stats.zoom) - CONFIG.camera.aimLookAhead) * this.aimT : CONFIG.camera.aimLookAhead;
@@ -1514,7 +1716,7 @@ export class GameScene extends Phaser.Scene {
     this.drawBodyDiagram();
     this.drawMap();
     this.drawModifiers(dt);
-    this.drawCrosshair(aim);
+    this.forEachPlayer((p) => this.drawCrosshair(p.aimPoint));
     this.updateHud();
     this.checkEnd();
     if (this.debugVisible) this.drawDebug();
@@ -1761,7 +1963,7 @@ export class GameScene extends Phaser.Scene {
 
   protected allCharacters(): Character[] {
     return [
-      this.player,
+      ...this.players.map((p) => p.char),
       ...this.enemies.map((e) => e.guard.char),
       ...this.civilians.map((c) => c.civ.char),
       ...(this.hostage ? [this.hostage.char] : []),

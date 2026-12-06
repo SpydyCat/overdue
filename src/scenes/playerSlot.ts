@@ -1,0 +1,70 @@
+// Everything that belongs to one player in a mission: their body, their guns and gadget, how they
+// are moving and aiming, their physics body and sprite, and the controls they use. The mission
+// scene holds a list of these (one in single player, two in local co-op).
+import type Phaser from 'phaser';
+import type { Character } from '../logic/character';
+import type { Kit } from '../logic/kit';
+import type { Vec2 } from '../logic/movement';
+import type { WeaponSlot } from '../logic/weapons';
+import { PadReader } from '../ui/controls';
+import type { PlayerGun } from './GameScene';
+
+export class PlayerSlot {
+  /** Their body: position, facing, wounds, armor. Made in createPlayer. */
+  char!: Character;
+  /** Run mode: their weapons, ammo and armor. */
+  kit: Kit | null = null;
+  guns: Partial<Record<WeaponSlot, PlayerGun>> = {};
+  hand: WeaponSlot = 'secondary';
+  sneaking = false;
+  sprinting = false;
+  aimT = 0; // 0..1, how settled the aim is while aiming down sights
+  stillFor = 0; // s standing still (bipods)
+  stepTimer = 0;
+  meleeCooldown = 0;
+  armorPen = { speedMul: 1, noiseMul: 1, swayMul: 1 };
+  beamPoly: Vec2[] | null = null; // flashlight beam this frame
+  visionPoly: Vec2[] | null = null; // what they can see this frame
+  shotBuffer = 0; // s left in which a trigger press still fires once the gun can
+  decoys = 0;
+  dressingUsed = false;
+  /** The gadget slot: what is in it, uses left this mission, and consumables used. */
+  gadget: string | null = null;
+  gadgetLeft = 0;
+  gadgetUsed = 0;
+  taserCooldown = 0;
+  medHold = 0; // s the gadget button has been held with a medkit
+  blindFor = 0; // s left dazzled by a flashbang
+  hasRevive = false; // run mode: a single-use revive in the pocket
+  usedRevive = false;
+  holdTime = 0; // s the use button has been held on the current interaction (planting, untying)
+
+  // Physics and drawing (made in createPlayer / create).
+  proxy!: Phaser.GameObjects.Arc;
+  body!: Phaser.Physics.Arcade.Body;
+  view!: Phaser.GameObjects.Container;
+  gfx!: Phaser.GameObjects.Graphics;
+  crosshair!: Phaser.GameObjects.Graphics;
+
+  // Controls.
+  /** Reads the keyboard and mouse (through the scene's KbMouse). */
+  keyboard: boolean;
+  pad: PadReader;
+  padAim = false; // true once the pad has been used to aim; moving the mouse hands it back
+  padAimAngle = 0;
+  aimPoint: Vec2 = { x: 0, y: 0 }; // where they aim this frame, in world space
+
+  /**
+   * @param index 0 for the first player.
+   * @param keyboard whether this player uses the keyboard and mouse.
+   * @param padIndex the pad they use, or null for the first one connected.
+   */
+  constructor(
+    readonly index: number,
+    keyboard = true,
+    padIndex: number | null = null,
+  ) {
+    this.keyboard = keyboard;
+    this.pad = new PadReader(padIndex);
+  }
+}
