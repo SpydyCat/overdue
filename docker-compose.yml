@@ -1,0 +1,23 @@
+# The Overdue server on the home server (QNAP Container Station). See docs/DEPLOY.md.
+# Players open http://<server address>:8787
+services:
+  overdue:
+    build: .
+    image: overdue:latest
+    container_name: overdue
+    restart: unless-stopped
+    ports:
+      - "8787:8787" # host:container. Change the left number if 8787 is taken on the NAS.
+    volumes:
+      - overdue-data:/data # accounts and cloud saves
+    environment:
+      - PORT=8787
+      - OVERDUE_DB=/data/accounts.db
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  overdue-data:

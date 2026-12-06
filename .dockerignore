@@ -1,0 +1,10 @@
+node_modules
+dist
+data
+Assets
+.git
+.vscode
+.claude
+*.log
+*.tar
+accounts.db*
