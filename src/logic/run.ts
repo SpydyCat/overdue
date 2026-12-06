@@ -32,6 +32,14 @@ export interface RunConfig {
   dayCaps?: readonly DayCap[];
   /** How many guards a contract's building would have. Lets the board keep early jobs small. */
   guardCount?: (seed: SeedInfo) => number;
+  /** Two-player runs: what a death costs, and the second mouth to feed. */
+  coop?: CoopRunConfig;
+}
+
+export interface CoopRunConfig {
+  deathMedicalBill: number; // charged to the shared cash when a player bleeds out but the job goes on
+  upkeepShare: number; // the partner's living costs, as a share of cfg.upkeep
+  shop: ShopConfig; // the starter kit a player comes back with after losing theirs
 }
 
 /** The board's limits from `fromDay` until the next cap takes over. */
@@ -148,7 +156,31 @@ export interface RunState {
   history: DayRecord[];
   daily: string | null; // the date, for a daily-seed run
   standing: Standing; // faction reputation
+  /** A two-player run: player 2's gear and wounds. Cash, rent, heat and standing are shared. */
+  coop?: CoopRun | null;
 }
+
+export interface CoopRun {
+  partner: { kit: Kit; wounds: CarriedWounds };
+}
+
+/** Player `who`'s kit (0 = player 1, 1 = the co-op partner). */
+export function kitOf(run: RunState, who: number): Kit {
+  return who > 0 && run.coop ? run.coop.partner.kit : run.kit;
+}
+
+/** Player `who`'s carried wounds. */
+export function woundsOf(run: RunState, who: number): CarriedWounds {
+  return who > 0 && run.coop ? run.coop.partner.wounds : (run.wounds ?? noCarriedWounds());
+}
+
+function setWounds(run: RunState, who: number, w: CarriedWounds): void {
+  if (who > 0 && run.coop) run.coop.partner.wounds = w;
+  else run.wounds = w;
+}
+
+/** How many players the run is for. */
+export const runPlayers = (run: RunState): number => (run.coop ? 2 : 1);
 
 /** Wound points that last between missions. */
 export interface CarriedWounds {
@@ -170,6 +202,8 @@ export interface MissionOutcome {
   heat?: number; // heat this mission drew
   aborted?: boolean; // left at the exit before finishing: partial pay
   usedRevive?: boolean;
+  /** Co-op: how player 2 came out of it (died = bled out or finished off). */
+  partner?: { died: boolean; wounds?: CarriedWounds };
 }
 
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
@@ -265,6 +299,7 @@ export function newRun(
   cfg: RunConfig,
   payMul: (d: DifficultyCode) => number,
   shop: ShopConfig,
+  players = 1,
 ): RunState {
   return {
     version: 2,
@@ -288,6 +323,7 @@ export function newRun(
     history: [],
     daily: null,
     standing: newStanding(),
+    coop: players > 1 ? { partner: { kit: newKit(shop), wounds: noCarriedWounds() } } : null,
   };
 }
 
@@ -318,6 +354,9 @@ export function finishMission(
   if (!c) throw new Error('no active contract');
   run.active = null;
   if (outcome.usedRevive) run.revive = false;
+  // Co-op: the run only ends if nobody came back. One death costs that player's kit and a bill.
+  const coop = run.coop && outcome.partner ? outcome.partner : null;
+  const allDead = outcome.died && (!coop || coop.died);
   const kills = outcome.conduct ? outcome.conduct.combatantKills + outcome.conduct.civilianKills + outcome.conduct.executions : 0;
   run.history = [
     ...(run.history ?? []),
@@ -327,15 +366,24 @@ export function finishMission(
       difficulty: c.seed.difficulty,
       params: c.seed.params,
       client: c.client,
-      result: outcome.died ? 'died' : outcome.success ? 'done' : outcome.aborted ? 'aborted' : 'failed',
+      result: allDead ? 'died' : outcome.success ? 'done' : outcome.aborted ? 'aborted' : 'failed',
       payout: outcome.payout,
       kills,
     },
   ];
-  if (outcome.died) {
+  if (allDead) {
     run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1 };
-    addLog(run, `Day ${run.day}: killed on the job.`, cfg);
+    addLog(run, `Day ${run.day}: ${coop ? 'both killed' : 'killed'} on the job.`, cfg);
     return;
+  }
+  if (coop) {
+    [outcome.died, coop.died].forEach((died, who) => {
+      if (died) {
+        loseKit(run, who, cfg);
+        addLog(run, `Day ${run.day}: P${who + 1} bled out. Patched up for ${money(cfg.coop?.deathMedicalBill ?? 0)}; their kit is gone.`, cfg);
+      }
+    });
+    if (!coop.died && coop.wounds) run.coop!.partner.wounds = { ...coop.wounds };
   }
   let shift = 0;
   if (outcome.conduct && morality) shift = scaleShift(outcome.conduct, outcome.success, morality);
@@ -352,7 +400,7 @@ export function finishMission(
       addLog(run, `Day ${run.day}: word gets around (${side}).`, cfg);
     }
   }
-  if (outcome.wounds) run.wounds = { ...outcome.wounds };
+  if (outcome.wounds && !outcome.died) run.wounds = { ...outcome.wounds };
   if (outcome.heat && cfg.heat) {
     const added = Math.min(cfg.heat.maxPerMission, outcome.heat);
     run.heat = Math.min(cfg.heat.max, (run.heat ?? 0) + added);
@@ -423,8 +471,10 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
     if (who) {
       const lost = Math.min(Math.max(0, run.cash), rng.int(fc.hitCash[0], fc.hitCash[1]));
       run.cash -= lost;
-      const w = run.wounds ?? noCarriedWounds();
-      run.wounds = { ...w, arm: w.arm + rng.int(0, fc.hitWounds[1]), leg: w.leg + rng.int(fc.hitWounds[0], fc.hitWounds[1]) };
+      for (let who = 0; who < runPlayers(run); who++) {
+        const w = woundsOf(run, who);
+        setWounds(run, who, { ...w, arm: w.arm + rng.int(0, fc.hitWounds[1]), leg: w.leg + rng.int(fc.hitWounds[0], fc.hitWounds[1]) });
+      }
       addLog(run, `Day ${run.day}: the ${FACTION_BY_ID[who].name} sent men to your door. Lost ${money(lost)}, hurt.`, cfg);
     }
   }
@@ -437,8 +487,21 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
 
 /** Food, transport, phone; untreated wounds add painkillers. */
 export function dailyUpkeep(run: RunState, cfg: RunConfig): number {
-  const w = run.wounds ?? noCarriedWounds();
-  return cfg.upkeep + cfg.upkeepPerWound * (w.arm + w.leg + w.torso + (w.stomach ?? 0));
+  const points = (w: CarriedWounds) => w.arm + w.leg + w.torso + (w.stomach ?? 0);
+  let cost = cfg.upkeep + cfg.upkeepPerWound * points(run.wounds ?? noCarriedWounds());
+  if (run.coop) cost += cfg.upkeep * (cfg.coop?.upkeepShare ?? 1) + cfg.upkeepPerWound * points(run.coop.partner.wounds);
+  return Math.round(cost * 100) / 100;
+}
+
+/** Co-op: a player who bled out comes back next day with a starter kit, no wounds, and a bill. */
+function loseKit(run: RunState, who: number, cfg: RunConfig): void {
+  const fresh = cfg.coop ? newKit(cfg.coop.shop) : null;
+  if (fresh) {
+    if (who > 0 && run.coop) run.coop.partner.kit = fresh;
+    else run.kit = fresh;
+  }
+  setWounds(run, who, noCarriedWounds());
+  run.cash -= cfg.coop?.deathMedicalBill ?? 0;
 }
 
 /** Pay the clinic to treat wound points. */
@@ -447,14 +510,16 @@ export function treatWounds(
   zone: keyof CarriedWounds,
   points: number,
   pricePerPoint: number,
+  who = 0,
 ): { ok: true } | { ok: false; reason: string } {
-  const have = run.wounds[zone] ?? 0;
+  const wounds = woundsOf(run, who);
+  const have = wounds[zone] ?? 0;
   const n = Math.min(points, have);
   if (n <= 0) return { ok: false, reason: 'Nothing to treat' };
   const cost = n * pricePerPoint;
   if (run.cash < cost) return { ok: false, reason: `Not enough cash (${money(cost)})` };
   run.cash -= cost;
-  run.wounds = { ...run.wounds, [zone]: have - n };
+  setWounds(run, who, { ...wounds, [zone]: have - n });
   return { ok: true };
 }
 

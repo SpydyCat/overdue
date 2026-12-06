@@ -3,9 +3,12 @@ import { applyGrade } from '../ui/look';
 import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
-import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, money, rentAmount, treatWounds, type RunState } from '../logic/run';
+import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, kitOf, money, rentAmount, runPlayers, treatWounds, woundsOf, type RunState } from '../logic/run';
+import { coopPayMul } from '../logic/coop';
+import { coopSession, setCoopSession } from '../ui/coopSession';
+import { openCoopJoin } from '../ui/coopJoin';
 import { formatSeed } from '../logic/seed';
-import { loadBest, loadRun, saveRun } from '../ui/runStore';
+import { loadBest, loadRun, RUN_CFG, saveRun } from '../ui/runStore';
 import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
@@ -34,7 +37,7 @@ const DIFF_COLOR: Record<string, string> = { RKE: '#8fd0ff', ESY: '#6fdc6f', MDM
 const DIFF_CARD: Record<string, UiPiece> = { RKE: 'cardGreen', ESY: 'cardGreen', MDM: 'cardYellow', HRD: 'cardRed', VTR: 'cardRed', PSB: 'cardRed' };
 const UI = CONFIG.look.ui;
 
-type Panel = 'board' | 'clinic' | 'notes';
+type Panel = 'board' | 'clinic' | 'notes' | 'who';
 
 /** Where you were standing in the flat, so coming back from a screen or a mission keeps your spot. */
 let lastSpot: Vec2 | null = null;
@@ -48,6 +51,8 @@ export class HubScene extends WalkScene {
   private panel: Panel | null = null;
   private panelObjs: Phaser.GameObjects.GameObject[] = [];
   private hudObjs: Phaser.GameObjects.GameObject[] = [];
+  /** Co-op: the workbench tab waiting for "whose kit?". */
+  private benchTab: Tab = 'primary';
 
   constructor() {
     super('Hub');
@@ -75,13 +80,15 @@ export class HubScene extends WalkScene {
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
-    const onBoard = (f: () => void) => () => this.panel === 'board' && f();
-    kb.addKey(K.ONE).on('down', onBoard(() => this.take(0)));
-    kb.addKey(K.TWO).on('down', onBoard(() => this.take(1)));
-    kb.addKey(K.THREE).on('down', onBoard(() => this.take(2)));
-    kb.addKey(K.LEFT).on('down', onBoard(() => this.select((this.selected + 2) % 3)));
-    kb.addKey(K.RIGHT).on('down', onBoard(() => this.select((this.selected + 1) % 3)));
-    kb.addKey(K.ENTER).on('down', onBoard(() => this.take(this.selected)));
+    // The board and the co-op "whose kit?" chooser are both a row of cards.
+    const onCards = (f: () => void) => () => (this.panel === 'board' || this.panel === 'who') && f();
+    const n = () => this.cards.length || 1;
+    kb.addKey(K.ONE).on('down', onCards(() => this.pick(0)));
+    kb.addKey(K.TWO).on('down', onCards(() => this.pick(1)));
+    kb.addKey(K.THREE).on('down', onCards(() => this.pick(2)));
+    kb.addKey(K.LEFT).on('down', onCards(() => this.select((this.selected + n() - 1) % n())));
+    kb.addKey(K.RIGHT).on('down', onCards(() => this.select((this.selected + 1) % n())));
+    kb.addKey(K.ENTER).on('down', onCards(() => this.pick(this.selected)));
   }
 
   protected closeScreen(): void {
@@ -90,7 +97,7 @@ export class HubScene extends WalkScene {
 
   /** Pad A takes the selected contract on the board; on other panels it steps away. */
   protected padAccept(): BridgeKey | null {
-    return this.panel === 'board' ? 'enter' : this.panel ? 'e' : null;
+    return this.panel === 'board' || this.panel === 'who' ? 'enter' : this.panel ? 'e' : null;
   }
 
   protected use(s: Station): void {
@@ -101,13 +108,13 @@ export class HubScene extends WalkScene {
         this.openPanel(s.id);
         break;
       case 'workbench':
-        this.openBench('primary');
+        this.chooseBench('primary');
         break;
       case 'presets':
-        this.openBench('presets');
+        this.chooseBench('presets');
         break;
       case 'pawn':
-        this.openBench('pawn');
+        this.openBench('pawn', 0); // the shark lends to the household
         break;
       case 'door':
         this.scene.start('Menu');
@@ -120,7 +127,8 @@ export class HubScene extends WalkScene {
     if (s.id === 'board') return `${run.board.length} jobs today`;
     if (s.id === 'pawn' && run.debt) return `owe ${money(run.debt.owed)}`;
     if (s.id === 'clinic') {
-      const hurt = (Object.keys(MEDICAL) as MedicalZone[]).filter((z) => (run.wounds[z] ?? 0) > 0).length;
+      let hurt = 0;
+      for (let who = 0; who < runPlayers(run); who++) hurt += (Object.keys(MEDICAL) as MedicalZone[]).filter((z) => (woundsOf(run, who)[z] ?? 0) > 0).length;
       return hurt ? `${hurt} wound${hurt > 1 ? 's' : ''} to treat` : '';
     }
     return '';
@@ -158,19 +166,33 @@ export class HubScene extends WalkScene {
       this.add.rectangle(W / 2, 30, W, 60, 0x0e0f12, 0.92);
       this.heading(20, 10, `DAY ${run.day}`, 26, '#ffffff');
       text(22, 40, `Cash ${money(run.cash)}`, 14, run.cash < 0 ? '#ff6b6b' : '#8fe388');
-      text(150, 42, `living ${money(dailyUpkeep(run, CONFIG.run))}/day`, 11, '#7c8491');
+      text(150, 42, `living ${money(dailyUpkeep(run, RUN_CFG))}/day`, 11, '#7c8491');
 
-      // Kit summary in the middle.
-      const carried = loadoutRounds(run.kit);
-      const gun = (w: WeaponSlot) => {
-        const s = kitStats(run.kit, w);
-        return `${SLOT_LABEL[w]} ${s.caliber.name} ${AMMO_VARIANTS[s.ammo].short} (${carried[w]})`;
+      // Kit summary in the middle (one line per player in co-op).
+      const kitLines = (who: number) => {
+        const kit = kitOf(run, who);
+        const carried = loadoutRounds(kit);
+        const gun = (w: WeaponSlot) => {
+          const s = kitStats(kit, w);
+          return `${SLOT_LABEL[w]} ${s.caliber.name} ${AMMO_VARIANTS[s.ammo].short} (${carried[w]})`;
+        };
+        const armor = wornArmor(kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
+        const gk = kit.gadget;
+        const gadget = gk ? `${GADGET[gk].name}${GADGET[gk].consumable ? ` x${kit.gadgets?.[gk] ?? 0}` : ''}` : 'no gadget';
+        return [`${gun('primary')}  ·  ${gun('secondary')}`, `${armor}  ·  ${gadget}`];
       };
-      const armor = wornArmor(run.kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
-      const gk = run.kit.gadget;
-      const gadget = gk ? `${GADGET[gk].name}${GADGET[gk].consumable ? ` x${run.kit.gadgets?.[gk] ?? 0}` : ''}` : 'no gadget';
-      text(260, 12, `${gun('primary')}  ·  ${gun('secondary')}`, 11, '#8b93a1');
-      text(260, 27, `${armor}  ·  ${gadget}${run.revive ? '  ·  revive ready' : ''}`, 11, '#8b93a1');
+      if (run.coop) {
+        const cut = (s: string) => (s.length > 74 ? s.slice(0, 73) + '…' : s);
+        [0, 1].forEach((who) => {
+          const [guns, rest] = kitLines(who);
+          text(260, 6 + who * 15, `P${who + 1}`, 11, CONFIG.coop.hudColors[who]);
+          text(282, 6 + who * 15, cut(`${guns}  ·  ${rest}`), 10, '#8b93a1');
+        });
+      } else {
+        const [guns, rest] = kitLines(0);
+        text(260, 12, guns, 11, '#8b93a1');
+        text(260, 27, `${rest}${run.revive ? '  ·  revive ready' : ''}`, 11, '#8b93a1');
+      }
       const last = run.log[run.log.length - 1];
       if (last) text(260, 42, last.length > 62 ? last.slice(0, 61) + '…' : last, 11, '#d8dde6');
 
@@ -199,8 +221,9 @@ export class HubScene extends WalkScene {
       const { width: W, height: H } = CONFIG.view;
       // Dim the flat; a click outside the panel closes it.
       this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.55).setInteractive().on('pointerdown', () => this.closePanel());
-      ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes() })[p]();
-      this.text(W / 2, H - 18, p === 'board' ? '1-3 or click to take a contract  ·  E / Esc to step away' : 'E / Esc to step away', 11, '#8b93a1').setOrigin(0.5);
+      ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes(), who: () => this.drawWho() })[p]();
+      const hint = p === 'board' ? '1-3 or click to take a contract  ·  E / Esc to step away' : p === 'who' ? '1-2 or click: whose kit  ·  E / Esc to step away' : 'E / Esc to step away';
+      this.text(W / 2, H - 18, hint, 11, '#8b93a1').setOrigin(0.5);
     });
   }
 
@@ -242,7 +265,7 @@ export class HubScene extends WalkScene {
       const type = missionType(c.seed.mission);
       text(x + 14, y + 5, c.shark ? `${i + 1}  THE SHARK'S JOB` : `${i + 1}`, 12, '#d8dde6');
       text(x + 14, y + 30, type.name, 18, '#ffffff');
-      const site = buildingFor(c.seed);
+      const site = buildingFor(c.seed, runPlayers(run));
       text(x + 14, y + 56, `${c.client} · ${site.typeName}`, 12, '#8b93a1');
       if (c.faction && c.target) {
         const target = FACTION_BY_ID[c.target];
@@ -250,7 +273,7 @@ export class HubScene extends WalkScene {
       }
       if (c.seed.params.length) text(x + cw - 14, y + 5, c.seed.params.map((p) => MISSION_PARAMS[p]).join(' · '), 11, '#ffb870').setOrigin(1, 0);
       text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
-      text(x + 14, y + 114, money(c.fee), 22, '#8fe388');
+      text(x + 14, y + 114, money(Math.round(c.fee * coopPayMul(runPlayers(run), CONFIG.coop.scaling))), 22, '#8fe388');
       text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
       text(x + cw - 14, y + 184, `${site.size} site`, 11, '#8b93a1').setOrigin(1, 0);
       // Recon: buy intel on this job before taking it.
@@ -288,16 +311,17 @@ export class HubScene extends WalkScene {
     const x0 = 270;
     const w = 420;
     const zones = Object.keys(MEDICAL) as MedicalZone[];
-    const hurt = zones.filter((z) => (run.wounds[z] ?? 0) > 0);
+    // Every wound to treat, for each player (co-op: both).
+    const hurt = [...Array(runPlayers(run)).keys()].flatMap((who) => zones.filter((z) => (woundsOf(run, who)[z] ?? 0) > 0).map((z) => ({ who, z })));
     this.panelBox(x0, 130, w, 80 + Math.max(1, hurt.length) * 34);
     this.heading(x0 + 18, 146, 'MEDICINE CABINET');
     text(x0 + 18, 166, 'A doctor who asks no questions, by appointment.', 11, '#7c8491');
     if (!hurt.length) text(x0 + 18, 192, 'No wounds. Keep it that way.', 12, '#7c8491');
-    hurt.forEach((z, k) => {
-      const pts = run.wounds[z];
+    hurt.forEach(({ who, z }, k) => {
+      const pts = woundsOf(run, who)[z];
       const m = MEDICAL[z];
       const y = 190 + k * 34;
-      text(x0 + 18, y, `${m.name}: ${pts} pt${pts === 1 ? '' : 's'}`, 12, '#ffd34d');
+      text(x0 + 18, y, `${run.coop ? `P${who + 1} ` : ''}${m.name}: ${pts} pt${pts === 1 ? '' : 's'}`, 12, '#ffd34d');
       text(x0 + 18, y + 14, m.effect, 10, '#7c8491');
       const price = m.perPoint * pts;
       const b = uiBox(this, 'chip', x0 + w - 70, y + 10, 104, 22, run.cash >= price ? UI.chipOn : UI.chip);
@@ -305,7 +329,7 @@ export class HubScene extends WalkScene {
       if (run.cash >= price) {
         b.setInteractive({ useHandCursor: true });
         b.on('pointerdown', () => {
-          if (treatWounds(run, z, pts, m.perPoint).ok) {
+          if (treatWounds(run, z, pts, m.perPoint, who).ok) {
             sfx.cash();
             this.refresh();
           }
@@ -356,14 +380,54 @@ export class HubScene extends WalkScene {
     });
   }
 
-  /** The weapon maker (an HTML overlay). Afterwards the status bar shows the new cash and kit. */
-  private openBench(tab: Tab): void {
+  /** Co-op: ask whose kit first. Solo: straight to the bench. */
+  private chooseBench(tab: Tab): void {
+    if (!this.run.coop) return this.openBench(tab, 0);
+    this.benchTab = tab;
+    this.selected = 0;
+    this.openPanel('who');
+  }
+
+  private drawWho(): void {
+    const { width: W } = CONFIG.view;
+    const cw = 260;
+    const gap = 20;
+    const x0 = (W - (cw * 2 + gap)) / 2;
+    this.panelBox(x0 - 16, 150, cw * 2 + gap + 32, 170);
+    this.heading(x0, 162, this.benchTab === 'presets' ? 'WHOSE LOADOUT?' : 'WHOSE KIT?');
+    [0, 1].forEach((who) => {
+      const x = x0 + who * (cw + gap);
+      const kit = kitOf(this.run, who);
+      const card = uiBox(this, 'cardGreen', x + cw / 2, 250, cw, 110, UI.card).setInteractive({ useHandCursor: true });
+      this.text(x + 14, 205, `${who + 1}`, 12, '#d8dde6');
+      this.text(x + 14, 226, `Player ${who + 1}`, 18, CONFIG.coop.hudColors[who]);
+      const armor = wornArmor(kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
+      this.text(x + 14, 254, `${kitStats(kit, 'primary').caliber.name} · ${kitStats(kit, 'secondary').caliber.name}`, 11, '#8b93a1');
+      this.text(x + 14, 270, armor.length > 34 ? armor.slice(0, 33) + '…' : armor, 11, '#8b93a1');
+      card.on('pointermove', () => this.selected !== who && this.select(who));
+      card.on('pointerdown', () => this.pick(who));
+      this.cards.push(card);
+    });
+    this.select(Math.min(this.selected, 1));
+  }
+
+  /** A card was chosen: a contract on the board, or a player on "whose kit?". */
+  private pick(i: number): void {
+    if (this.panel === 'who') {
+      if (i > 1) return;
+      this.closePanel();
+      this.openBench(this.benchTab, i);
+    } else this.take(i);
+  }
+
+  /** The weapon maker (an HTML overlay), for player `who`'s kit; cash is shared. */
+  private openBench(tab: Tab, who: number): void {
     const kb = this.input.keyboard!;
     kb.enabled = false;
     this.input.enabled = false;
     this.busy = true;
     openWorkbench(
-      { kit: this.run.kit, wallet: this.run, run: this.run },
+      { kit: kitOf(this.run, who), wallet: this.run, run: this.run },
       () => saveRun(this.run),
       () => {
         kb.enabled = true;
@@ -378,7 +442,7 @@ export class HubScene extends WalkScene {
 
   /** Guard recon: how many, who they are, and the best armor among them. */
   private guardIntel(seed: SeedInfo): string[] {
-    const b = buildingFor(seed);
+    const b = buildingFor(seed, runPlayers(this.run));
     const kit = ENEMY_KITS[seed.difficulty];
     const tiers = [...new Set(b.data.guards.map((g) => g.tier).filter(isTier))];
     const weaponIds = tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isSidearmPreset)) : kit.weapons;
@@ -402,9 +466,25 @@ export class HubScene extends WalkScene {
 
   private take(i: number): void {
     if (!this.run.board[i]) return;
+    // A co-op run needs both players' controls; after a reload, ask again before the job.
+    if (this.run.coop && !coopSession()) {
+      this.closePanel();
+      this.busy = true;
+      this.input.enabled = false;
+      openCoopJoin((players) => {
+        setCoopSession(players);
+        this.time.delayedCall(0, () => {
+          this.input.enabled = true;
+          this.busy = false;
+          if (players) this.take(i);
+        });
+      });
+      return;
+    }
     const c = acceptContract(this.run, i);
     saveRun(this.run); // saved with the contract active, so quitting mid-mission counts as walking away
     lastDay = -1; // after the job you start the next day fresh
-    this.scene.start('Game', { seed: c.seed, mode: 'run', recon: this.run.recon[i] ?? [] });
+    const coop = this.run.coop ? (coopSession() ?? undefined) : undefined;
+    this.scene.start('Game', { seed: c.seed, mode: 'run', recon: this.run.recon[i] ?? [], coop });
   }
 }

@@ -23,6 +23,7 @@ export const RUN_CFG = {
   loan: CONFIG.loan,
   factions: CONFIG.factions,
   guardCount: (s: SeedInfo) => buildingFor(s).data.guards.length,
+  coop: { deathMedicalBill: CONFIG.coop.deathMedicalBill, upkeepShare: CONFIG.coop.upkeepShare, shop: CONFIG.shop },
 };
 
 export interface BestScore {
@@ -53,8 +54,8 @@ export function write(key: string, value: unknown): void {
 let current: RunState | null = null;
 onSavesReplaced(() => (current = null));
 
-export function startNewRun(): RunState {
-  current = newRun(baseCode(randomSeed()), RUN_CFG, payMul, CONFIG.shop);
+export function startNewRun(players = 1): RunState {
+  current = newRun(baseCode(randomSeed()), RUN_CFG, payMul, CONFIG.shop, players);
   saveRun(current);
   return current;
 }
@@ -98,6 +99,14 @@ export function loadRun(): RunState | null {
     current.standing ??= { lantern: 0, halberd: 0, exchange: 0 };
     // The rifle and pistol became one gun (and fixed barrels became profiles cut to length).
     migrateKit(current.kit);
+    current.coop ??= null;
+    if (current.coop) {
+      const p = current.coop.partner;
+      p.wounds ??= { arm: 0, leg: 0, torso: 0, stomach: 0 };
+      p.kit.gadgets ??= {};
+      p.kit.gadget ??= null;
+      migrateKit(p.kit);
+    }
   }
   return current;
 }

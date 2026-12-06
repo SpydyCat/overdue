@@ -86,3 +86,16 @@ export function framePoint(points: Vec2[]): Vec2 {
   const sum = points.reduce((a, p) => ({ x: a.x + p.x, y: a.y + p.y }), { x: 0, y: 0 });
   return { x: sum.x / points.length, y: sum.y / points.length };
 }
+
+/** How a contract grows with more players: more guards, better-armoured ones, bigger pay. */
+export interface CoopScaling {
+  guardsPerPlayer: number; // extra share of the guard count per player past the first
+  tierUpPerPlayer: number; // chance per player past the first that a guard is one tier tougher
+  payPerPlayer: number; // extra share of the fee per player past the first
+}
+
+const extra = (players: number) => Math.max(0, Math.floor(players) - 1);
+
+export const coopGuardMul = (players: number, s: CoopScaling): number => 1 + s.guardsPerPlayer * extra(players);
+export const coopTierUpChance = (players: number, s: CoopScaling): number => Math.min(1, s.tierUpPerPlayer * extra(players));
+export const coopPayMul = (players: number, s: CoopScaling): number => 1 + s.payPerPlayer * extra(players);

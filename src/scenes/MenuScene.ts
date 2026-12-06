@@ -15,6 +15,7 @@ import { finishRaid } from '../logic/extraction/run';
 import { loadXRun, saveXRun } from '../ui/extractionStore';
 import { openControlsScreen } from '../ui/controlsScreen';
 import { openCoopJoin } from '../ui/coopJoin';
+import { coopSession, setCoopSession } from '../ui/coopSession';
 import type { CoopPlayer } from './playerSlot';
 
 interface MenuItem {
@@ -43,6 +44,13 @@ export class MenuScene extends Phaser.Scene {
     preloadUi(this);
   }
 
+  /** The co-op submenu is the same scene with other rows. */
+  private sub: 'coop' | null = null;
+
+  init(data: { sub?: 'coop' }): void {
+    this.sub = data?.sub ?? null;
+  }
+
   create(): void {
     this.input.setDefaultCursor(UI_CURSOR);
     stopAllLoops();
@@ -61,9 +69,18 @@ export class MenuScene extends Phaser.Scene {
 
     const run = loadRun();
     const best = loadBest();
-    this.items = [
+    const coopItems: MenuItem[] = [
+      {
+        label: 'Co-op survival',
+        detail: `A new survival run for two: shared cash and rent, a kit each${run ? '  ·  ends the run in progress' : ''}`,
+        action: () => this.newGame(true),
+      },
+      { label: 'Co-op map', detail: 'One mission from a seed, for two', action: () => this.coopMap() },
+      { label: 'Back', detail: '', action: () => this.scene.restart({}) },
+    ];
+    this.items = this.sub === 'coop' ? coopItems : [
       ...(run
-        ? [{ label: 'Continue survival', detail: `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}`, action: () => this.continueGame() }]
+        ? [{ label: run.coop ? 'Continue co-op survival' : 'Continue survival', detail: `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}`, action: () => this.continueGame() }]
         : []),
       {
         label: 'Survival Mode',
@@ -81,7 +98,7 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.extraction(),
       },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
-      { label: 'Co-op map', detail: 'Two players, one screen: keyboard or controllers', action: () => this.coopMap() },
+      { label: 'Co-op', detail: 'Two players, one screen: keyboard or controllers', action: () => this.scene.restart({ sub: 'coop' }) },
       {
         label: 'Firing range',
         detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
@@ -250,14 +267,24 @@ export class MenuScene extends Phaser.Scene {
     this.scene.start('XHub');
   }
 
-  private newGame(): void {
+  private newGame(coop = false): void {
     if (loadRun() && this.time.now > this.confirmNewUntil) {
       this.confirmNewUntil = this.time.now + 3000;
-      this.say('You have a survival run in progress. Select Survival Mode again to abandon it.');
+      this.say(`You have a survival run in progress. Select ${coop ? 'Co-op survival' : 'Survival Mode'} again to abandon it.`);
       return;
     }
-    startNewRun();
-    this.scene.start('Hub');
+    if (!coop) {
+      setCoopSession(null);
+      startNewRun();
+      this.scene.start('Hub');
+      return;
+    }
+    // Both players pick their device first; the run starts once they have.
+    this.join((players) => {
+      setCoopSession(players);
+      startNewRun(2);
+      this.scene.start('Hub');
+    });
   }
 
   private continueGame(): void {
@@ -268,11 +295,19 @@ export class MenuScene extends Phaser.Scene {
     }
     // Quit in the middle of a job last time: that job counts as walked away from.
     if (run.active) abandonMission(run, RUN_CFG, payMul);
+    // A co-op run: the players say which devices are theirs (again, after a reload).
+    if (run.coop && !coopSession()) {
+      this.join((players) => {
+        setCoopSession(players);
+        continueRun(this, run);
+      });
+      return;
+    }
     continueRun(this, run);
   }
 
-  /** Two players join (each on their own device), then pick a map as for Play a map. */
-  private coopMap(): void {
+  /** The co-op join screen over the menu. `done` runs only if two players joined. */
+  private join(done: (players: CoopPlayer[]) => void): void {
     if (this.promptOpen) return;
     this.promptOpen = true;
     const kb = this.input.keyboard!;
@@ -280,16 +315,17 @@ export class MenuScene extends Phaser.Scene {
     kb.resetKeys();
     this.input.enabled = false;
     openCoopJoin((players) => {
-      if (!players) {
-        this.promptOpen = false;
-        kb.enabled = true;
-        kb.resetKeys();
-        this.time.delayedCall(0, () => (this.input.enabled = true));
-        return;
-      }
       this.promptOpen = false;
-      this.playMap(players);
+      if (players) return done(players);
+      kb.enabled = true;
+      kb.resetKeys();
+      this.time.delayedCall(0, () => (this.input.enabled = true));
     });
+  }
+
+  /** Two players join (each on their own device), then pick a map as for Play a map. */
+  private coopMap(): void {
+    this.join((players) => this.playMap(players));
   }
 
   /** Rebind keys and pad buttons. */

@@ -521,6 +521,10 @@ export const CONFIG = {
     palette2: { chest: 0xb08a3e, stomach: 0x94732f, arm: 0xc9a25a, leg: 0x4f4026, head: 0xc9ad8c },
     marks: [0xffffff, 0xffb74d], // crosshair and map dot per player
     hudColors: ['#7fd3ff', '#ffb74d'], // player labels
+    /** Contracts for two: more and tougher guards, more pay (see logic/coop.ts). */
+    scaling: { guardsPerPlayer: 0.5, tierUpPerPlayer: 0.3, payPerPlayer: 0.6 },
+    deathMedicalBill: 400, // a co-op run: bleeding out while your partner finishes the job
+    upkeepShare: 0.6, // the partner's living costs, as a share of run.upkeep (you share a flat)
   },
 
   /** Gamepads (standard mapping). Button layout lives in ui/controls.ts. */

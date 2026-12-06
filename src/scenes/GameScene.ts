@@ -19,7 +19,7 @@ import { SLOT_LABEL, WEAPON_SLOTS, computeStats, recipeBuild, starterBuild, weig
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { continueRun, loadRun, payMul, RUN_CFG } from '../ui/runStore';
-import { abandonMission, finishMission, modifierBonus } from '../logic/run';
+import { abandonMission, finishMission, kitOf, modifierBonus, woundsOf, type RunState } from '../logic/run';
 import {
   guardCanSee,
   isBroken,
@@ -39,7 +39,7 @@ import {
 import { visibleAreas, type HitResolution, type ZoneDef } from '../logic/body';
 import { makeCharacter, type Character } from '../logic/character';
 import { PlayerSlot, type CoopPlayer } from './playerSlot';
-import { anyoneStanding, bleed, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
+import { anyoneStanding, bleed, coopPayMul, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
 import { newEscort, updateEscort, type Escort } from '../logic/escort';
 import {
   brief,
@@ -580,8 +580,9 @@ export class GameScene extends Phaser.Scene {
 
   init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[]; coop?: CoopPlayer[] }): void {
     // Fresh slots each mission: the scene object itself is reused on restart. Co-op is for
-    // single maps for now; the keyboard player in co-op reads no pad (the pads belong to others).
-    this.coopSetup = data.coop && data.coop.length > 1 && (data.mode ?? 'single') === 'single' ? data.coop : null;
+    // single maps and co-op runs; the keyboard player in co-op reads no pad (the pads belong to others).
+    const coopMode = (data.mode ?? 'single') === 'single' || (data.mode === 'run' && !!loadRun()?.coop);
+    this.coopSetup = data.coop && data.coop.length > 1 && coopMode ? data.coop : null;
     this.players = this.coopSetup ? this.coopSetup.map((c, i) => new PlayerSlot(i, c.keyboard, c.keyboard ? -1 : c.pad)) : [new PlayerSlot(0)];
     this.me = this.players[0];
     this.guardTargets = new Map();
@@ -654,6 +655,9 @@ export class GameScene extends Phaser.Scene {
     this.drops = [];
     this.noises = [];
     this.kit = this.mode === 'run' ? (loadRun()?.kit ?? null) : this.mode === 'range' ? loadRangeKit() : null;
+    // A co-op run: each partner brings their own kit.
+    const run = this.mode === 'run' ? loadRun() : null;
+    for (const p of this.players) if (run && p.index > 0) p.kit = kitOf(run, p.index);
     this.guns = {};
     this.hand = 'secondary';
     this.sneaking = false;
@@ -767,7 +771,7 @@ export class GameScene extends Phaser.Scene {
 
   /** The map to play on. The raid scene builds a wasteland instead. */
   protected makeBuilding(): Building {
-    return this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed);
+    return this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed, this.players.length);
   }
 
   /** World art for the whole map. The raid scene builds it chunk by chunk instead. */
@@ -1103,7 +1107,8 @@ export class GameScene extends Phaser.Scene {
     const spawn = this.spawnFor(this.me.index);
     this.player = makeCharacter(id, 'player', spawn, 0, p.hitRadius, this.rng.range(0, Math.PI * 2), armorSet(worn));
     // Wounds you carry from earlier days, until the clinic treats them.
-    const carried = this.mode === 'run' ? loadRun()?.wounds : undefined;
+    const runNow = this.mode === 'run' ? loadRun() : null;
+    const carried = runNow ? woundsOf(runNow, this.me.index) : undefined;
     if (carried) {
       const w = this.player.wounds;
       w.arm = carried.arm;
@@ -1593,6 +1598,14 @@ export class GameScene extends Phaser.Scene {
     return u;
   }
 
+  /** Rounds, armor and gadgets each player used come off their own kit in the run. */
+  protected applyKitUsage(run: RunState): void {
+    for (const p of this.players) {
+      if (p.index > 0 && !run.coop) break;
+      this.as(p, () => applyUsage(kitOf(run, p.index), this.kitUsage()));
+    }
+  }
+
   /** Run mode, Esc: the first press warns, a second press soon after walks away from the job. */
   protected walkAway(): void {
     if (this.resultShown) return;
@@ -1603,7 +1616,7 @@ export class GameScene extends Phaser.Scene {
     }
     const run = loadRun();
     if (run?.active) {
-      applyUsage(run.kit, this.kitUsage()); // ammo spent is gone even if you walk away
+      this.applyKitUsage(run); // ammo spent is gone even if you walk away
       abandonMission(run, RUN_CFG, payMul);
     }
     if (run) continueRun(this, run);
@@ -1619,13 +1632,18 @@ export class GameScene extends Phaser.Scene {
     }
     const m = this.mission;
     const pay = this.missionPay();
-    applyUsage(run.kit, this.kitUsage());
+    this.applyKitUsage(run);
+    const carry = (c: Character) => ({ arm: c.wounds.arm, leg: c.wounds.leg, torso: c.wounds.torso, stomach: c.wounds.stomach });
+    // Co-op: anyone still on the floor when it ended did not make it out.
+    const died = (p: PlayerSlot) => !p.char.alive || p.down.out || p.down.downed;
+    const p2 = run.coop ? this.players[1] : undefined;
     finishMission(
       run,
-      { success: m.status === 'success', payout: pay.total, died: !this.player.alive, reason: m.failReason, conduct: this.finalConduct(),
-        aborted: this.aborted, usedRevive: this.usedRevive,
-        wounds: { arm: this.player.wounds.arm, leg: this.player.wounds.leg, torso: this.player.wounds.torso, stomach: this.player.wounds.stomach },
-        heat: this.missionHeat() },
+      { success: m.status === 'success', payout: pay.total, died: died(this.players[0]), reason: m.failReason, conduct: this.finalConduct(),
+        aborted: this.aborted, usedRevive: this.players[0].usedRevive,
+        wounds: carry(this.players[0].char),
+        heat: this.missionHeat(),
+        ...(p2 ? { partner: { died: died(p2), wounds: carry(p2.char) } } : {}) },
       RUN_CFG,
       payMul,
       CONFIG.morality,
@@ -3123,10 +3141,13 @@ export class GameScene extends Phaser.Scene {
     const payMulNow = CONFIG.difficulty[this.seed.difficulty].payMul;
     const bonus = modifierBonus(this.seed.params, CONFIG.modifiers.pay);
     if (this.aborted && this.player.alive) {
-      const fee = Math.round(contractFee(this.seed.mission, payMulNow, bonus) * CONFIG.safety.abortShare);
+      const fee = Math.round(contractFee(this.seed.mission, payMulNow, bonus) * CONFIG.safety.abortShare * coopPayMul(this.players.length, CONFIG.coop.scaling));
       return { fee, total: fee };
     }
-    return payout(this.mission, payMulNow, bonus);
+    const total = payout(this.mission, payMulNow, bonus);
+    // Two players: more guards, more pay.
+    const mul = coopPayMul(this.players.length, CONFIG.coop.scaling);
+    return mul === 1 ? total : { fee: Math.round(total.fee * mul), total: Math.round(total.total * mul) };
   }
 
   /** How much attention this job drew: kills, civilians, the alarm, loud shooting. */

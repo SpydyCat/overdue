@@ -13,6 +13,7 @@
 import type { BuildingTypeData } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
 import type { GuardSpawn, RoomData } from '../data/rooms';
+import { TIER_ORDER, type EnemyTierId } from '../data/enemyTiers';
 import { pickTier } from './enemyTier';
 import { Rng } from './rng';
 import { deriveSeed, formatSeed, type SeedInfo } from './seed';
@@ -93,6 +94,8 @@ export interface GenerateOptions {
   civ?: { chance: number; count: readonly [number, number] };
   types?: readonly BuildingTypeData[]; // building types to pick from (by the seed code)
   extraGuards?: { mul: number; add: number }; // the XGRD contract modifier
+  /** Co-op: more guards (guard count multiplier) and a chance each guard is one tier tougher. */
+  coop?: { guardMul: number; tierUp: number };
 }
 
 export function generateBuilding(
@@ -342,7 +345,7 @@ export function generateBuilding(
   const xg = seed.params.includes('XGRD') && opts.extraGuards ? opts.extraGuards : null;
   const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}${xg ? '-XGRD' : ''}`));
   const capped = Math.min(diff.maxGuards ?? Infinity, Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom)));
-  const count = Math.round(capped * (xg?.mul ?? 1)) + (xg?.add ?? 0);
+  const count = Math.round(capped * (xg?.mul ?? 1) * (opts.coop?.guardMul ?? 1)) + (xg?.add ?? 0);
   const postsIn = (rs: PlacedRoom[]) => [
     ...gRng.shuffle(rs.flatMap((r) => r.guardSpots.map((t) => ({ t, room: r.id })))),
     ...gRng.shuffle(rs.flatMap((r) => r.floor.filter((t) => !nearDoor(t)).map((t) => ({ t, room: r.id })))),
@@ -367,6 +370,14 @@ export function generateBuilding(
   if (diff.tiers) {
     const tRng = new Rng(deriveSeed(seed.base, `tiers-${seed.difficulty}`));
     for (const g of guards) g.tier = pickTier(diff.tiers, tRng);
+    // Co-op toughens guards from a separate stream, so solo buildings stay exactly the same.
+    if (opts.coop && opts.coop.tierUp > 0) {
+      const up = new Rng(deriveSeed(seed.base, `coop-tiers-${seed.difficulty}`));
+      for (const g of guards) {
+        const i = TIER_ORDER.indexOf(g.tier as EnemyTierId);
+        if (up.next() < opts.coop.tierUp && i >= 0 && i < TIER_ORDER.length - 1) g.tier = TIER_ORDER[i + 1];
+      }
+    }
   }
 
   grid[spawn[1]][spawn[0]] = 'P';
