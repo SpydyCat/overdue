@@ -265,10 +265,11 @@ export class LightMap {
   }
 
   /**
-   * Rebuild this frame's light: the fixed lights, a faint glow around you, a little light over what
-   * you can see (`view`) and your flashlight beam (`beam`). Polygons are in world space.
+   * Rebuild this frame's light: the fixed lights, a faint glow around each player (`you`), a little
+   * light over what they can see (`views`) and their flashlight beams (`beams`). Polygons are in
+   * world space.
    */
-  update(cam: Phaser.Cameras.Scene2D.Camera, dtMs: number, you: Vec2 | null, beam: Vec2[] | null, view: Vec2[] | null = null): void {
+  update(cam: Phaser.Cameras.Scene2D.Camera, dtMs: number, you: Vec2[], beams: Vec2[][], views: Vec2[][] = []): void {
     const L = CONFIG.look.lighting;
     const ts = CONFIG.tileSize;
     const vx = cam.worldView.x;
@@ -280,14 +281,16 @@ export class LightMap {
       this.glow.setDisplaySize(radius * 2, radius * 2).setAlpha(alpha).setTint(color);
       rt.draw(this.glow, p.x - vx, p.y - vy);
     };
-    if (you) disc(you, L.playerGlow * ts, L.playerGlowAlpha, 0xffffff);
+    for (const p of you) disc(p, L.playerGlow * ts, L.playerGlowAlpha, 0xffffff);
     const g = this.beam;
     g.clear();
-    if (view && view.length > 2) {
+    for (const view of views) {
+      if (view.length <= 2) continue;
       g.fillStyle(0xffffff, L.visionLight);
       g.fillPoints(view.map((p) => ({ x: p.x - vx, y: p.y - vy })), true);
     }
-    if (beam && beam.length > 2) {
+    for (const beam of beams) {
+      if (beam.length <= 2) continue;
       // Three nested cones, brighter towards you, so the beam fades with distance.
       const o = beam[0];
       for (const [reach, a] of [[1, 0.35], [0.7, 0.35], [0.4, 0.3]] as const) {

@@ -14,6 +14,8 @@ import { UI_CURSOR, UI_FONT } from '../data/art';
 import { finishRaid } from '../logic/extraction/run';
 import { loadXRun, saveXRun } from '../ui/extractionStore';
 import { openControlsScreen } from '../ui/controlsScreen';
+import { openCoopJoin } from '../ui/coopJoin';
+import type { CoopPlayer } from './playerSlot';
 
 interface MenuItem {
   label: string;
@@ -79,6 +81,7 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.extraction(),
       },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
+      { label: 'Co-op map', detail: 'Two players, one screen: keyboard or controllers', action: () => this.coopMap() },
       {
         label: 'Firing range',
         detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
@@ -268,6 +271,27 @@ export class MenuScene extends Phaser.Scene {
     continueRun(this, run);
   }
 
+  /** Two players join (each on their own device), then pick a map as for Play a map. */
+  private coopMap(): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    this.input.enabled = false;
+    openCoopJoin((players) => {
+      if (!players) {
+        this.promptOpen = false;
+        kb.enabled = true;
+        kb.resetKeys();
+        this.time.delayedCall(0, () => (this.input.enabled = true));
+        return;
+      }
+      this.promptOpen = false;
+      this.playMap(players);
+    });
+  }
+
   /** Rebind keys and pad buttons. */
   private controls(): void {
     if (this.promptOpen) return;
@@ -287,8 +311,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /** Ask for a seed. The box starts with a fresh random seed (or one from a shared link). */
-  private playMap(): void {
+  private playMap(coop?: CoopPlayer[]): void {
     if (this.promptOpen) return;
+    this.input.enabled = false; // the menu under the prompt must not take clicks
     this.promptOpen = true;
     const kb = this.input.keyboard!;
     kb.enabled = false;
@@ -301,13 +326,14 @@ export class MenuScene extends Phaser.Scene {
       submit: (text) => {
         const parsed = parseSeedString(text);
         if (!parsed.ok) return parsed.error;
-        this.time.delayedCall(0, () => this.scene.start('Game', { seed: parsed.seed }));
+        this.time.delayedCall(0, () => this.scene.start('Game', { seed: parsed.seed, coop }));
         return null;
       },
       close: () => {
         this.promptOpen = false;
         kb.enabled = true;
         kb.resetKeys();
+        this.time.delayedCall(0, () => (this.input.enabled = true));
       },
     });
   }

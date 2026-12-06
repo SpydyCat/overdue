@@ -511,6 +511,18 @@ export const CONFIG = {
     startVisible: false,
   },
 
+  /** Local co-op: two players on one screen. */
+  coop: {
+    bleedOutSeconds: 20, // a downed player dies after this long without help
+    reviveSeconds: 3, // a teammate holds use this long to get them up
+    reviveRadius: 1.6, // tiles
+    leash: { x: 720, y: 330 }, // px: furthest apart two players may get, so both stay on screen
+    /** Body colours for player 2 (player 1 keeps colors.player). */
+    palette2: { chest: 0xb08a3e, stomach: 0x94732f, arm: 0xc9a25a, leg: 0x4f4026, head: 0xc9ad8c },
+    marks: [0xffffff, 0xffb74d], // crosshair and map dot per player
+    hudColors: ['#7fd3ff', '#ffb74d'], // player labels
+  },
+
   /** Gamepads (standard mapping). Button layout lives in ui/controls.ts. */
   input: {
     stickDeadzone: 0.2, // radial, 0..1: smaller pushes count as centred
