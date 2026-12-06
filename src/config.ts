@@ -511,6 +511,16 @@ export const CONFIG = {
     startVisible: false,
   },
 
+  /** Gamepads (standard mapping). Button layout lives in ui/controls.ts. */
+  input: {
+    stickDeadzone: 0.2, // radial, 0..1: smaller pushes count as centred
+    triggerThreshold: 0.35, // 0..1: how far a trigger is pulled before it counts as pressed
+    padAimDistance: 150, // px: how far ahead of you the stick puts the crosshair
+    padAimDistanceAiming: 260, // px: further out while aiming down sights
+    menuRepeatDelay: 0.4, // s: holding a direction in a menu repeats after this...
+    menuRepeatEvery: 0.12, // s: ...and then this often
+  },
+
   /** The firing range (menu): build and test weapons for free. Layout in data/range.ts. */
   range: {
     rounds: 999, // reserve per gun, topped up as you shoot

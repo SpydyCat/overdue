@@ -9,6 +9,9 @@ export interface MoveInput {
   down: boolean;
   left: boolean;
   right: boolean;
+  /** Analog stick, each axis -1..1 (deadzone already applied). When set and non-zero it replaces
+   *  the keys, and a half-pushed stick walks at half speed. */
+  stick?: Vec2;
 }
 
 export interface MoveParams {
@@ -17,8 +20,13 @@ export interface MoveParams {
   deceleration: number;
 }
 
-/** Unit direction from WASD; diagonals are normalised so they are not faster. */
+/** Direction from WASD (unit length; diagonals are normalised so they are not faster) or from a stick (length 0..1). */
 export function inputDirection(input: MoveInput): Vec2 {
+  if (input.stick && (input.stick.x !== 0 || input.stick.y !== 0)) {
+    const len = Math.hypot(input.stick.x, input.stick.y);
+    const k = len > 1 ? 1 / len : 1; // never faster than a full push
+    return { x: input.stick.x * k, y: input.stick.y * k };
+  }
   const x = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const y = (input.down ? 1 : 0) - (input.up ? 1 : 0);
   const len = Math.hypot(x, y);

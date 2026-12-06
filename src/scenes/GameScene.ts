@@ -56,6 +56,8 @@ import {
 import { spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConfig, type RoundInfo } from '../logic/combat';
 import { hasLineOfSight, segmentCircle, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
+import { stickAimPoint } from '../logic/input';
+import { PAD, PadReader, type PadKeyMap } from '../ui/controls';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { Rng } from '../logic/rng';
@@ -1098,6 +1100,7 @@ export class GameScene extends Phaser.Scene {
       if (this.resultShown && this.mode === 'single') this.loadSeed(this.seed);
       else this.reload();
     });
+    this.input.on('pointermove', () => (this.padAim = false));
     if (this.mode === 'range') {
       kb.addKey(K.ESC).on('down', () => this.scene.start('Menu'));
       kb.addKey(K.TAB, true).on('down', () => this.openRangeBench());
@@ -1117,16 +1120,14 @@ export class GameScene extends Phaser.Scene {
     }
     // E opens doors, unless you are next to something to hold E on (planting, untying).
     this.keyE = kb.addKey(K.E);
-    this.keyE.on('down', () => {
-      if (!this.interaction()) this.toggleNearestDoor();
-    });
+    this.keyE.on('down', () => this.interactPressed());
     kb.addKey(K.ONE).on('down', () => this.draw('primary'));
     kb.addKey(K.TWO).on('down', () => this.draw('secondary'));
     kb.addKey(K.Q).on('down', () => this.draw(this.hand === 'primary' ? 'secondary' : 'primary'));
     kb.addKey(K.C).on('down', () => (this.sneaking = !this.sneaking));
     this.keySprint = kb.addKey(K.SHIFT);
     kb.addKey(K.B).on('down', () => this.toggleFireMode());
-    kb.addKey(K.V).on('down', () => this.bayonetStab());
+    kb.addKey(K.V).on('down', () => void this.bayonetStab());
     kb.addKey(K.K).on('down', () => this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb'));
     kb.addKey(K.F).on('down', () => this.useUpgrade('kick'));
     this.keyG = kb.addKey(K.G);
@@ -1135,10 +1136,7 @@ export class GameScene extends Phaser.Scene {
     kb.addKey(K.X).on('down', () => this.useUpgrade('pulse'));
     kb.addKey(K.Z).on('down', () => this.useUpgrade('slowmo'));
     kb.addKey(K.H).on('down', () => this.useUpgrade('dressing'));
-    kb.addKey(K.M).on('down', () => {
-      if (this.recon.includes('plans')) this.mapOpen = !this.mapOpen;
-      else this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'No floor plans (buy recon in the hub)', '#bbbbbb');
-    });
+    kb.addKey(K.M).on('down', () => this.toggleMap());
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (p.leftButtonDown()) this.shotBuffer = 0.12;
     });
@@ -1146,6 +1144,94 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected keySprint!: Phaser.Input.Keyboard.Key;
+
+  /** E, or A on a pad: hold-to-use if there is something to hold it on, else the nearest door. */
+  protected interactPressed(): void {
+    if (!this.interaction()) this.toggleNearestDoor();
+  }
+
+  protected toggleMap(): void {
+    if (this.recon.includes('plans')) this.mapOpen = !this.mapOpen;
+    else this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'No floor plans (buy recon in the hub)', '#bbbbbb');
+  }
+
+  // ---------------------------------------------------------------- gamepad
+
+  /** The first pad connected. Sticks and triggers are read in updatePlayer, buttons in readPad. */
+  protected pad = new PadReader();
+  /** True once the pad has been used to aim; moving the mouse hands the aim back. */
+  protected padAim = false;
+  protected padAimAngle = 0;
+  /** Where you are aiming this frame (mouse or stick), in world space. */
+  protected aimPoint: Vec2 = { x: 0, y: 0 };
+
+  /** Mission scenes read the pad themselves, so the menu bridge stays off. */
+  padKeys(): PadKeyMap | null {
+    return null;
+  }
+
+  /** Is the use button held (E or pad A)? */
+  protected interactHeld(): boolean {
+    return this.keyE.isDown || this.pad.held(PAD.A);
+  }
+
+  /**
+   * Pad buttons, once per frame. Layout: left stick move, right stick aim, RT fire, LT aim, LB
+   * sprint (hold), L3 sneak, A use / door, X reload, Y swap weapon, B bayonet or door kick,
+   * RB gadget, R3 fire mode, d-pad decoy / pulse / slow-mo / dressing, View map, Menu back.
+   */
+  protected readPad(): void {
+    const pad = this.pad;
+    pad.poll();
+    pad.muted = !this.input.keyboard!.enabled; // a prompt or the workbench is open
+    if (!pad.connected) return;
+    const r = pad.right();
+    if (r.x !== 0 || r.y !== 0) {
+      this.padAim = true;
+      this.padAimAngle = Math.atan2(r.y, r.x);
+    } else if (pad.active() && !this.padAim) {
+      // Picking up the pad: the aim starts where you already face.
+      this.padAim = true;
+      this.padAimAngle = this.player.facing;
+    }
+    if (pad.muted) return;
+    if (this.resultShown) {
+      if (this.mode === 'single') {
+        if (pad.pressed(PAD.A)) this.loadSeed(this.seed);
+        else if (pad.pressed(PAD.Y)) this.loadSeed(randomSeedInfo(this.seed.difficulty));
+        else if (pad.pressed(PAD.MENU) || pad.pressed(PAD.B)) this.scene.start('Menu');
+      } else if (this.mode === 'run') {
+        if (pad.pressed(PAD.A) || pad.pressed(PAD.MENU)) this.reportToRun();
+      }
+      return;
+    }
+    if (pad.pressed(PAD.MENU)) {
+      if (this.mode === 'run' || this.mode === 'raid') this.walkAway();
+      else this.scene.start('Menu');
+      return;
+    }
+    if (pad.pressed(PAD.A)) this.interactPressed();
+    if (pad.pressed(PAD.X)) this.reload();
+    if (pad.pressed(PAD.Y)) this.draw(this.hand === 'primary' ? 'secondary' : 'primary');
+    if (pad.pressed(PAD.B) && !this.bayonetStab() && this.upgrades.includes('kick')) this.useUpgrade('kick');
+    if (pad.pressed(PAD.RB)) this.useGadget();
+    if (pad.pressed(PAD.R3)) this.toggleFireMode();
+    if (pad.pressed(PAD.L3)) this.sneaking = !this.sneaking;
+    if (pad.pressed(PAD.UP)) this.useUpgrade('decoy');
+    if (pad.pressed(PAD.RIGHT)) this.useUpgrade('pulse');
+    if (pad.pressed(PAD.LEFT)) this.useUpgrade('slowmo');
+    if (pad.pressed(PAD.DOWN)) this.useUpgrade('dressing');
+    if (pad.pressed(PAD.VIEW)) this.toggleMap();
+    if (pad.pressed(PAD.RT)) this.shotBuffer = 0.12;
+  }
+
+  /** The aim point for this frame: the mouse, or a point out along the right stick. */
+  protected currentAim(): Vec2 {
+    if (!this.padAim) return this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+    const c = CONFIG.input;
+    const dist = c.padAimDistance + (c.padAimDistanceAiming - c.padAimDistance) * this.aimT;
+    return stickAimPoint(this.player.pos, this.padAimAngle, dist);
+  }
 
   // ---------------------------------------------------------------- your guns
 
@@ -1186,9 +1272,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Bayonet (V): silent; an instant kill from behind, a normal hit from the front. */
-  protected bayonetStab(): void {
+  protected bayonetStab(): boolean {
     const g = this.held;
-    if (!g?.stats.bayonet || !this.player.alive || this.meleeCooldown > 0) return;
+    if (!g?.stats.bayonet || !this.player.alive || this.meleeCooldown > 0) return false;
     const b = CONFIG.firearms.bayonet;
     this.meleeCooldown = b.cooldown;
     const victim = this.enemies.find((e) => {
@@ -1198,7 +1284,7 @@ export class GameScene extends Phaser.Scene {
       const a = Math.atan2(c.pos.y - this.player.pos.y, c.pos.x - this.player.pos.x);
       return d <= b.range + c.hitRadius && Math.abs(Phaser.Math.Angle.Wrap(a - this.player.facing)) <= b.cone / 2;
     });
-    if (!victim) return;
+    if (!victim) return false;
     const c = victim.guard.char;
     // From behind: the victim faces away from you.
     const toYou = Math.atan2(this.player.pos.y - c.pos.y, this.player.pos.x - c.pos.x);
@@ -1219,6 +1305,7 @@ export class GameScene extends Phaser.Scene {
       onAttacked(victim.guard, this.player.pos);
     }
     this.afterHit(c);
+    return true;
   }
 
   /** Rounds you take home, armor wear and suppressor use, for the run. */
@@ -1291,7 +1378,8 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         8,
-        `WASD move  Shift sprint  C sneak | LMB shoot  RMB aim  R reload  B mode  V bayonet  G gadget | 1/2/Q weapon | E door / hold E use\n${keysHelp} | F1 debug`,
+        `WASD move  Shift sprint  C sneak | LMB shoot  RMB aim  R reload  B mode  V bayonet  G gadget | 1/2/Q weapon | E door / hold E use\n${keysHelp} | F1 debug\n` +
+          'Pad: LS move  RS aim  RT shoot  LT aim  LB sprint  L3 sneak | A use  X reload  Y swap  B stab/kick  RB gadget  R3 mode | View map  Menu back',
         { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' },
       )
       .setOrigin(1, 0)
@@ -1335,12 +1423,13 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- frame
 
   update(_time: number, deltaMs: number): void {
+    if (!this.benchOpen) this.readPad();
     if (this.resultShown || this.benchOpen) return; // world frozen on the result screen and at the range bench
     const dt = Math.min(deltaMs, 100) / 1000;
     this.elapsed += dt;
-    const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
 
     this.player.pos = { x: this.playerBody.center.x, y: this.playerBody.center.y };
+    const aim = (this.aimPoint = this.currentAim());
     for (const e of this.enemies) e.guard.char.pos = { x: e.body.center.x, y: e.body.center.y };
     if (this.hostage) this.hostage.char.pos = { x: this.hostage.body.center.x, y: this.hostage.body.center.y };
     for (const c of this.allCharacters()) {
@@ -1550,16 +1639,18 @@ export class GameScene extends Phaser.Scene {
       down: this.keys.down.isDown,
       left: this.keys.left.isDown,
       right: this.keys.right.isDown,
+      stick: this.pad.left(),
     };
-    const moving = input.up || input.down || input.left || input.right;
+    const moving = input.up || input.down || input.left || input.right || input.stick!.x !== 0 || input.stick!.y !== 0;
     const g = this.held;
     const pointer = this.input.activePointer;
+    const aimHeld = pointer.rightButtonDown() || this.pad.held(PAD.LT);
     const wasSprinting = this.sprinting;
     // A torso wound (bleeding) or a gut shot stops you sprinting until it is treated.
-    this.sprinting = moving && this.keySprint.isDown && !pointer.rightButtonDown() && canSprint(this.player.wounds);
+    this.sprinting = moving && (this.keySprint.isDown || this.pad.held(PAD.LB)) && !aimHeld && canSprint(this.player.wounds);
     if (this.sprinting) this.sneaking = false;
     if (wasSprinting && !this.sprinting && g) raise(g.gun, g.stats); // lowered while sprinting
-    const aiming = !!g && pointer.rightButtonDown() && !this.sprinting;
+    const aiming = !!g && aimHeld && !this.sprinting;
     this.aimT = aiming ? Math.min(1, this.aimT + dt / Math.max(0.01, g!.stats.settle / g!.stats.handling)) : 0;
 
     // ---- movement: mode, armor, weapon weight, aiming, leg wounds
@@ -1604,7 +1695,7 @@ export class GameScene extends Phaser.Scene {
       if (other !== g) updateGun(other.gun, other.stats, { down: false, pressed: false }, dt, CONFIG.firearms.recovery);
     }
     if (!g) return;
-    const down = pointer.leftButtonDown() && !this.sprinting;
+    const down = (pointer.leftButtonDown() || this.pad.held(PAD.RT)) && !this.sprinting;
     const pressed = this.shotBuffer > 0 && !this.sprinting;
     const r = updateGun(g.gun, g.stats, { down, pressed }, dt, CONFIG.firearms.recovery);
     if (pressed && (r.shots > 0 || r.empty || g.gun.burstLeft > 0)) this.shotBuffer = 0;
@@ -1714,7 +1805,7 @@ export class GameScene extends Phaser.Scene {
     // Hold E to plant or untie, with a progress ring.
     const act = this.interaction();
     this.holdGfx.clear();
-    if (act && this.keyE.isDown) {
+    if (act && this.interactHeld()) {
       this.holdTime += dt;
       const t = Math.min(1, this.holdTime / act.seconds);
       this.holdGfx.lineStyle(4, 0xffffff, 0.9);
@@ -1839,7 +1930,7 @@ export class GameScene extends Phaser.Scene {
 
     const m = CONFIG.gadgets.medkit;
     const canHeal = this.gadget === 'medkit' && this.gadgetLeft > 0 && this.player.alive && this.player.downFor <= 0 && !this.sprinting;
-    if (canHeal && this.keyG.isDown) {
+    if (canHeal && (this.keyG.isDown || this.pad.held(PAD.RB))) {
       this.medHold += dt;
       const t = Math.min(1, this.medHold / m.seconds);
       const p = this.player.pos;
@@ -1864,7 +1955,7 @@ export class GameScene extends Phaser.Scene {
   protected throwGrenade(kind: 'frag' | 'flash'): void {
     const c = CONFIG.gadgets;
     const ts = CONFIG.tileSize;
-    const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+    const aim = this.aimPoint;
     const o = this.player.pos;
     const want = Math.hypot(aim.x - o.x, aim.y - o.y);
     const a = Math.atan2(aim.y - o.y, aim.x - o.x);
@@ -2014,7 +2105,7 @@ export class GameScene extends Phaser.Scene {
       case 'decoy': {
         if (this.decoys <= 0) return say('No decoys left', '#bbbbbb');
         this.decoys--;
-        const aim = this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+        const aim = this.aimPoint;
         const o = this.player.pos;
         const d = Math.min(u.decoy.maxRange * ts, Math.hypot(aim.x - o.x, aim.y - o.y));
         const a = Math.atan2(aim.y - o.y, aim.x - o.x);

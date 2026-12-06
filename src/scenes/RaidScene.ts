@@ -747,8 +747,8 @@ export class RaidScene extends GameScene {
   protected updateObjective(dt: number): void {
     const act = this.raidAct();
     this.holdGfx.clear();
-    if (!this.keyE.isDown) this.holdLatch = false;
-    if (act && this.keyE.isDown && !this.holdLatch) {
+    if (!this.interactHeld()) this.holdLatch = false;
+    if (act && this.interactHeld() && !this.holdLatch) {
       this.holdTime += dt;
       const t = Math.min(1, this.holdTime / act.seconds);
       this.holdGfx.lineStyle(4, 0xffffff, 0.9);

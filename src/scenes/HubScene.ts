@@ -27,6 +27,7 @@ import { FLAT_LAYOUT, FLAT_STATIONS } from '../data/places';
 import type { Station } from '../logic/place';
 import type { Vec2 } from '../logic/movement';
 import { WalkScene } from './WalkScene';
+import type { BridgeKey } from '../ui/controls';
 
 const DIFF_COLOR: Record<string, string> = { RKE: '#8fd0ff', ESY: '#6fdc6f', MDM: '#ffd34d', HRD: '#ffa23d', VTR: '#ff7a45', PSB: '#ff5555' };
 /** Contract cards: the header colour says how hard the job is (the loan shark's are red). */
@@ -85,6 +86,11 @@ export class HubScene extends WalkScene {
 
   protected closeScreen(): void {
     if (this.panel) this.closePanel();
+  }
+
+  /** Pad A takes the selected contract on the board; on other panels it steps away. */
+  protected padAccept(): BridgeKey | null {
+    return this.panel === 'board' ? 'enter' : this.panel ? 'e' : null;
   }
 
   protected use(s: Station): void {

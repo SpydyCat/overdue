@@ -7,6 +7,7 @@ import { CONFIG } from '../config';
 import { SHEETS, UI_CURSOR, type TileRef } from '../data/art';
 import type { ZoneDef } from '../logic/body';
 import { stepVelocity, type Vec2 } from '../logic/movement';
+import { PadReader, type BridgeKey, type PadKeyMap } from '../ui/controls';
 import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDef } from '../logic/place';
 import { artReady, gradeSheets, preloadArt } from '../ui/look';
 import { preloadUi } from '../ui/uiKit';
@@ -132,6 +133,18 @@ export abstract class WalkScene extends Phaser.Scene {
     kb.addKey(K.ESC).on('down', () => (this.busy ? this.closeScreen() : this.leave()));
   }
 
+  /** Any pad walks you around; its buttons reach the screens through the menu bridge (padKeys). */
+  private pad = new PadReader();
+
+  /** Pad A uses what you are next to; with a screen open the d-pad and A/B drive it. */
+  padKeys(): PadKeyMap {
+    return this.busy ? { directions: true, a: this.padAccept(), b: 'escape', start: 'escape' } : { directions: false, a: 'space', b: null, start: 'escape' };
+  }
+  /** The key pad A sends while a screen is open. */
+  protected padAccept(): BridgeKey | null {
+    return 'e';
+  }
+
   /** Close whatever screen is open (E or Esc while busy). */
   protected closeScreen(): void {}
   /** Esc with nothing open. */
@@ -156,9 +169,10 @@ export abstract class WalkScene extends Phaser.Scene {
     if (!this.body2) return;
     const dt = Math.min(deltaMs / 1000, 0.05);
     const k = this.keys;
+    this.pad.poll();
     const input = this.busy
       ? { up: false, down: false, left: false, right: false }
-      : { up: k.up.isDown || k.w.isDown, down: k.down.isDown || k.s.isDown, left: k.left.isDown || k.a.isDown, right: k.right.isDown || k.d.isDown };
+      : { up: k.up.isDown || k.w.isDown, down: k.down.isDown || k.s.isDown, left: k.left.isDown || k.a.isDown, right: k.right.isDown || k.d.isDown, stick: this.pad.left() };
     const P = CONFIG.player;
     const v = stepVelocity(this.body2.velocity, input, { maxSpeed: CONFIG.place.speed, acceleration: P.acceleration, deceleration: P.deceleration }, dt);
     this.body2.setVelocity(v.x, v.y);

@@ -9,6 +9,7 @@ import { RaidScene } from './scenes/RaidScene';
 import { unlockAudio } from './ui/sfx';
 import { GradePipeline } from './ui/look';
 import { initAccount } from './ui/account';
+import { startPadMenuBridge } from './ui/controls';
 
 function start(): void {
   const game = new Phaser.Game({
@@ -23,6 +24,7 @@ function start(): void {
     physics: { default: 'arcade', arcade: { debug: false } },
     scene: [MenuScene, HubScene, GameScene, GameOverScene, ExtractionHubScene, RaidScene], // the first one starts
   });
+  startPadMenuBridge(game);
   // Dev-only handle for poking at the running game from the console.
   if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
   // Dev-only shortcuts: ?dev=xhub opens Redwell, ?dev=xraid drops straight into a raid (new run).
