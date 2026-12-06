@@ -66,7 +66,6 @@ export function openOnlineLobby(opts: LobbyOptions): void {
   function finish(): void {
     offs.forEach((f) => f());
     clearInterval(ticker);
-    window.removeEventListener('keydown', onKey, true);
     overlay.remove();
     setTimeout(() => suspendPadBridge(false), 150);
   }
@@ -77,15 +76,17 @@ export function openOnlineLobby(opts: LobbyOptions): void {
     opts.close();
   }
 
-  // The menu's own keys are off while the lobby is open, so typing here does not move it.
-  function onKey(e: KeyboardEvent): void {
+  // Keep keys away from Phaser, which listens on the window and swallows the keys the game uses
+  // (WASD and the rest), so they would never reach the name and code boxes.
+  overlay.addEventListener('keyup', (e) => e.stopPropagation());
+  overlay.addEventListener('keydown', (e) => {
+    e.stopPropagation();
     if (e.key === 'Escape') {
       e.preventDefault();
       if (net.room) net.leave();
       else back();
     }
-  }
-  window.addEventListener('keydown', onKey, true);
+  });
 
   /** Connected with this name (reconnecting if the name changed). */
   async function ensureOnline(name: string): Promise<boolean> {
@@ -166,7 +167,9 @@ export function openOnlineLobby(opts: LobbyOptions): void {
       if (await ensureOnline(getName())) net.join(c);
     };
     joinBtn.onclick = join;
-    code.onkeydown = (e) => e.key === 'Enter' && void join();
+    code.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') void join();
+    });
     joinRow.append(el('span', 'width:90px', 'Join'), code, joinBtn);
     box.append(joinRow);
 
