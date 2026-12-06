@@ -1370,7 +1370,7 @@ export class RaidScene extends GameScene {
       const view = this.add.circle(g.char.pos.x, g.char.pos.y, 4, 0xe0e0e0).setStrokeStyle(1, 0x000000).setDepth(6);
       const at = { ...g.lastKnown };
       this.tweens.add({ targets: view, x: at.x, y: at.y, duration: 450, ease: 'Quad.easeOut' });
-      this.grenades.push({ kind: 'flash', pos: at, fuse: CONFIG.gadgets.flash.fuse, view, thrower: g.char });
+      this.grenades.push({ id: this.grenadeSeq++, from: { ...g.char.pos }, kind: 'flash', pos: at, fuse: CONFIG.gadgets.flash.fuse, view, thrower: g.char });
     }
   }
 

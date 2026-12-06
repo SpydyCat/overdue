@@ -11,12 +11,22 @@
 //   GET    /api/save                          -> { name, save: { data, updatedAt } | null }
 //   PUT    /api/save     { data }             -> { updatedAt }
 //   DELETE /api/account  { password }         -> {}
+//   GET    /health                            -> { ok, rooms, players, uptime }
+//
+// Online co-op: WebSocket rooms at CONFIG.net.path (server/net.ts, server/rooms.ts).
+import { networkInterfaces } from 'node:os';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../src/config.ts';
 import { AccountError, Accounts } from './accounts.ts';
+import { attachNet } from './net.ts';
+
+/** One JSON line per event, so logs can be searched and parsed. */
+function log(event: string, fields: Record<string, unknown> = {}): void {
+  console.log(JSON.stringify({ t: new Date().toISOString(), event, ...fields }));
+}
 
 const cfg = CONFIG.accounts;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -143,8 +153,12 @@ function serveStatic(res: ServerResponse, path: string): void {
   res.end(readFileSync(file));
 }
 
+const started = Date.now();
 const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
+  if (path === '/health') {
+    return send(res, 200, { ok: true, rooms: net.lobby.roomCount, players: net.lobby.playerCount, badMessages: net.badMessages(), uptime: Math.round((Date.now() - started) / 1000) });
+  }
   if (!path.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed.' });
     return serveStatic(res, path);
@@ -156,5 +170,13 @@ const server = createServer((req, res) => {
   });
 });
 
+const net = attachNet(server, log);
+
 const port = Number(process.env.PORT ?? cfg.port);
-server.listen(port, () => console.log(`[overdue] server on http://localhost:${port}  (accounts: ${dbPath})`));
+server.listen(port, () => {
+  console.log(`[overdue] server on http://localhost:${port}  (accounts: ${dbPath})`);
+  // Addresses other devices on the network can use.
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) console.log(`[overdue]   on your network: http://${a.address}:${port}`);
+  }
+});

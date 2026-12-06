@@ -17,6 +17,7 @@ import { openControlsScreen } from '../ui/controlsScreen';
 import { openCoopJoin } from '../ui/coopJoin';
 import { coopSession, setCoopSession } from '../ui/coopSession';
 import type { CoopPlayer } from './playerSlot';
+import { openOnlineLobby } from '../ui/onlineLobby';
 
 interface MenuItem {
   label: string;
@@ -46,9 +47,12 @@ export class MenuScene extends Phaser.Scene {
 
   /** The co-op submenu is the same scene with other rows. */
   private sub: 'coop' | null = null;
+  /** Back from an online mission: open the lobby again, with this notice (may be empty). */
+  private lobbyNotice: string | null = null;
 
-  init(data: { sub?: 'coop' }): void {
+  init(data: { sub?: 'coop'; lobby?: string }): void {
     this.sub = data?.sub ?? null;
+    this.lobbyNotice = typeof data?.lobby === 'string' ? data.lobby : null;
   }
 
   create(): void {
@@ -76,6 +80,7 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.newGame(true),
       },
       { label: 'Co-op map', detail: 'One mission from a seed, for two', action: () => this.coopMap() },
+      { label: 'Online co-op', detail: 'Two to four players over the network: host a room or join with a code', action: () => this.onlineLobby() },
       { label: 'Back', detail: '', action: () => this.scene.restart({}) },
     ];
     this.items = this.sub === 'coop' ? coopItems : [
@@ -137,6 +142,11 @@ export class MenuScene extends Phaser.Scene {
     kb.addKey(K.ENTER).on('down', () => !this.promptOpen && this.items[this.selected].action());
     kb.addKey(K.K).on('down', () => this.say(toggleMute() ? 'Sound off' : 'Sound on'));
     this.select(0);
+    if (this.lobbyNotice !== null) {
+      const notice = this.lobbyNotice;
+      this.lobbyNotice = null;
+      this.time.delayedCall(0, () => this.onlineLobby(notice || undefined));
+    }
 
     this.restartAfterPrompt = false;
     this.drawAccountPanel();
@@ -326,6 +336,30 @@ export class MenuScene extends Phaser.Scene {
   /** Two players join (each on their own device), then pick a map as for Play a map. */
   private coopMap(): void {
     this.join((players) => this.playMap(players));
+  }
+
+  /** Online co-op: the lobby (connect, host or join a room, start). */
+  private onlineLobby(notice?: string): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    this.input.enabled = false;
+    const reopen = () => {
+      this.promptOpen = false;
+      kb.enabled = true;
+      kb.resetKeys();
+      this.time.delayedCall(0, () => (this.input.enabled = true));
+    };
+    openOnlineLobby({
+      notice,
+      start: (seed, online) => {
+        reopen();
+        this.scene.start('Game', { seed, online });
+      },
+      close: reopen,
+    });
   }
 
   /** Rebind keys and pad buttons. */

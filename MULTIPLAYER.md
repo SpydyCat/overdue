@@ -2,6 +2,24 @@
 
 Handoff file for Claude Code. Read `CLAUDE.md` and `GAME_DESIGN.md` first. This file adds 2 to 4 player online co-op to the finished single-player game.
 
+## Where we are (2026-12-06)
+
+- **MP1 (local co-op): done.** Built before MP0, by choice: shared screen, any input mix, downed / revive / bleed-out, shared money, co-op survival runs.
+- **Online co-op, stage one (host relay): done.** The user chose this stepping stone over doing MP0 first. The host's browser runs the mission. The server keeps rooms and relays messages: guests send inputs, the host sends full-state snapshots (about 20 a second) with the effects since the last one. Guests draw from the snapshots with their own camera and HUD. This covers most of MP2 (rooms, codes, handshake, version check, tokens, keep-alive, timeouts, bots, fake network) and part of MP6 (reconnect within the grace window, caps, rate limits, `/health`, JSON logs). Online play is single maps for 2 to 4 players; co-op survival runs stay local for now.
+- **Not done yet:** MP0 (sim out of `GameScene` so the server can run it), the authoritative server (the host leaving ends the mission), client prediction (a guest's own movement lags by about the round trip plus 100 ms), lag compensation, a shared hub and saved runs online (MP5), and Docker / `docs/DEPLOY.md` (MP6).
+
+Code: `server/rooms.ts` (rooms, no sockets), `server/net.ts` (WebSockets, limits), `src/net/protocol.ts` (client-server messages), `src/net/game.ts` (inputs, snapshots, snapshot buffer), `src/net/session.ts` (browser connection), `src/ui/onlineLobby.ts`, and the "online co-op" section of `src/scenes/GameScene.ts`. Tunables are in `CONFIG.net`.
+
+### Testing on one PC and the local network
+
+1. `npm run dev` on the host PC. It starts the game server (port 8787) and Vite (port 5173). The server window prints this PC's network address.
+2. On the host PC: open http://localhost:5173, choose **Co-op > Online co-op**, enter a name, then **Host a room**. Note the four-letter code.
+3. On another device on the same network: open `http://<host PC address>:5173`, choose **Co-op > Online co-op**, enter the code and **Join**. The other device needs only a browser. (A device running its own copy of the code can use `?server=<host PC address>:8787` to talk to this server.)
+4. The host presses **Start mission**. Esc on the host brings everyone back to the lobby; Esc on a guest leaves the room.
+5. Two tabs on one PC also work, but each tab needs its own browser profile (or a private window), because the player token lives in local storage.
+
+Other tools: `npm run bots -- --bots 4 --minutes 10` (headless clients against the server), `?lag=120&jitter=20&loss=3` on the page URL (fake network), and F1 in a mission (shows the role, ping and snapshot size).
+
 ## Working rules
 
 - Do **one milestone at a time** (MP0, MP1, ...). Stop after each one, run the acceptance checks, and report before starting the next.

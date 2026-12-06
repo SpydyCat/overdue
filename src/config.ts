@@ -519,8 +519,11 @@ export const CONFIG = {
     leash: { x: 720, y: 330 }, // px: furthest apart two players may get, so both stay on screen
     /** Body colours for player 2 (player 1 keeps colors.player). */
     palette2: { chest: 0xb08a3e, stomach: 0x94732f, arm: 0xc9a25a, leg: 0x4f4026, head: 0xc9ad8c },
-    marks: [0xffffff, 0xffb74d], // crosshair and map dot per player
-    hudColors: ['#7fd3ff', '#ffb74d'], // player labels
+    /** Online co-op: players 3 and 4. */
+    palette3: { chest: 0x5e8f4a, stomach: 0x4c773b, arm: 0x76a862, leg: 0x34452c, head: 0xc9ad8c },
+    palette4: { chest: 0x8a4f8f, stomach: 0x733f77, arm: 0xa569aa, leg: 0x45304a, head: 0xc9ad8c },
+    marks: [0xffffff, 0xffb74d, 0x9ccc65, 0xce93d8], // crosshair and map dot per player
+    hudColors: ['#7fd3ff', '#ffb74d', '#9ccc65', '#ce93d8'], // player labels
     /** Contracts for two: more and tougher guards, more pay (see logic/coop.ts). */
     scaling: { guardsPerPlayer: 0.5, tierUpPerPlayer: 0.3, payPerPlayer: 0.6 },
     deathMedicalBill: 400, // a co-op run: bleeding out while your partner finishes the job
@@ -769,6 +772,30 @@ export const CONFIG = {
     failLimit: 10,
     failWindowMinutes: 10,
     pushDelayMs: 2000, // wait this long after a change before uploading, so bursts of saves send once
+  },
+
+  /**
+   * Online co-op (MULTIPLAYER.md). For now the host's browser runs the mission and the server
+   * relays: guests send their inputs, the host sends snapshots back (server/rooms.ts, src/net/).
+   */
+  net: {
+    protocolVersion: 1, // bump when messages change; older clients are refused with a message
+    path: '/ws', // the WebSocket address on the game server
+    maxRooms: 50,
+    maxPlayersPerRoom: 4,
+    maxConnectionsPerAddress: 8,
+    maxMessageBytes: 256 * 1024,
+    maxMessagesPerSecond: 240, // per connection; past this, messages are dropped and counted
+    maxBadMessages: 50, // malformed messages from one connection before it is closed
+    nameMax: 16,
+    codeLength: 4, // room codes: letters with no O or I
+    pingEverySeconds: 3,
+    timeoutSeconds: 10, // silent this long: marked disconnected
+    reconnectGraceSeconds: 60, // a dropped player can come back to their room within this
+    emptyRoomCloseSeconds: 60,
+    snapshotHz: 20, // host -> guests
+    inputHz: 30, // guest -> host
+    interpDelayMs: 100, // guests draw the world this far in the past, between two snapshots
   },
 } as const;
 

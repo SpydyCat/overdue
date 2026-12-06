@@ -5,6 +5,7 @@ import type Phaser from 'phaser';
 import { CONFIG } from '../config';
 import { standingState, type DownState } from '../logic/coop';
 import type { Character } from '../logic/character';
+import type { ActionId } from '../logic/bindings';
 import type { Kit } from '../logic/kit';
 import type { Vec2 } from '../logic/movement';
 import type { WeaponSlot } from '../logic/weapons';
@@ -64,6 +65,10 @@ export class PlayerSlot {
   padAim = false; // true once the pad has been used to aim; moving the mouse hands it back
   padAimAngle = 0;
   aimPoint: Vec2 = { x: 0, y: 0 }; // where they aim this frame, in world space
+  /** Online co-op, on the host: a player on another device, driven by the inputs they send. */
+  remote: RemoteInput | null = null;
+  /** Online co-op: the name they joined with. */
+  name = '';
 
   /**
    * @param index 0 for the first player.
@@ -77,9 +82,29 @@ export class PlayerSlot {
   ) {
     this.keyboard = keyboard;
     this.pad = new PadReader(padIndex);
-    this.palette = index === 0 ? CONFIG.colors.player : CONFIG.coop.palette2;
+    const c = CONFIG.coop;
+    this.palette = [CONFIG.colors.player, c.palette2, c.palette3, c.palette4][index] ?? c.palette2;
     this.mark = CONFIG.coop.marks[index] ?? 0xffffff;
     this.labelColor = CONFIG.coop.hudColors[index] ?? '#ffffff';
+  }
+}
+
+/**
+ * What a remote player is doing, from their last input message: actions held, actions pressed
+ * since the host last read them, the left stick and where they aim in the world.
+ */
+export class RemoteInput {
+  held = new Set<ActionId>();
+  pressed = new Set<ActionId>();
+  stick: Vec2 = { x: 0, y: 0 };
+  aim: Vec2 = { x: 0, y: 0 };
+  lastSeq = -1;
+
+  /** Let go of everything (they dropped out). */
+  clear(): void {
+    this.held.clear();
+    this.pressed.clear();
+    this.stick = { x: 0, y: 0 };
   }
 }
 

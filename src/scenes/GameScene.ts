@@ -38,7 +38,28 @@ import {
 } from '../logic/ai';
 import { visibleAreas, type HitResolution, type ZoneDef } from '../logic/body';
 import { makeCharacter, type Character } from '../logic/character';
-import { PlayerSlot, type CoopPlayer } from './playerSlot';
+import { PlayerSlot, RemoteInput, type CoopPlayer } from './playerSlot';
+import type { NetSession } from '../net/session';
+import { fromStart } from '../net/online';
+import {
+  gameKind,
+  lerpAngle,
+  lerpPos,
+  packActions,
+  packLook,
+  r1,
+  r2,
+  readInput,
+  SnapBuffer,
+  unpackActions,
+  type FxEvent,
+  type InputMsg,
+  type ResultMsg,
+  type SnapChar,
+  type SnapMsg,
+  type SnapPlayer,
+  type StartMsg,
+} from '../net/game';
 import { anyoneStanding, bleed, coopPayMul, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
 import { newEscort, updateEscort, type Escort } from '../logic/escort';
 import {
@@ -96,8 +117,20 @@ const RANGE_SEED: SeedInfo = { base: 'RANGE', difficulty: 'ESY', mission: 'SSNT'
 
 export type SceneMode = 'single' | 'run' | 'range' | 'raid';
 
+/**
+ * Online co-op: the session, who is in the mission (in seat order, the host first) and which seat
+ * is this browser's. Seat 0, the host, runs the mission; the others draw it from snapshots.
+ */
+export interface OnlineGame {
+  session: NetSession;
+  slots: { id: string; name: string }[];
+  localIndex: number;
+}
+
 /** A thrown grenade, in the air or on the floor, until it goes off. */
 interface Grenade {
+  id: number;
+  from: Vec2;
   kind: 'frag' | 'flash';
   pos: Vec2; // where it lands
   fuse: number; // s left
@@ -169,9 +202,20 @@ interface EquipmentView {
 }
 
 interface DroppedWeapon {
+  id: number;
+  angle: number;
+  shape: string;
   pos: Vec2;
   own: PlayerGun | null; // yours can be picked up again; enemy guns just lie there
   view: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image;
+}
+
+/** A bullet as a tracer: where it is, where it is going, how far it has come, and whose it is. */
+interface BulletLine {
+  pos: Vec2;
+  vel: Vec2;
+  traveled: number;
+  mine: boolean; // a player's round
 }
 
 interface NoiseRing extends Noise {
@@ -246,6 +290,41 @@ export class GameScene extends Phaser.Scene {
    */
   protected me!: PlayerSlot;
 
+  /** The player at this browser: the first in solo and local co-op, your seat online. */
+  protected local!: PlayerSlot;
+  /** Online co-op, or null. */
+  protected online: OnlineGame | null = null;
+  protected get isGuest(): boolean {
+    return !!this.online && this.online.localIndex > 0;
+  }
+  protected get isHost(): boolean {
+    return !!this.online && this.online.localIndex === 0;
+  }
+  /** Host: effects since the last snapshot. */
+  protected netFx: FxEvent[] = [];
+  protected snapClock = 0; // ms since the last snapshot (host) or input message (guest)
+  protected inputSeq = 0;
+  protected pendingPressed = 0; // guest: actions pressed since the last input message
+  protected snaps = new SnapBuffer<SnapMsg>(CONFIG.net.interpDelayMs);
+  protected netLooks = new Map<Character, string>(); // guest: how each body was last drawn
+  protected netGuns = new Map<PlayerSlot, Partial<Record<WeaponSlot, PlayerGun>>>(); // guest: guns as made
+  protected netDrops = new Map<number, DroppedWeapon>(); // guest
+  protected netGrenades = new Map<number, Phaser.GameObjects.Arc>(); // guest
+  protected netHold = new Map<PlayerSlot, number>(); // guest: each player's hold-to-use time
+  protected dropSeq = 0;
+  protected grenadeSeq = 0;
+  /** Sounds: played here and, when hosting, recorded for the guests. */
+  protected snd: typeof sfx = new Proxy(sfx, {
+    get: (t, k: string) => {
+      const f = (t as unknown as Record<string, unknown>)[k];
+      if (typeof f !== 'function') return f;
+      return (...a: unknown[]) => {
+        this.rec(['sfx', k, a]);
+        return (f as (...x: unknown[]) => unknown).apply(t, a);
+      };
+    },
+  });
+
   /** Local co-op: who is playing, kept so a restart or a new seed keeps the same players. */
   protected coopSetup: CoopPlayer[] | null = null;
   /** Which player each guard is after (co-op). */
@@ -293,13 +372,13 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  /** Run `fn` once per player with `me` set to them, then point `me` back at the first player. */
+  /** Run `fn` once per player with `me` set to them, then point `me` back at this browser's player. */
   protected forEachPlayer(fn: (slot: PlayerSlot) => void): void {
     for (const slot of this.players) {
       this.me = slot;
       fn(slot);
     }
-    this.me = this.players[0];
+    this.me = this.local;
   }
   protected get player(): Character {
     return this.me.char;
@@ -578,13 +657,39 @@ export class GameScene extends Phaser.Scene {
     super(key);
   }
 
-  init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[]; coop?: CoopPlayer[] }): void {
+  init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[]; coop?: CoopPlayer[]; online?: OnlineGame }): void {
     // Fresh slots each mission: the scene object itself is reused on restart. Co-op is for
     // single maps and co-op runs; the keyboard player in co-op reads no pad (the pads belong to others).
     const coopMode = (data.mode ?? 'single') === 'single' || (data.mode === 'run' && !!loadRun()?.coop);
-    this.coopSetup = data.coop && data.coop.length > 1 && coopMode ? data.coop : null;
-    this.players = this.coopSetup ? this.coopSetup.map((c, i) => new PlayerSlot(i, c.keyboard, c.keyboard ? -1 : c.pad)) : [new PlayerSlot(0)];
-    this.me = this.players[0];
+    this.online = data.online ?? null;
+    this.coopSetup = !this.online && data.coop && data.coop.length > 1 && coopMode ? data.coop : null;
+    if (this.online) {
+      // Online: your seat reads your keyboard, mouse and pad; the others are people elsewhere.
+      const on = this.online;
+      this.players = on.slots.map((s, i) => {
+        const slot = i === on.localIndex ? new PlayerSlot(i) : new PlayerSlot(i, false, -1);
+        if (i !== on.localIndex && on.localIndex === 0) slot.remote = new RemoteInput();
+        slot.name = s.name;
+        return slot;
+      });
+      data.mode = 'single';
+    } else {
+      this.players = this.coopSetup ? this.coopSetup.map((c, i) => new PlayerSlot(i, c.keyboard, c.keyboard ? -1 : c.pad)) : [new PlayerSlot(0)];
+    }
+    this.local = this.players[this.online?.localIndex ?? 0];
+    this.me = this.local;
+    this.netFx = [];
+    this.snapClock = 0;
+    this.inputSeq = 0;
+    this.pendingPressed = 0;
+    this.snaps = new SnapBuffer<SnapMsg>(CONFIG.net.interpDelayMs);
+    this.netLooks = new Map();
+    this.netGuns = new Map();
+    this.netDrops = new Map();
+    this.netGrenades = new Map();
+    this.netHold = new Map();
+    this.dropSeq = 0;
+    this.grenadeSeq = 0;
     this.guardTargets = new Map();
     this.recon = data.recon ?? [];
     this.worldScale = 1;
@@ -767,6 +872,7 @@ export class GameScene extends Phaser.Scene {
     this.setupLook(building);
     this.setDebug(this.debugVisible);
     this.showBriefing();
+    if (this.online) this.setupOnline();
   }
 
   /** The map to play on. The raid scene builds a wasteland instead. */
@@ -871,7 +977,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected loadSeed(seed: SeedInfo): void {
-    this.scene.restart({ seed, coop: this.coopSetup ?? undefined });
+    if (this.isGuest) return; // the host picks the map
+    this.scene.restart({ seed, coop: this.coopSetup ?? undefined, online: this.online ? this.freshOnline() : undefined });
   }
 
   protected openPrompt(): void {
@@ -984,7 +1091,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected setDoor(d: DoorView, open: boolean): void {
-    if (d.open !== open) sfx.door(open, this.heard(d.door.centre));
+    if (d.open !== open) this.snd.door(open, this.heard(d.door.centre));
     if (d.open === open) return;
     d.open = open;
     (d.block.body as Phaser.Physics.Arcade.StaticBody).enable = !open;
@@ -1387,7 +1494,7 @@ export class GameScene extends Phaser.Scene {
       kb.addKey(K.T).on('down', () => this.cycleTargets('armor'));
       kb.addKey(K.Y).on('down', () => this.cycleTargets('facing'));
       kb.addKey(K.BACKSPACE).on('down', () => this.resetRange());
-    } else if (this.mode === 'single') {
+    } else if (this.mode === 'single' && !this.isGuest) {
       // Same seed on retry, so a room plays out the same way given the same inputs.
       kb.addKey(K.BACKSPACE).on('down', () => this.loadSeed(this.seed));
       kb.addKey(K.N).on('down', () => this.loadSeed(randomSeedInfo(this.seed.difficulty)));
@@ -1426,12 +1533,12 @@ export class GameScene extends Phaser.Scene {
   /** Is the action's key, mouse button or pad button held? */
   protected actHeld(a: ActionId): boolean {
     const p = this.binds.pad[a];
-    return (this.me.keyboard && this.kbm.held(this.binds.kb[a])) || (p !== null && this.pad.held(p as PadButton));
+    return (this.me.keyboard && this.kbm.held(this.binds.kb[a])) || (p !== null && this.pad.held(p as PadButton)) || !!this.me.remote?.held.has(a);
   }
   /** Was it pressed this frame? */
   protected actPressed(a: ActionId): boolean {
     const p = this.binds.pad[a];
-    return (this.me.keyboard && this.kbm.pressed(this.binds.kb[a])) || (p !== null && this.pad.pressed(p as PadButton));
+    return (this.me.keyboard && this.kbm.pressed(this.binds.kb[a])) || (p !== null && this.pad.pressed(p as PadButton)) || !!this.me.remote?.pressed.has(a);
   }
 
   /** Is the use button held? */
@@ -1447,10 +1554,12 @@ export class GameScene extends Phaser.Scene {
     const kbOn = this.input.keyboard!.enabled; // off while a prompt or the workbench is open
     this.kbm.poll(kbOn);
     this.forEachPlayer((slot) => this.handlePlayerActions(slot, kbOn));
+    for (const p of this.players) p.remote?.pressed.clear(); // each press acts once
   }
 
   /** One player's presses this frame (`me` is that player). */
   protected handlePlayerActions(slot: PlayerSlot, kbOn: boolean): void {
+    if (slot.remote) return this.handleRemoteActions(slot);
     const pad = slot.pad;
     pad.poll();
     pad.muted = !kbOn;
@@ -1470,7 +1579,10 @@ export class GameScene extends Phaser.Scene {
       if (this.mode === 'single') {
         if (pad.pressed(PAD.A) || did('reload')) this.loadSeed(this.seed);
         else if (pad.pressed(PAD.Y)) this.loadSeed(randomSeedInfo(this.seed.difficulty));
-        else if (pad.pressed(PAD.MENU) || pad.pressed(PAD.B) || did('back')) this.scene.start('Menu');
+        else if (pad.pressed(PAD.MENU) || pad.pressed(PAD.B) || did('back')) {
+          if (this.online) this.backToLobby();
+          else this.scene.start('Menu');
+        }
       } else if (this.mode === 'run') {
         if (pad.pressed(PAD.A) || pad.pressed(PAD.MENU)) this.reportToRun();
       }
@@ -1478,10 +1590,24 @@ export class GameScene extends Phaser.Scene {
     }
     if (did('back')) {
       if (this.mode === 'run' || this.mode === 'raid') this.walkAway();
+      else if (this.online) this.backToLobby();
       else this.scene.start('Menu');
       return;
     }
     if (!isStanding(slot.down)) return; // downed: on the floor until someone helps
+    this.doMissionActions(did);
+    if (did('map')) this.toggleMap();
+    if (did('mute')) this.drawFloatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb');
+  }
+
+  /** Online host: a remote player's presses this frame (`me` is that player). */
+  protected handleRemoteActions(slot: PlayerSlot): void {
+    if (this.resultShown || !isStanding(slot.down)) return;
+    this.doMissionActions((a) => slot.remote!.pressed.has(a));
+  }
+
+  /** What a player pressed does in the mission (`me` is that player). */
+  protected doMissionActions(did: (a: ActionId) => boolean): void {
     if (did('interact')) this.interactPressed();
     if (did('reload')) this.reload();
     if (did('swap')) this.draw(this.hand === 'primary' ? 'secondary' : 'primary');
@@ -1497,13 +1623,12 @@ export class GameScene extends Phaser.Scene {
     if (did('pulse')) this.useUpgrade('pulse');
     if (did('slowmo')) this.useUpgrade('slowmo');
     if (did('dressing')) this.useUpgrade('dressing');
-    if (did('map')) this.toggleMap();
-    if (did('mute')) this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb');
     if (did('fire')) this.shotBuffer = 0.12;
   }
 
   /** The aim point for this frame: the mouse, or a point out along the right stick. */
   protected currentAim(): Vec2 {
+    if (this.me.remote) return { ...this.me.remote.aim };
     // A pad-only player always aims with the stick.
     if (this.me.keyboard && !this.padAim) return this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
     const c = CONFIG.input;
@@ -1536,7 +1661,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.held;
     if (!g || !this.player.alive) return;
     if (startReload(g.gun, g.stats)) {
-      sfx.reload();
+      this.snd.reload();
       this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'RELOADING', '#bbbbbb');
     }
     else if (totalRounds(g.gun) === g.gun.mag && g.gun.mag < g.stats.capacity) this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'NO AMMO', '#ff6b6b');
@@ -1657,14 +1782,17 @@ export class GameScene extends Phaser.Scene {
       // One panel per player in the bottom corners (P1 left, P2 right), smaller to fit both.
       const small = { ...style, fontSize: '11px' };
       this.forEachPlayer((p) => {
-        const right = p.index % 2 === 1;
+        // Online everyone has their own screen: only your panel, bottom left.
+        const right = !this.online && p.index % 2 === 1;
+        const mine = !this.online || p === this.local;
         p.hud = this.add
           .text(right ? CONFIG.view.width - 8 : 8, CONFIG.view.height - 8, '', { ...small, align: right ? 'right' : 'left' })
           .setPadding(6, 4, 6, 4)
           .setOrigin(right ? 1 : 0, 1)
           .setScrollFactor(0)
-          .setDepth(1000);
-        p.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000);
+          .setDepth(1000)
+          .setVisible(mine);
+        p.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000).setVisible(mine);
       });
       // Under the key help, which spans the top of the screen.
       this.teamHud = this.add.text(8, 58, '', small).setPadding(6, 4, 6, 4).setScrollFactor(0).setDepth(1000);
@@ -1688,7 +1816,11 @@ export class GameScene extends Phaser.Scene {
           ? `H drink  U bandage  F fast pickup | arrows + Space loot | ${k('map')} map | ${esc} x2 abandon`
           : this.mode === 'range'
             ? `Tab workbench | T target armor  Y turn targets | Bksp reset | ${esc} menu`
-            : `Bksp restart | ${esc} menu`;
+            : this.isGuest
+              ? `${esc} leave the room (the host picks the map)`
+              : this.online
+                ? `Bksp restart | ${esc} lobby (everyone)`
+                : `Bksp restart | ${esc} menu`;
     this.add
       .text(
         CONFIG.view.width - 8,
@@ -1739,6 +1871,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- frame
 
   update(_time: number, deltaMs: number): void {
+    if (this.isGuest) return this.guestUpdate(deltaMs);
     if (!this.benchOpen) this.handleActions();
     if (this.resultShown || this.benchOpen) return; // world frozen on the result screen and at the range bench
     const dt = Math.min(deltaMs, 100) / 1000;
@@ -1748,7 +1881,6 @@ export class GameScene extends Phaser.Scene {
       p.char.pos = { x: p.body.center.x, y: p.body.center.y };
       p.aimPoint = this.currentAim();
     });
-    const aim = this.aimPoint; // the first player's: the camera still follows them
     for (const e of this.enemies) e.guard.char.pos = { x: e.body.center.x, y: e.body.center.y };
     if (this.hostage) this.hostage.char.pos = { x: this.hostage.body.center.x, y: this.hostage.body.center.y };
     for (const c of this.allCharacters()) {
@@ -1805,7 +1937,7 @@ export class GameScene extends Phaser.Scene {
       raiseAlarm(this.mission);
       if (!this.alarmSounded) {
         this.alarmSounded = true;
-        sfx.alarm();
+        this.snd.alarm();
       }
     }
     this.updateObjective(wdt);
@@ -1815,12 +1947,24 @@ export class GameScene extends Phaser.Scene {
     this.forEachPlayer((p) => isStanding(p.down) && this.updatePickups());
     this.noises = this.noises.filter((n) => (n.age += deltaMs) < CONFIG.noise.debugDisplayMs);
 
+    this.drawFrame(dt);
+    this.checkEnd();
+    if (this.debugVisible) this.drawDebug();
+    if (this.isHost) this.hostTick(deltaMs);
+  }
+
+  /**
+   * Everything drawn from the state of the world each frame: bodies, the camera, vision, light,
+   * bullets, markers and the HUD. A guest online draws only this (its state comes from the host).
+   */
+  protected drawFrame(dt: number, bullets: BulletLine[] = this.bulletLines()): void {
+    const aim = this.aimPoint; // this browser's player: the camera follows them
     this.forEachPlayer((p) => {
       p.view.setPosition(p.char.pos.x, p.char.pos.y);
       p.view.setRotation(p.char.facing + this.swayNow());
     });
     // Aiming pushes the camera further along your aim; scopes push it further still.
-    if (this.coop) {
+    if (this.coop && !this.online) {
       // One screen for both: the middle of everyone still in the mission, no look-ahead
       // (it would push the other player off screen).
       const here = this.inMission().map((p) => p.char.pos);
@@ -1846,15 +1990,13 @@ export class GameScene extends Phaser.Scene {
       lit.flatMap((p) => (p.beamPoly ? [p.beamPoly] : [])),
       lit.flatMap((p) => (p.visionPoly ? [p.visionPoly] : [])),
     );
-    this.drawBullets();
+    this.drawBullets(bullets);
     this.drawIndicators();
     this.forEachPlayer(() => this.drawBodyDiagram());
     this.drawMap();
     this.drawModifiers(dt);
     this.forEachPlayer((p) => this.drawCrosshair(p.aimPoint));
     this.forEachPlayer(() => this.updateHud());
-    this.checkEnd();
-    if (this.debugVisible) this.drawDebug();
   }
 
   // ---------------------------------------------------------------- your vision
@@ -1989,7 +2131,7 @@ export class GameScene extends Phaser.Scene {
       down: this.actHeld('moveDown'),
       left: this.actHeld('moveLeft'),
       right: this.actHeld('moveRight'),
-      stick: this.pad.left(),
+      stick: this.me.remote ? { ...this.me.remote.stick } : this.pad.left(),
     };
     const moving = input.up || input.down || input.left || input.right || input.stick!.x !== 0 || input.stick!.y !== 0;
     const g = this.held;
@@ -2015,7 +2157,7 @@ export class GameScene extends Phaser.Scene {
     const v = stepVelocity(this.playerBody.velocity, input, params, dt);
     const kick = stumble(v, this.player.wounds, CONFIG.wounds, this.rng, dt);
     let vel = { x: v.x + (kick?.x ?? 0), y: v.y + (kick?.y ?? 0) };
-    if (this.coop) {
+    if (this.coop && !this.online) {
       // One screen: you cannot wander off further than the camera can show you both.
       const others = this.inMission().filter((p) => p !== this.me).map((p) => p.char.pos);
       vel = leashVelocity(this.player.pos, vel, others, CONFIG.coop.leash, dt);
@@ -2029,7 +2171,7 @@ export class GameScene extends Phaser.Scene {
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
         this.stepTimer = pc.footsteps.interval;
-        sfx.step(this.sneaking ? 0.3 : this.sprinting ? 1.2 : 0.7);
+        this.footstep(this.sneaking ? 0.3 : this.sprinting ? 1.2 : 0.7);
         let tiles = (this.sprinting ? pc.footsteps.sprint : this.sneaking ? pc.footsteps.sneak : pc.footsteps.walk) * this.armorPen.noiseMul;
         if (this.upgrades.includes('silent')) tiles *= CONFIG.upgrades.silentMul;
         if (this.seed.params.includes('RAIN')) tiles *= CONFIG.modifiers.rain.footstepMul;
@@ -2063,8 +2205,8 @@ export class GameScene extends Phaser.Scene {
     }
     if (r.empty) {
       this.shotBuffer = 0;
-      sfx.empty();
-      if (startReload(g.gun, g.stats)) sfx.reload();
+      this.snd.empty();
+      if (startReload(g.gun, g.stats)) this.snd.reload();
       else this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'EMPTY', '#ff6b6b');
     }
   }
@@ -2255,23 +2397,19 @@ export class GameScene extends Phaser.Scene {
     const eq = this.equipment!;
     completeStep(this.mission, 'plant');
     eq.fuse = CONFIG.mission.fuseSeconds;
-    eq.view.setStrokeStyle(3, 0xff3333);
-    this.add.circle(eq.pos.x + 7, eq.pos.y - 7, 4, 0xff3333).setDepth(4);
+    this.moment('plant', eq.pos);
     this.floatText(eq.pos, 'CHARGE SET', '#ff5555');
   }
 
   /** The blast: loud, and it kills anyone in the open nearby, you included. */
   protected detonate(eq: EquipmentView): void {
     const r = CONFIG.mission.blastRadius;
-    const flash = this.add.circle(eq.pos.x, eq.pos.y, r, 0xffc04d, 0.8).setDepth(7);
-    this.tweens.add({ targets: flash, alpha: 0, scale: 1.4, duration: 450, onComplete: () => flash.destroy() });
-    this.cameras.main.shake(350, 0.02);
+    this.fadeCircle(eq.pos.x, eq.pos.y, r, 0xffc04d, 0.8, 1.4, 450);
+    this.shakeCam(350, 0.02);
     this.blastLight(eq.pos);
-    sfx.explosion(this.heard(eq.pos));
-    this.stainGfx.fillStyle(0x111111, 0.7);
-    this.stainGfx.fillCircle(eq.pos.x, eq.pos.y, r * 0.6);
-    eq.view.setFillStyle(0x222222).setStrokeStyle(2, 0x000000);
-    eq.fuseText.setText('');
+    this.snd.explosion(this.heard(eq.pos));
+    this.stain(eq.pos.x, eq.pos.y, r * 0.6, 0x111111, 0.7);
+    this.moment('detonate', eq.pos);
     for (const c of this.allCharacters()) {
       if (!c.alive || Math.hypot(c.pos.x - eq.pos.x, c.pos.y - eq.pos.y) > r) continue;
       if (!hasLineOfSight(eq.pos, c.pos, this.room.walls)) continue;
@@ -2287,7 +2425,7 @@ export class GameScene extends Phaser.Scene {
   protected plantBug(): void {
     const at = this.room.objective!;
     completeStep(this.mission, 'bug');
-    this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(3);
+    this.moment('bug', at);
     this.floatText(at, 'BUG PLANTED', '#7fd3ff');
   }
 
@@ -2320,7 +2458,7 @@ export class GameScene extends Phaser.Scene {
     this.grenades = this.grenades.filter((g) => g.fuse > 0);
     this.forEachPlayer(() => this.updatePlayerGadget(dt));
     // One screen: it whites out for whoever is most dazzled.
-    const blind = Math.max(...this.players.map((p) => p.blindFor));
+    const blind = this.online ? this.local.blindFor : Math.max(...this.players.map((p) => p.blindFor));
     this.blindRect.setAlpha(Math.min(1, blind / CONFIG.gadgets.flash.blindSeconds) * 0.97);
   }
 
@@ -2370,7 +2508,7 @@ export class GameScene extends Phaser.Scene {
       .setStrokeStyle(1, 0x000000)
       .setDepth(6);
     this.tweens.add({ targets: view, x: at.x, y: at.y, duration: (reach / (c.throwSpeed * ts)) * 1000, ease: 'Quad.easeOut' });
-    this.grenades.push({ kind, pos: at, fuse: c[kind].fuse, view, thrower: this.player });
+    this.grenades.push({ id: this.grenadeSeq++, from: { ...o }, kind, pos: at, fuse: c[kind].fuse, view, thrower: this.player });
     this.gadgetLeft--;
     this.gadgetUsed++;
   }
@@ -2383,13 +2521,11 @@ export class GameScene extends Phaser.Scene {
     const inSight = (c: Character, r: number) => Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= r && hasLineOfSight(p, c.pos, this.blockers);
     if (g.kind === 'frag') {
       const f = CONFIG.gadgets.frag;
-      const flash = this.add.circle(p.x, p.y, f.lethalRadius * ts, 0xffc04d, 0.8).setDepth(7);
-      this.tweens.add({ targets: flash, alpha: 0, scale: 1.6, duration: 400, onComplete: () => flash.destroy() });
-      this.cameras.main.shake(260, 0.014);
+      this.fadeCircle(p.x, p.y, f.lethalRadius * ts, 0xffc04d, 0.8, 1.6, 400);
+      this.shakeCam(260, 0.014);
       this.blastLight(p);
-      sfx.explosion(this.heard(p));
-      this.stainGfx.fillStyle(0x111111, 0.6);
-      this.stainGfx.fillCircle(p.x, p.y, f.lethalRadius * ts * 0.5);
+      this.snd.explosion(this.heard(p));
+      this.stain(p.x, p.y, f.lethalRadius * ts * 0.5, 0x111111, 0.6);
       for (const c of this.allCharacters()) {
         if (!c.alive || !inSight(c, f.woundRadius * ts)) continue;
         const e = this.enemies.find((x) => x.guard.char === c);
@@ -2418,10 +2554,9 @@ export class GameScene extends Phaser.Scene {
     }
     // Flashbang: everyone who can see it is stunned. Nobody is hurt.
     const f = CONFIG.gadgets.flash;
-    const flash = this.add.circle(p.x, p.y, f.radius * ts, 0xffffff, 0.7).setDepth(7);
-    this.tweens.add({ targets: flash, alpha: 0, duration: 500, onComplete: () => flash.destroy() });
+    this.fadeCircle(p.x, p.y, f.radius * ts, 0xffffff, 0.7, 1, 500);
     this.blastLight(p, 0xffffff);
-    sfx.flashbang(this.heard(p));
+    this.snd.flashbang(this.heard(p));
     for (const e of this.enemies) {
       const c = e.guard.char;
       if (!c.alive || e.guard.state === 'tied' || !inSight(c, f.radius * ts)) continue;
@@ -2460,11 +2595,8 @@ export class GameScene extends Phaser.Scene {
       const x = segmentCircle(o, stop, c.pos, c.hitRadius);
       if (x && x.tEnter < hitT) (hit = c), (hitT = x.tEnter), (hitAt = x.closest);
     }
-    const wire = this.add.graphics().setDepth(7);
-    wire.lineStyle(1, 0x7fd3ff, 0.9);
-    wire.lineBetween(o.x, o.y, hitAt.x, hitAt.y);
-    this.tweens.add({ targets: wire, alpha: 0, duration: 300, onComplete: () => wire.destroy() });
-    sfx.blocked(0.5);
+    this.taserWire(o, hitAt);
+    this.snd.blocked(0.5);
     this.emitNoise({ pos: { ...o }, radius: t.noise * ts, source: 'player' });
     if (!hit) return;
     hit.downFor = Math.max(hit.downFor, t.down);
@@ -2492,7 +2624,7 @@ export class GameScene extends Phaser.Scene {
         const door = this.doors.find((d) => !d.open && Math.hypot(d.door.centre.x - this.player.pos.x, d.door.centre.y - this.player.pos.y) <= CONFIG.doors.interactRadius);
         if (!door) return say('No door to kick', '#bbbbbb');
         this.setDoor(door, true);
-        this.cameras.main.shake(120, 0.006);
+        this.shakeCam(120, 0.006);
         for (const e of this.enemies) {
           const c = e.guard.char;
           if (!c.alive || Math.hypot(c.pos.x - door.door.centre.x, c.pos.y - door.door.centre.y) > u.kick.range * ts) continue;
@@ -2514,12 +2646,11 @@ export class GameScene extends Phaser.Scene {
         const end = { x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d };
         const t = segmentWallsT(o, end, this.blockers);
         const at = t === null ? end : { x: o.x + (end.x - o.x) * t * 0.95, y: o.y + (end.y - o.y) * t * 0.95 };
-        const dot = this.add.circle(at.x, at.y, 4, 0xffd34d).setDepth(4);
+        this.moment('decoy', at);
         this.time.delayedCall(u.decoy.delay * 1000, () => {
           if (this.resultShown) return;
           this.emitNoise({ pos: at, radius: u.decoy.noise * ts, source: 'impact' });
           this.floatText(at, 'CLANG', '#ffd34d');
-          dot.destroy();
         });
         return;
       }
@@ -2531,7 +2662,7 @@ export class GameScene extends Phaser.Scene {
       case 'slowmo':
         if (this.slowCooldown > 0) return say(`Slow-mo ready in ${Math.ceil(this.slowCooldown)}s`, '#bbbbbb');
         this.slowFor = u.slowmo.duration;
-        sfx.slowmo();
+        this.snd.slowmo();
         this.slowCooldown = u.slowmo.cooldown;
         return;
       case 'dressing':
@@ -2757,7 +2888,7 @@ export class GameScene extends Phaser.Scene {
     out.velocity = { x: out.velocity.x * this.worldScale, y: out.velocity.y * this.worldScale };
     c.body.setVelocity(out.velocity.x, out.velocity.y);
     this.openDoorsInWay(ch.pos, out.velocity);
-    if (out.scream) sfx.scream(this.heard(ch.pos));
+    if (out.scream) this.snd.scream(this.heard(ch.pos));
     if (out.scream) this.emitNoise({ pos: { ...ch.pos }, radius: CONFIG.civilians.screamRadius * CONFIG.tileSize, source: 'impact' });
     c.view.setPosition(ch.pos.x, ch.pos.y).setRotation(ch.facing);
     c.marker.setPosition(ch.pos.x, ch.pos.y - 22).setText(c.civ.state === 'flee' ? 'SCREAMING' : c.civ.state === 'cower' ? 'cowering' : '');
@@ -2889,14 +3020,13 @@ export class GameScene extends Phaser.Scene {
       if (i === 0) this.impactNoise.set(bullet, CONFIG.firearms.impactNoise * ts); // one thud per shot, not per pellet
     }
     const byPlayer = this.isPlayer(shooter);
-    sfx.shot(shotSound(s), s.noise, byPlayer ? 1 : this.heard(shooter.pos));
+    this.snd.shot(shotSound(s), s.noise, byPlayer ? 1 : this.heard(shooter.pos));
     // Muzzle flash scales with the flash stat (suppressors and flash hiders all but hide it).
     const m = toWorld({ x: CONFIG.bullets.muzzleOffset, y: 0 }, angle);
     const size = 2 + Math.min(1, s.flash / 12) * 5;
-    const flash = this.add.circle(shooter.pos.x + m.x, shooter.pos.y + m.y, size, 0xfff1a8, 0.9).setDepth(7);
+    this.muzzleFlash(shooter.pos.x + m.x, shooter.pos.y + m.y, size);
     const ml = CONFIG.look.lighting.muzzle;
     this.flashLight({ x: shooter.pos.x + m.x, y: shooter.pos.y + m.y }, ml.radius * ts * Math.max(0.15, Math.min(1.2, s.flash / 10)), ml.alpha, ml.ms);
-    this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
     this.emitNoise({ pos: { ...shooter.pos }, radius: s.noise * ts, source: byPlayer ? 'player' : 'guard' });
     if (byPlayer && this.mode === 'range') this.tally.shots += s.pellets; // accuracy counts pellets for shells
     if (byPlayer) {
@@ -2953,8 +3083,7 @@ export class GameScene extends Phaser.Scene {
       tallyHit(this.tally, { distance, zone: ZONE_LABEL[ev.zone.kind], damage: ev.type === 'hit' ? ev.damage : 0, outcome }, CONFIG.range.hitLog);
     }
     if (ev.type === 'wall') {
-      const puff = this.add.circle(ev.point.x, ev.point.y, 3, 0xcfcfcf, 0.8).setDepth(7);
-      this.tweens.add({ targets: puff, alpha: 0, scale: 2, duration: 180, onComplete: () => puff.destroy() });
+      this.fadeCircle(ev.point.x, ev.point.y, 3, 0xcfcfcf, 0.8, 2, 180);
       const r = this.impactNoise.get(b);
       if (r) this.emitNoise({ pos: ev.point, radius: r, source: 'impact' });
       if (b.round.breach) this.breachDoor(ev.point);
@@ -2968,18 +3097,17 @@ export class GameScene extends Phaser.Scene {
     const hitEnemy = ev.type !== 'expired' ? this.enemies.find((e) => e.guard.char === ev.target) : undefined;
     if (ev.type === 'blocked') {
       if (hitEnemy) this.shake(hitEnemy, CONFIG.morale.blocked);
-      sfx.blocked(this.heard(ev.point));
+      this.snd.blocked(this.heard(ev.point));
       // The armor took it: sparks, no wound.
-      const spark = this.add.circle(ev.point.x, ev.point.y, 4, 0xffe08a, 0.9).setDepth(7);
-      this.tweens.add({ targets: spark, alpha: 0, scale: 2.5, duration: 200, onComplete: () => spark.destroy() });
+      this.fadeCircle(ev.point.x, ev.point.y, 4, 0xffe08a, 0.9, 2.5, 200);
       this.floatText(ev.point, ev.broke ? 'ARMOR BROKE' : 'BLOCKED', '#ffe08a');
-      if (this.isPlayer(ev.target)) this.cameras.main.shake(80, 0.004);
+      if (this.isPlayer(ev.target)) this.shakeCam(80, 0.004);
       return;
     }
     if (ev.type !== 'hit') return;
     const t = ev.target;
-    sfx.hit(this.heard(ev.point));
-    if (t.alive && !ev.sedate) sfx.hurt(this.isPlayer(t) ? 0.8 : this.heard(ev.point));
+    this.snd.hit(this.heard(ev.point));
+    if (t.alive && !ev.sedate) this.snd.hurt(this.isPlayer(t) ? 0.8 : this.heard(ev.point));
     this.lastHit = { target: this.nameOf(t.id), res: ev.resolution };
     if (ev.lethal && owner && !this.isPlayer(t)) this.recordKill(t);
     if (ev.sedate) {
@@ -3005,7 +3133,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.isPlayer(t)) {
       const s = CONFIG.feedback.hitShake;
-      this.cameras.main.shake(s.duration, ev.lethal ? s.intensity * 2 : s.intensity);
+      this.shakeCam(s.duration, ev.lethal ? s.intensity * 2 : s.intensity);
     }
     this.afterHit(t);
   }
@@ -3027,10 +3155,8 @@ export class GameScene extends Phaser.Scene {
     if (this.room.isWall(Math.floor(pos.x / ts), Math.floor(pos.y / ts))) pos = { ...owner.pos };
     const kind = own?.stats.shape ?? this.enemies.find((x) => x.guard.char === owner)?.stats.shape ?? 'pistol';
     const angle = this.rng.range(0, Math.PI);
-    const view = this.textures.exists(WEAPON_SHEET.key)
-      ? this.add.image(pos.x, pos.y, WEAPON_SHEET.key, String(WEAPON_ICON[kind])).setRotation(angle).setDepth(3)
-      : this.add.rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon).setStrokeStyle(1, 0xaaaaaa).setRotation(angle).setDepth(3);
-    this.drops.push({ pos, own, view });
+    const view = this.dropView(pos, angle, kind);
+    this.drops.push({ id: this.dropSeq++, angle, shape: kind, pos, own, view });
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
     this.afterHit(owner);
   }
@@ -3042,7 +3168,7 @@ export class GameScene extends Phaser.Scene {
     const intel = this.intelView;
     if (intel && Math.hypot(intel.x - this.player.pos.x, intel.y - this.player.pos.y) <= reach) {
       completeStep(this.mission, 'take');
-      sfx.pickup();
+      this.snd.pickup();
       this.floatText({ x: intel.x, y: intel.y }, `${missionType(this.seed.mission).item!.name} secured`, '#8fe388');
       intel.destroy();
       this.intelView = null;
@@ -3053,7 +3179,7 @@ export class GameScene extends Phaser.Scene {
     );
     if (i < 0) return;
     const g = this.drops[i].own!;
-    sfx.pickupGun();
+    this.snd.pickupGun();
     this.guns[g.kind] = g;
     this.drops[i].view.destroy();
     this.drops.splice(i, 1);
@@ -3080,7 +3206,7 @@ export class GameScene extends Phaser.Scene {
       this.afterHit(this.player);
     }
     if (m.status === 'active' && !this.player.alive) {
-      sfx.death();
+      this.snd.death();
       setLoop('heart', null);
       failMission(m, this.player.deathCause ?? 'You died');
     }
@@ -3090,7 +3216,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (readyToExtract(m) && !this.exitArmed) {
       this.exitArmed = true;
-      if (this.exitPad) this.tweens.add({ targets: this.exitPad, alpha: { from: 1, to: 0.6 }, yoyo: true, repeat: -1, duration: 700 });
+      this.moment('exit', { x: 0, y: 0 });
       this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 20 }, 'Get to the extraction', '#8fe388');
     }
     const exit = this.room.exit;
@@ -3105,7 +3231,7 @@ export class GameScene extends Phaser.Scene {
   protected checkEndCoop(): void {
     const m = this.mission;
     if (m.status === 'active' && !anyoneStanding(this.players.map((p) => p.down))) {
-      sfx.death();
+      this.snd.death();
       setLoop('heart', null);
       failMission(m, this.players.every((p) => p.down.out) ? 'Everyone is dead' : 'Nobody left standing');
     }
@@ -3116,7 +3242,7 @@ export class GameScene extends Phaser.Scene {
     const lead = this.standing()[0]?.char ?? this.player;
     if (readyToExtract(m) && !this.exitArmed) {
       this.exitArmed = true;
-      if (this.exitPad) this.tweens.add({ targets: this.exitPad, alpha: { from: 1, to: 0.6 }, yoyo: true, repeat: -1, duration: 700 });
+      this.moment('exit', { x: 0, y: 0 });
       this.floatText({ x: lead.pos.x, y: lead.pos.y - 20 }, 'Get to the extraction, together', '#8fe388');
     }
     const exit = this.room.exit;
@@ -3186,7 +3312,7 @@ export class GameScene extends Phaser.Scene {
     const ok = m.status === 'success';
     const pay = this.missionPay();
     setLoop('heart', null);
-    if (ok && pay.total > 0) sfx.cash();
+    if (ok && pay.total > 0) this.snd.cash();
     const guards = this.enemies.filter((e) => !e.isTarget);
     const down = guards.filter((e) => !e.guard.char.alive).length;
     const money = (n: number) => `$${n}`.padStart(7);
@@ -3217,6 +3343,11 @@ export class GameScene extends Phaser.Scene {
       .setColor(ok ? '#8fe388' : '#ff6b6b')
       .setVisible(true);
     this.glassBehind(this.banner);
+    if (this.isHost) {
+      this.sendSnap(); // the last moment, so guests see how it ended
+      this.lastResult = { k: 'result', text: lines.slice(0, -1).join('\n'), color: ok ? '#8fe388' : '#ff6b6b' };
+      this.online!.session.relay(this.lastResult);
+    }
   }
 
   protected conductLine(): string {
@@ -3243,6 +3374,652 @@ export class GameScene extends Phaser.Scene {
     if (this.hostage && id === this.hostage.char.id) return 'the hostage';
     const e = this.enemies.find((x) => x.guard.char.id === id);
     return e ? `${e.guard.name} (${e.weaponName})` : id;
+  }
+
+  // ---------------------------------------------------------------- online co-op
+
+  /** Host, for a restart or a new map: everyone in the room now, the host first. */
+  protected freshOnline(): OnlineGame {
+    const on = this.online!;
+    const room = on.session.room;
+    if (!this.isHost || !room) return on;
+    const me = room.players.find((p) => p.id === on.session.id);
+    const others = room.players.filter((p) => p.id !== on.session.id && p.connected);
+    const slots = [...(me ? [me] : []), ...others].map((p) => ({ id: p.id, name: p.name }));
+    return { session: on.session, slots: slots.length ? slots : on.slots, localIndex: 0 };
+  }
+
+  protected startMsg(): StartMsg {
+    return { k: 'start', seed: formatSeed(this.seed), slots: this.online!.slots };
+  }
+
+  /** Last result sent, for a guest who comes back after the mission ended. */
+  protected lastResult: ResultMsg | null = null;
+  /** Bytes in the last snapshot (F1). */
+  protected snapBytes = 0;
+
+  protected setupOnline(): void {
+    const on = this.online!;
+    const offs: (() => void)[] = [];
+    this.lastResult = null;
+    if (this.isHost) {
+      offs.push(on.session.onRelay((from, data) => this.onHostRelay(from, data)));
+      offs.push(
+        on.session.onRoom((room) => {
+          // Someone dropped: their player stops where they are until they are back.
+          on.slots.forEach((s, i) => {
+            if (!room?.players.find((p) => p.id === s.id)?.connected) this.players[i]?.remote?.clear();
+          });
+        }),
+      );
+      on.session.relay(this.startMsg());
+    } else {
+      this.physics.pause(); // nothing moves here by itself: the host says where everything is
+      this.inputSeq = Date.now(); // newer than anything sent before a restart
+      for (const p of this.players) this.netGuns.set(p, { ...p.guns });
+      offs.push(on.session.onRelay((from, data) => from === on.slots[0].id && this.onGuestRelay(data)));
+      offs.push(
+        on.session.onRoom((room) => {
+          if (!room) this.guestExit('You are no longer in the room.');
+          else if (room.hostId !== on.slots[0].id) this.guestExit('The host left the room.');
+        }),
+      );
+    }
+    this.events.once('shutdown', () => offs.forEach((f) => f()));
+  }
+
+  /** Host: a guest's input, or a guest asking for the mission. */
+  protected onHostRelay(from: string, data: unknown): void {
+    const on = this.online!;
+    const k = gameKind(data);
+    if (k === 'ready') {
+      on.session.relay(this.startMsg(), from);
+      if (this.lastResult) on.session.relay(this.lastResult, from);
+      return;
+    }
+    const i = on.slots.findIndex((s) => s.id === from);
+    if (k !== 'in' || i <= 0) return;
+    const msg = readInput(data, { w: this.room.widthPx, h: this.room.heightPx });
+    const r = this.players[i]?.remote;
+    if (!msg || !r || msg.seq <= r.lastSeq) return;
+    r.lastSeq = msg.seq;
+    r.held.clear();
+    unpackActions(msg.held, r.held);
+    unpackActions(msg.pressed, r.pressed);
+    r.stick = { x: msg.sx, y: msg.sy };
+    r.aim = { x: msg.ax, y: msg.ay };
+  }
+
+  /** Host, every frame: a snapshot for the guests every so often. */
+  protected hostTick(deltaMs: number): void {
+    this.snapClock += deltaMs;
+    if (this.snapClock < 1000 / CONFIG.net.snapshotHz) return;
+    this.snapClock = 0;
+    this.sendSnap();
+  }
+
+  protected sendSnap(): void {
+    if (this.players.length < 2) {
+      this.netFx = [];
+      return;
+    }
+    const snap = this.buildSnap();
+    if (this.debugVisible) this.snapBytes = JSON.stringify(snap).length;
+    this.online!.session.relay(snap, undefined, true);
+  }
+
+  protected snapChar(c: Character): SnapChar {
+    return { x: r1(c.pos.x), y: r1(c.pos.y), f: r2(c.facing), d: r2(c.downFor), sd: r2(c.sedate), ...packLook(c) };
+  }
+
+  protected snapPlayer(p: PlayerSlot): SnapPlayer {
+    const gun = (k: WeaponSlot) => (p.guns[k] ? { ...p.guns[k]!.gun } : null);
+    const ar: Record<string, number> = {};
+    for (const [z, a] of Object.entries(p.char.armor)) if (a) ar[z] = a.durability;
+    return {
+      ...this.snapChar(p.char),
+      vx: r1(p.body.velocity.x),
+      vy: r1(p.body.velocity.y),
+      hand: p.hand,
+      dn: [p.down.downed ? 1 : 0, r1(p.down.bleedFor), p.down.out ? 1 : 0],
+      w: { ...p.char.wounds, bleed: r2(p.char.wounds.bleed), zones: [...p.char.wounds.zones] },
+      ar,
+      guns: { primary: gun('primary'), secondary: gun('secondary') },
+      aimT: r2(p.aimT),
+      sn: p.sneaking ? 1 : 0,
+      sp: p.sprinting ? 1 : 0,
+      ax: r1(p.aimPoint.x),
+      ay: r1(p.aimPoint.y),
+      gl: p.gadgetLeft,
+      bl: r2(p.blindFor),
+      still: r2(p.stillFor),
+      dec: p.decoys,
+      dress: p.dressingUsed ? 1 : 0,
+      dc: p.char.deathCause,
+      ht: r2(p.holdTime),
+    };
+  }
+
+  protected buildSnap(): SnapMsg {
+    const m = this.mission;
+    return {
+      k: 'snap',
+      time: performance.now(),
+      el: r2(this.elapsed),
+      players: this.players.map((p) => this.snapPlayer(p)),
+      guards: this.enemies.map((e) => ({
+        ...this.snapChar(e.guard.char),
+        st: e.guard.state,
+        aw: r2(e.guard.awareness),
+        esc: e.guard.char.deathCause === 'escaped' ? 1 : 0,
+      })),
+      civs: this.civilians.map((c) => ({ ...this.snapChar(c.civ.char), st: c.civ.state })),
+      hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0 } : null,
+      doors: this.doors.map((d) => (d.open ? '1' : '0')).join(''),
+      bullets: this.bullets.map((b) => [r1(b.pos.x), r1(b.pos.y), r1(b.vel.x), r1(b.vel.y), r1(b.traveled), this.slotById(b.ownerId) ? 1 : 0]),
+      drops: this.drops.map((d) => [d.id, r1(d.pos.x), r1(d.pos.y), r2(d.angle), d.shape]),
+      grenades: this.grenades.map((g) => [g.id, g.kind, r1(g.from.x), r1(g.from.y), r1(g.pos.x), r1(g.pos.y)]),
+      mission: { step: m.step, status: m.status, fail: m.failReason, alarm: m.alarmRaised ? 1 : 0 },
+      fuse: this.equipment?.fuse != null ? r2(this.equipment.fuse) : null,
+      intel: this.intelView ? 1 : 0,
+      time_left: this.timeLeft !== null ? r1(this.timeLeft) : null,
+      slow: r2(this.slowFor),
+      pulse: r2(this.pulseFor),
+      fx: this.netFx.splice(0),
+    };
+  }
+
+  /** Host: back to the lobby, taking the guests along. */
+  protected backToLobby(): void {
+    this.online?.session.relay({ k: 'lobby' });
+    this.scene.start('Menu', { lobby: '' });
+  }
+
+  /** Guest: out of the mission, to the lobby (with why, if anything). */
+  protected guestExit(notice: string): void {
+    if (!this.scene.isActive()) return;
+    this.scene.start('Menu', { lobby: notice });
+  }
+
+  protected onGuestRelay(data: unknown): void {
+    const k = gameKind(data);
+    if (k === 'snap') {
+      const s = data as SnapMsg;
+      if (this.debugVisible) this.snapBytes = JSON.stringify(s).length;
+      this.snaps.push(s, performance.now());
+    } else if (k === 'start') {
+      const r = fromStart(this.online!.session, data as StartMsg);
+      if (!r.ok) this.guestExit(r.reason);
+      else this.scene.restart({ seed: r.seed, online: r.online });
+    } else if (k === 'result') {
+      this.guestResult(data as ResultMsg);
+    } else if (k === 'lobby') {
+      this.guestExit('');
+    }
+  }
+
+  /** Guest: the host's result screen, and how to get out. */
+  protected guestResult(m: ResultMsg): void {
+    // Catch up first, so the end shows as it happened.
+    const now = performance.now() + 10_000;
+    for (const s of this.snaps.take(now)) this.applySnap(s, false);
+    const last = this.snaps.sample(now);
+    if (last) this.applyMotion(last.b, last.b, 0, last.b.time);
+    this.drawFrame(0, []);
+    this.resultShown = true;
+    this.revealAll = true;
+    this.updateVision();
+    this.holdGfx.clear();
+    setLoop('heart', null);
+    this.banner
+      .setText(`${String(m.text ?? '')}\n\nWaiting for the host to pick the next map  |  ${kbName(this.binds.kb.back)}: leave the room`)
+      .setAlign('left')
+      .setFontSize(18)
+      .setColor(/^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffffff')
+      .setVisible(true);
+    this.glassBehind(this.banner);
+  }
+
+  /** Guest, every frame: send your controls, then draw the world as the host last described it. */
+  protected guestUpdate(deltaMs: number): void {
+    const dt = Math.min(deltaMs, 100) / 1000;
+    const kbOn = this.input.keyboard!.enabled;
+    this.kbm.poll(kbOn);
+    const slot = this.local;
+    this.me = slot;
+    slot.pad.poll();
+    slot.pad.muted = !kbOn;
+    const rs = slot.pad.right();
+    if (rs.x !== 0 || rs.y !== 0) {
+      slot.padAim = true;
+      slot.padAimAngle = Math.atan2(rs.y, rs.x);
+    } else if (slot.pad.connected && slot.pad.active() && !slot.padAim) {
+      slot.padAim = true;
+      slot.padAimAngle = slot.char.facing;
+    }
+    if (kbOn) {
+      if (this.actPressed('back') || (this.resultShown && slot.pad.pressed(PAD.B))) {
+        this.online!.session.leave();
+        this.guestExit('');
+        return;
+      }
+      if (this.actPressed('mute')) this.drawFloatText({ x: slot.char.pos.x, y: slot.char.pos.y - 24 }, toggleMute() ? 'Sound off' : 'Sound on', '#bbbbbb');
+      if (this.actPressed('map')) this.toggleMap();
+      this.pendingPressed |= packActions((a) => this.actPressed(a));
+    }
+    this.snapClock += deltaMs;
+    if (this.snapClock >= 1000 / CONFIG.net.inputHz) {
+      this.snapClock = 0;
+      const aim = this.currentAim();
+      const stick = kbOn ? slot.pad.left() : { x: 0, y: 0 };
+      const msg: InputMsg = {
+        k: 'in',
+        seq: ++this.inputSeq,
+        held: kbOn ? packActions((a) => this.actHeld(a)) : 0,
+        pressed: this.pendingPressed,
+        sx: r2(stick.x),
+        sy: r2(stick.y),
+        ax: r1(aim.x),
+        ay: r1(aim.y),
+      };
+      this.online!.session.relay(msg, undefined, !msg.pressed); // a press is never dropped
+      this.pendingPressed = 0;
+    }
+    if (this.resultShown) return;
+
+    const now = performance.now();
+    const at = this.snaps.renderTime(now);
+    for (const s of this.snaps.take(now)) this.applySnap(s, at - s.time < 1000);
+    const smp = this.snaps.sample(now);
+    if (smp) this.applyMotion(smp.a, smp.b, smp.t, at);
+    slot.aimPoint = this.currentAim(); // your crosshair follows your hand, not the host's copy of it
+
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      e.view.setPosition(c.pos.x, c.pos.y).setRotation(c.facing + (c.alive ? aimSway(this.elapsed, e.stats.sway, c.wounds, CONFIG.wounds, c.swayPhase) : 0));
+    }
+    for (const c of this.civilians) {
+      const ch = c.civ.char;
+      if (c.civ.state === 'escaped') {
+        c.view.setVisible(false);
+        c.marker.setVisible(false);
+        continue;
+      }
+      c.view.setPosition(ch.pos.x, ch.pos.y).setRotation(ch.facing);
+      if (ch.alive) {
+        const text = ch.downFor > 0 ? (ch.downFor > CONFIG.gadgets.taser.down ? 'asleep' : 'down') : c.civ.state === 'flee' ? 'SCREAMING' : c.civ.state === 'cower' ? 'cowering' : '';
+        c.marker.setPosition(ch.pos.x, ch.pos.y - 22).setText(text);
+      }
+    }
+    const h = this.hostage;
+    if (h) h.view.setPosition(h.char.pos.x, h.char.pos.y).setRotation(h.char.facing);
+    this.updateHeartbeat();
+    this.drawGuestHolds();
+    this.drawFrame(dt, this.guestBullets);
+    this.blindRect.setAlpha(Math.min(1, slot.blindFor / CONFIG.gadgets.flash.blindSeconds) * 0.97);
+    if (this.debugVisible) this.drawDebug();
+  }
+
+  /** Guest: bullets from the last snapshot, carried on to the moment being drawn. */
+  protected guestBullets: BulletLine[] = [];
+
+  /** Guest: everything in a snapshot except smooth movement (see applyMotion). */
+  protected applySnap(s: SnapMsg, playFx: boolean): void {
+    this.elapsed = s.el;
+    s.players.forEach((sp, i) => this.players[i] && this.applyPlayer(this.players[i], sp));
+    s.guards.forEach((sg, i) => {
+      const e = this.enemies[i];
+      if (!e) return;
+      const c = e.guard.char;
+      this.applyChar(c, sg);
+      e.guard.state = sg.st as GuardState;
+      e.guard.awareness = sg.aw;
+      if (sg.esc && e.view.visible) {
+        c.deathCause = 'escaped';
+        e.view.setVisible(false);
+        e.marker.setVisible(false);
+      }
+      this.netLook(c, '', () => {
+        this.redraw(c, e.gfx, e.palette);
+        e.view.setDepth(c.alive ? 5 : 2);
+        if (!c.alive) e.marker.setVisible(false);
+      });
+    });
+    s.civs.forEach((sc, i) => {
+      const v = this.civilians[i];
+      if (!v) return;
+      this.applyChar(v.civ.char, sc);
+      v.civ.state = sc.st as Civilian['state'];
+      this.netLook(v.civ.char, '', () => {
+        this.redraw(v.civ.char, v.gfx, CONFIG.colors.civilian);
+        v.view.setDepth(v.civ.char.alive ? 5 : 2);
+        if (!v.civ.char.alive) v.marker.setVisible(false);
+      });
+    });
+    const h = this.hostage;
+    if (h && s.hostage) {
+      this.applyChar(h.char, s.hostage);
+      if (s.hostage.fr && !h.freed) {
+        h.freed = true;
+        h.ropes.destroy();
+      }
+      this.netLook(h.char, '', () => {
+        this.redraw(h.char, h.gfx, CONFIG.colors.hostage);
+        h.view.setDepth(h.char.alive ? 5 : 2);
+      });
+    }
+    let doorsMoved = false;
+    this.doors.forEach((d, i) => {
+      const open = s.doors[i] === '1';
+      if (d.open === open) return;
+      d.open = open;
+      this.drawDoor(d);
+      doorsMoved = true;
+    });
+    if (doorsMoved) this.updateBlockers();
+    // Dropped guns and grenades, matched by id.
+    const dropIds = new Set(s.drops.map((d) => d[0]));
+    for (const [id, d] of this.netDrops) {
+      if (dropIds.has(id)) continue;
+      d.view.destroy();
+      this.netDrops.delete(id);
+    }
+    for (const [id, x, y, angle, shape] of s.drops) {
+      if (this.netDrops.has(id)) continue;
+      const pos = { x, y };
+      this.netDrops.set(id, { id, angle, shape: shape as WeaponStats['shape'], pos, own: null, view: this.dropView(pos, angle, shape as WeaponStats['shape']) });
+    }
+    const nadeIds = new Set(s.grenades.map((g) => g[0]));
+    for (const [id, v] of this.netGrenades) {
+      if (nadeIds.has(id)) continue;
+      v.destroy();
+      this.netGrenades.delete(id);
+    }
+    for (const [id, kind, fx, fy, tx, ty] of s.grenades) {
+      if (this.netGrenades.has(id)) continue;
+      const v = this.add.circle(fx, fy, 4, kind === 'frag' ? 0x556b2f : 0xe0e0e0).setStrokeStyle(1, 0x000000).setDepth(6);
+      const reach = Math.hypot(tx - fx, ty - fy);
+      this.tweens.add({ targets: v, x: tx, y: ty, duration: (reach / (CONFIG.gadgets.throwSpeed * CONFIG.tileSize)) * 1000, ease: 'Quad.easeOut' });
+      this.netGrenades.set(id, v);
+    }
+    const m = this.mission;
+    m.step = s.mission.step;
+    m.status = s.mission.status as Mission['status'];
+    m.failReason = s.mission.fail;
+    m.alarmRaised = !!s.mission.alarm;
+    if (this.equipment) {
+      this.equipment.fuse = s.fuse;
+      this.equipment.fuseText.setText(s.fuse !== null && s.fuse > 0 ? s.fuse.toFixed(1) : '');
+    }
+    if (!s.intel && this.intelView) {
+      this.intelView.destroy();
+      this.intelView = null;
+    }
+    this.timeLeft = s.time_left;
+    this.slowFor = s.slow;
+    this.pulseFor = s.pulse;
+    if (playFx) for (const e of s.fx) this.playFx(e);
+  }
+
+  /** Guest: a body's state from a snapshot. */
+  protected applyChar(c: Character, s: SnapChar): void {
+    c.pos = { x: s.x, y: s.y };
+    c.facing = s.f;
+    c.alive = !!s.a;
+    c.armed = !!s.arm;
+    c.downFor = s.d;
+    c.sedate = s.sd;
+    c.wounds.zones = s.z ? s.z.split(',') : [];
+  }
+
+  protected applyPlayer(p: PlayerSlot, s: SnapPlayer): void {
+    this.applyChar(p.char, s);
+    Object.assign(p.char.wounds, s.w, { zones: [...(s.w?.zones ?? [])] });
+    for (const [z, dur] of Object.entries(s.ar ?? {})) {
+      const a = p.char.armor[z as keyof Character['armor']];
+      if (a) a.durability = dur;
+    }
+    p.hand = s.hand === 'primary' ? 'primary' : 'secondary';
+    const made = this.netGuns.get(p) ?? {};
+    for (const k of WEAPON_SLOTS) {
+      const st = s.guns?.[k];
+      if (!st) {
+        delete p.guns[k]; // dropped
+        continue;
+      }
+      const g = p.guns[k] ?? made[k];
+      if (!g) continue;
+      Object.assign(g.gun, st);
+      p.guns[k] = g;
+    }
+    p.down.downed = !!s.dn[0];
+    p.down.bleedFor = s.dn[1];
+    p.down.out = !!s.dn[2];
+    p.aimT = s.aimT;
+    p.sneaking = !!s.sn;
+    p.sprinting = !!s.sp;
+    if (p !== this.local) p.aimPoint = { x: s.ax, y: s.ay };
+    p.gadgetLeft = s.gl;
+    p.blindFor = s.bl;
+    p.stillFor = s.still;
+    p.decoys = s.dec;
+    p.dressingUsed = !!s.dress;
+    p.char.deathCause = s.dc;
+    p.body.velocity.set(s.vx, s.vy); // the crosshair widens while moving
+    this.netHold.set(p, s.ht);
+    this.netLook(p.char, `${p.hand}|${p.down.downed ? 1 : 0}`, () => {
+      this.redraw(p.char, p.gfx, p.palette);
+      p.view.setDepth(!p.char.alive || p.down.downed ? 2 : 5);
+    });
+  }
+
+  /** Guest: redraw a body when how it looks has changed. */
+  protected netLook(c: Character, extra: string, draw: () => void): void {
+    const key = `${c.alive ? 1 : 0}${c.armed ? 1 : 0}|${c.wounds.zones.join(',')}|${extra}`;
+    if (this.netLooks.get(c) === key) return;
+    this.netLooks.set(c, key);
+    draw();
+  }
+
+  /** Guest: everyone moves smoothly between two snapshots; bullets carry on from the first. */
+  protected applyMotion(a: SnapMsg, b: SnapMsg, t: number, renderTime: number): void {
+    const move = (c: Character, sa: SnapChar | undefined, sb: SnapChar | undefined) => {
+      if (!sa || !sb) return;
+      c.pos = lerpPos({ x: sa.x, y: sa.y }, { x: sb.x, y: sb.y }, t);
+      c.facing = lerpAngle(sa.f, sb.f, t);
+    };
+    this.players.forEach((p, i) => move(p.char, a.players[i], b.players[i]));
+    this.enemies.forEach((e, i) => move(e.guard.char, a.guards[i], b.guards[i]));
+    this.civilians.forEach((c, i) => move(c.civ.char, a.civs[i], b.civs[i]));
+    if (this.hostage) move(this.hostage.char, a.hostage ?? undefined, b.hostage ?? undefined);
+    const ahead = Math.max(0, Math.min(0.2, (renderTime - a.time) / 1000));
+    this.guestBullets = [];
+    for (const [x, y, vx, vy, traveled, mine] of a.bullets) {
+      const from = { x, y };
+      const pos = { x: x + vx * ahead, y: y + vy * ahead };
+      if (segmentWallsT(from, pos, this.blockers) !== null) continue; // it has hit something by now
+      this.guestBullets.push({ pos, vel: { x: vx, y: vy }, traveled: traveled + Math.hypot(vx, vy) * ahead, mine: !!mine });
+    }
+  }
+
+  /** Guest: hold-to-use rings (from each player's hold time) and the downed players' bleed-out rings. */
+  protected drawGuestHolds(): void {
+    const g = this.holdGfx;
+    g.clear();
+    for (const p of this.players) {
+      if (p.down.downed) {
+        const t = p.down.bleedFor / CONFIG.coop.bleedOutSeconds;
+        g.lineStyle(3, 0xff4d4d, 0.9);
+        g.beginPath();
+        g.arc(p.char.pos.x, p.char.pos.y, 15, -Math.PI / 2, -Math.PI / 2 + t * Math.PI * 2);
+        g.strokePath();
+      }
+      const held = this.netHold.get(p) ?? 0;
+      const act = this.as(p, () => this.interaction());
+      if (!act) continue;
+      if (held > 0) {
+        g.lineStyle(4, 0xffffff, 0.9);
+        g.beginPath();
+        g.arc(act.at.x, act.at.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.min(1, held / act.seconds) * Math.PI * 2);
+        g.strokePath();
+      } else if (p === this.local) {
+        g.lineStyle(2, 0xffffff, 0.35);
+        g.strokeCircle(act.at.x, act.at.y, 20);
+      }
+    }
+  }
+
+  /** Online: how your teammates are doing, for the team line. */
+  protected teamLines(): string {
+    if (!this.online) return '';
+    const mates = this.players.filter((p) => p !== this.local);
+    if (!mates.length) return '';
+    const room = this.online.session.room;
+    return (
+      '\n' +
+      mates
+        .map((p) => {
+          const id = this.online!.slots[p.index]?.id;
+          const away = room && !room.players.find((q) => q.id === id)?.connected;
+          const st = p.down.out || !p.char.alive ? 'KILLED' : p.down.downed ? `DOWN ${Math.ceil(p.down.bleedFor)}s` : 'ok';
+          return `P${p.index + 1} ${p.name}: ${st}${away ? ' (disconnected)' : ''}`;
+        })
+        .join('   ')
+    );
+  }
+
+  // ---- effects: played here and, when hosting, recorded for the guests
+
+  /** `me` takes a step: loud for yourself, quieter for a teammate further off (online). */
+  protected footstep(vol: number): void {
+    this.rec(['stp', this.me.index, vol]);
+    this.playStep(this.me.index, vol);
+  }
+  protected playStep(index: number, vol: number): void {
+    const who = this.players[index];
+    if (!who) return;
+    const me = this.local.char.pos;
+    sfx.step(who === this.local || !this.online ? vol : vol * atDistance(Math.hypot(who.char.pos.x - me.x, who.char.pos.y - me.y)));
+  }
+
+  protected rec(e: FxEvent): void {
+    if (this.isHost && this.players.length > 1 && this.netFx.length < 400) this.netFx.push(e);
+  }
+
+  /** Guest: play an effect the host recorded. */
+  protected playFx(e: FxEvent): void {
+    switch (e[0]) {
+      case 'ft':
+        return this.drawFloatText({ x: e[1], y: e[2] }, String(e[3]), String(e[4]));
+      case 'sfx': {
+        const f = (sfx as unknown as Record<string, unknown>)[e[1]];
+        if (typeof f === 'function' && Object.prototype.hasOwnProperty.call(sfx, e[1])) (f as (...a: unknown[]) => void).apply(sfx, Array.isArray(e[2]) ? e[2] : []);
+        return;
+      }
+      case 'c':
+        return this.drawFadeCircle(e[1], e[2], e[3], e[4], e[5], e[6], e[7]);
+      case 'mz':
+        return this.drawMuzzle(e[1], e[2], e[3]);
+      case 'li':
+        return this.flashLight({ x: e[1], y: e[2] }, e[3], e[4], e[5], e[6]);
+      case 'sh':
+        this.cameras.main.shake(e[1], e[2]);
+        return;
+      case 'sp':
+        return this.splatter({ x: e[1], y: e[2] }, e[3]);
+      case 'st':
+        return this.drawStain(e[1], e[2], e[3], e[4], e[5]);
+      case 'wi':
+        return this.drawWire({ x: e[1], y: e[2] }, { x: e[3], y: e[4] });
+      case 'ev':
+        return this.playMoment(e[1], { x: e[2], y: e[3] });
+      case 'stp':
+        return this.playStep(e[1], e[2]);
+    }
+  }
+
+  /** A circle that fades (and grows) away: puffs, sparks, blasts. */
+  protected fadeCircle(x: number, y: number, r: number, color: number, alpha: number, scale: number, ms: number): void {
+    this.rec(['c', r1(x), r1(y), r1(r), color, alpha, scale, ms]);
+    this.drawFadeCircle(x, y, r, color, alpha, scale, ms);
+  }
+  protected drawFadeCircle(x: number, y: number, r: number, color: number, alpha: number, scale: number, ms: number): void {
+    const o = this.add.circle(x, y, r, color, alpha).setDepth(7);
+    this.tweens.add({ targets: o, alpha: 0, scale, duration: ms, onComplete: () => o.destroy() });
+  }
+
+  protected muzzleFlash(x: number, y: number, size: number): void {
+    this.rec(['mz', r1(x), r1(y), r1(size)]);
+    this.drawMuzzle(x, y, size);
+  }
+  protected drawMuzzle(x: number, y: number, size: number): void {
+    const flash = this.add.circle(x, y, size, 0xfff1a8, 0.9).setDepth(7);
+    this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
+  }
+
+  protected shakeCam(ms: number, intensity: number): void {
+    this.rec(['sh', ms, intensity]);
+    this.cameras.main.shake(ms, intensity);
+  }
+
+  /** A scorch mark or stain on the floor. */
+  protected stain(x: number, y: number, r: number, color: number, alpha: number): void {
+    this.rec(['st', r1(x), r1(y), r1(r), color, alpha]);
+    this.drawStain(x, y, r, color, alpha);
+  }
+  protected drawStain(x: number, y: number, r: number, color: number, alpha: number): void {
+    this.stainGfx.fillStyle(color, alpha);
+    this.stainGfx.fillCircle(x, y, r);
+  }
+
+  protected taserWire(a: Vec2, b: Vec2): void {
+    this.rec(['wi', r1(a.x), r1(a.y), r1(b.x), r1(b.y)]);
+    this.drawWire(a, b);
+  }
+  protected drawWire(a: Vec2, b: Vec2): void {
+    const wire = this.add.graphics().setDepth(7);
+    wire.lineStyle(1, 0x7fd3ff, 0.9);
+    wire.lineBetween(a.x, a.y, b.x, b.y);
+    this.tweens.add({ targets: wire, alpha: 0, duration: 300, onComplete: () => wire.destroy() });
+  }
+
+  /** A one-off change to the scene (a charge planted, the exit opening...). */
+  protected moment(name: string, at: Vec2): void {
+    this.rec(['ev', name, r1(at.x), r1(at.y)]);
+    this.playMoment(name, at);
+  }
+  protected playMoment(name: string, at: Vec2): void {
+    const eq = this.equipment;
+    switch (name) {
+      case 'plant':
+        if (!eq) return;
+        eq.view.setStrokeStyle(3, 0xff3333);
+        this.add.circle(eq.pos.x + 7, eq.pos.y - 7, 4, 0xff3333).setDepth(4);
+        return;
+      case 'detonate':
+        if (!eq) return;
+        eq.view.setFillStyle(0x222222).setStrokeStyle(2, 0x000000);
+        eq.fuseText.setText('');
+        return;
+      case 'bug':
+        this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(3);
+        return;
+      case 'decoy': {
+        const dot = this.add.circle(at.x, at.y, 4, 0xffd34d).setDepth(4);
+        this.time.delayedCall(CONFIG.upgrades.decoy.delay * 1000, () => dot.destroy());
+        return;
+      }
+      case 'exit':
+        if (this.exitPad) this.tweens.add({ targets: this.exitPad, alpha: { from: 1, to: 0.6 }, yoyo: true, repeat: -1, duration: 700 });
+        return;
+    }
+  }
+
+  /** A gun lying on the floor. */
+  protected dropView(pos: Vec2, angle: number, shape: WeaponStats['shape']): Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image {
+    return this.textures.exists(WEAPON_SHEET.key) && WEAPON_ICON[shape] !== undefined
+      ? this.add.image(pos.x, pos.y, WEAPON_SHEET.key, String(WEAPON_ICON[shape])).setRotation(angle).setDepth(3)
+      : this.add.rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon).setStrokeStyle(1, 0xaaaaaa).setRotation(angle).setDepth(3);
   }
 
   // ---------------------------------------------------------------- drawing
@@ -3400,6 +4177,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected splatter(p: Vec2, amount: number): void {
+    this.rec(['sp', r1(p.x), r1(p.y), amount]);
     this.stainGfx.fillStyle(CONFIG.colors.blood, 0.7);
     for (let i = 0; i < 3 * amount; i++) {
       this.stainGfx.fillCircle(p.x + this.rng.range(-8, 8), p.y + this.rng.range(-8, 8), this.rng.range(1, 3));
@@ -3407,6 +4185,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected floatText(p: Vec2, text: string, color: string): void {
+    this.rec(['ft', r1(p.x), r1(p.y), text, color]);
+    this.drawFloatText(p, text, color);
+  }
+
+  protected drawFloatText(p: Vec2, text: string, color: string): void {
     const t = this.add
       .text(p.x, p.y - 10, text, { fontFamily: 'monospace', fontSize: '11px', color, stroke: '#000000', strokeThickness: 3 })
       .setOrigin(0.5)
@@ -3414,13 +4197,19 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: t, y: p.y - 30, alpha: 0, duration: CONFIG.feedback.floatTextMs, onComplete: () => t.destroy() });
   }
 
-  protected drawBullets(): void {
+  /** The bullets in flight, as tracers to draw. */
+  protected bulletLines(): BulletLine[] {
+    return this.bullets.map((b) => ({ pos: b.pos, vel: b.vel, traveled: b.traveled, mine: !!this.slotById(b.ownerId) }));
+  }
+
+  protected drawBullets(list: BulletLine[]): void {
     const g = this.bulletGfx;
     g.clear();
-    for (const b of this.bullets) {
+    for (const b of list) {
       const speed = Math.hypot(b.vel.x, b.vel.y);
+      if (!speed) continue;
       const len = Math.min(CONFIG.bullets.tracerLength, b.traveled);
-      const color = this.slotById(b.ownerId) ? CONFIG.colors.bullet : CONFIG.colors.enemyBullet;
+      const color = b.mine ? CONFIG.colors.bullet : CONFIG.colors.enemyBullet;
       g.lineStyle(2, color, 1);
       g.lineBetween(b.pos.x, b.pos.y, b.pos.x - (b.vel.x / speed) * len, b.pos.y - (b.vel.y / speed) * len);
     }
@@ -3467,7 +4256,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.bodyGfx;
     g.clear();
     // Solo: bottom left above the HUD. Co-op: above each player's own panel.
-    const right = this.coop && this.me.index % 2 === 1;
+    const right = this.coop && !this.online && this.me.index % 2 === 1;
     const x = right ? CONFIG.view.width - 30 : 30;
     const y = this.coop ? this.hud.y - this.hud.height - 38 : CONFIG.view.height - 92;
     const w = this.player.wounds;
@@ -3578,7 +4367,7 @@ export class GameScene extends Phaser.Scene {
       const state = p.down.out ? 'KILLED' : p.down.downed ? `DOWN - bleeding out ${Math.ceil(p.down.bleedFor)}s` : move;
       this.hud.setText(
         [
-          `P${p.index + 1}  ${state}`,
+          `P${p.index + 1}${p.name ? ` ${p.name}` : ''}  ${state}`,
           gunLine,
           `arm ${w.arm} leg ${w.leg}${w.torso ? ` torso ${w.torso}` : ''}${w.stomach ? ` GUT ${w.stomach}/${CONFIG.wounds.stomach.lethalHits}` : ''}`,
           ...(armor ? [`armor ${armor}`] : []),
@@ -3586,7 +4375,7 @@ export class GameScene extends Phaser.Scene {
         ].join('\n'),
       );
       this.hud.setColor(p.down.out ? '#888888' : p.down.downed ? '#ff8a80' : '#d8dde6');
-      if (p.index === 0) this.teamHud?.setText(`guards ${alive}/${guards.length}  |  ${alarm}  |  > ${this.objectiveHint()}\n${this.seedLine}`);
+      if (p === this.local) this.teamHud?.setText(`guards ${alive}/${guards.length}  |  ${alarm}  |  > ${this.objectiveHint()}\n${this.seedLine}${this.teamLines()}`);
       return;
     }
     this.hud.setText(
@@ -3630,6 +4419,9 @@ export class GameScene extends Phaser.Scene {
       [
         `FPS   ${this.game.loop.actualFps.toFixed(0)}`,
         `seed  ${formatSeed(this.seed)}`,
+        ...(this.online
+          ? [`net   ${this.isHost ? 'host' : `guest P${this.local.index + 1}`}  ping ${Math.round(this.online.session.rtt)} ms  snapshot ${this.snapBytes} bytes at ${CONFIG.net.snapshotHz}/s`]
+          : []),
         `map   ${this.room.cols}x${this.room.rows} tiles, ${this.room.doors.length} doors (${this.doors.filter((d) => d.open).length} open)`,
         `pos   ${b.center.x.toFixed(0)}, ${b.center.y.toFixed(0)}`,
         `gun   ${this.held ? `${this.held.stats.noise.toFixed(1)} tiles noise, spread ${this.spreadNow().toFixed(1)} deg, range ${this.held.stats.range.toFixed(0)}, ${Math.round(this.held.stats.velocity)} m/s, damage ${Math.round(this.held.stats.damage)}` : '-'}`,
@@ -3787,6 +4579,7 @@ export class GameScene extends Phaser.Scene {
 
   /** A short-lived light: into the light map, or through the blackout darkness. */
   protected flashLight(p: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
+    this.rec(['li', r1(p.x), r1(p.y), r1(radius), alpha, ms, color]);
     if (this.lightMap) this.lightMap.flash(p, radius, alpha, ms, color);
     else if (this.darkRT) this.darkFlashes.push({ pos: { ...p }, radius: radius * 0.8, ms, left: ms });
   }
