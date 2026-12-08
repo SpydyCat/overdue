@@ -10,7 +10,7 @@ import type { Kit } from '../logic/kit';
 import type { Vec2 } from '../logic/movement';
 import type { WeaponSlot } from '../logic/weapons';
 import { PadReader } from '../ui/controls';
-import type { Palette, PlayerGun } from './GameScene';
+import type { EnemyView, Palette, PlayerGun } from './GameScene';
 
 export class PlayerSlot {
   /** Their body: position, facing, wounds, armor. Made in createPlayer. */
@@ -43,6 +43,8 @@ export class PlayerSlot {
   holdTime = 0; // s the use button has been held on the current interaction (planting, untying)
   /** Co-op: downed (bleeding out, a teammate can revive) or out for the rest of the mission. */
   down: DownState = standingState();
+  /** The body (or tied-up guard) they are dragging, if any. */
+  dragging: EnemyView | null = null;
 
   // Look: body colours, and the colour of their crosshair, map dot and HUD label.
   palette: Palette;

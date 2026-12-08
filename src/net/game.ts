@@ -145,6 +145,7 @@ export interface SnapGuard extends SnapChar {
   st: string; // state
   aw: number; // awareness
   esc: 0 | 1; // escaped
+  hid?: 1; // stashed in a closet
 }
 
 export interface SnapCiv extends SnapChar {

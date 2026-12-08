@@ -240,6 +240,18 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 > Prompt: Add three factions as contract clients. Track a reputation value for each that changes with contracts completed, contracts against them, and the player's Fear or Professionalism score. Reputation affects contract pay, which contracts appear on the board, and whether a faction sends rival contracts or hits against the player. Keep faction definitions in data files.
 
+## Milestones after co-op (N1 to N5)
+
+These were added on 2026-12-07, while online co-op is parked. They follow the same rules as M0 to M10: one at a time, each ends playable and committed.
+
+| Milestone | Status | What it adds |
+| --- | --- | --- |
+| N1: Bodies & evidence | Done | Guards who see a dead or tied-up colleague go on alert and raise the alarm. A sleeping colleague gets walked over to and shaken awake. Hold E on a body or a tied-up guard to drag it (slower, no sprinting; firing lets go), tap E to drop it, and hold E at a closet to stash it where nobody finds it. Closets are placed from the code (`hide` stream). Rules are in `logic/evidence.ts`, numbers in `CONFIG.evidence`. |
+| N2: Breaching | Next | Locked doors (pick, kick, breach, charge), a door-charge gadget that stuns guards behind the door, a kick that only hits the far side, breach shells that break the door, and peeking under a door. |
+| N3: New objectives | | Kidnap (subdue, tie up and drag the target out), a stealth rule for Plant (seen before the bug is in = pay cut), and the Safe job (find the code, or drill loudly). |
+| N4: The Broker | | First, missions pay the contract's fee (faction, rival and shark bonuses are shown but not paid today). Then from day 15 a wealthy client sometimes offers a private job with terms (ghost, clean hands, calling card, no trace, quick) for much higher pay, plus small bonus objectives on normal jobs. |
+| N5: Tutorial + balance | | A hand-made tutorial job that teaches the systems, and a bot harness for contract runs like the desert one. |
+
 ## Out of scope
 
 **Out of scope for now:** multiplayer, a story and dialogue, final art and music. Faction reputation is deferred to the last milestone (M10).

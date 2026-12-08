@@ -33,6 +33,8 @@ export interface BuildingParams {
   coverClearance: number;
   /** Size labels by cell count: up to `small` cells is Small, up to `medium` Medium, else Large. */
   sizes?: { small: number; medium: number };
+  /** Chance each room gets a closet to stash a body in (0 or unset: none). */
+  hideSpotChance?: number;
 }
 
 export type BuildingSize = 'Small' | 'Medium' | 'Large';
@@ -76,6 +78,8 @@ export interface Building {
   typeName: string;
   size: BuildingSize;
   objective: Tile;
+  /** Closets where a body can be stashed out of sight (floor tiles against a wall). */
+  hideSpots: Tile[];
   /** Rooms walked from the objective room to each room, through inside doors. */
   depth: Map<number, number>;
   spawn: Tile;
@@ -340,6 +344,17 @@ export function generateBuilding(
     }
   }
 
+  // ---- closets to stash bodies in: their own stream from the code, so they belong to the building
+  const hRng = new Rng(deriveSeed(seed.base, 'hide'));
+  const hideSpots: Tile[] = [];
+  const againstWall = ([x, y]: Tile) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => grid[y + dy]?.[x + dx] === '#');
+  for (const r of rooms) {
+    if (hRng.next() >= (p.hideSpotChance ?? 0)) continue;
+    const options = r.floor.filter((t) => againstWall(t) && !nearDoor(t) && !taken.has(key(t)));
+    if (!options.length) continue;
+    const t = hRng.pick(options);
+    hideSpots.push(t);
+  }
 
   // ---- guards: one always watches the objective, the rest spread over the building
   const xg = seed.params.includes('XGRD') && opts.extraGuards ? opts.extraGuards : null;
@@ -395,6 +410,7 @@ export function generateBuilding(
     typeName: type?.name ?? 'Office',
     size: buildingSize(cols * rows, p.sizes),
     objective,
+    hideSpots,
     depth,
     spawn,
     exit,

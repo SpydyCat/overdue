@@ -216,7 +216,7 @@ export function makeAlert(g: Guard, at: Vec2, self: boolean): void {
   }
 }
 
-function makeSuspicious(g: Guard, at: Vec2, cfg: AiConfig): void {
+export function makeSuspicious(g: Guard, at: Vec2, cfg: AiConfig): void {
   // Something new somewhere else: stop looking around and go there.
   if (!g.focus || dist(g.focus, at) > cfg.repathDistance) g.pauseTimer = 0;
   g.focus = { ...at };

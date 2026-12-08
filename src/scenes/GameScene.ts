@@ -85,6 +85,7 @@ import type { ActionId, Bindings } from '../logic/bindings';
 import { kbName, loadBindings, padName } from '../ui/bindingsStore';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
+import { dragPosition, nearestHideSpot, newEvidence, scanEvidence, type EvidenceState } from '../logic/evidence';
 import { Rng } from '../logic/rng';
 import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
@@ -634,6 +635,11 @@ export class GameScene extends Phaser.Scene {
   protected knockedDown = new Set<Character>(); // enemies you have knocked down at some point
   protected mourned = new Set<Character>(); // deaths already witnessed
   protected tiedFrom = new Map<Character, 'surrender' | 'down'>();
+  /** Bodies guards have found or will never find (stashed), and who is waking whom. */
+  protected evidence: EvidenceState = newEvidence();
+  /** Closets a body can be stashed in (pixel centres). */
+  protected hideSpots: Vec2[] = [];
+  protected bodiesFound = 0; // bodies or tied-up guards a guard came across
   protected bullets: Bullet[] = [];
   protected impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
   protected drops: DroppedWeapon[] = [];
@@ -756,6 +762,9 @@ export class GameScene extends Phaser.Scene {
     this.knockedDown = new Set();
     this.mourned = new Set();
     this.tiedFrom = new Map();
+    this.evidence = newEvidence();
+    this.bodiesFound = 0;
+    for (const p of this.players) p.dragging = null;
     this.bullets = [];
     this.drops = [];
     this.noises = [];
@@ -804,6 +813,7 @@ export class GameScene extends Phaser.Scene {
       this.objectiveRoomRect = { x, y, w: (r.w * b.cellW + 1) * ts, h: (r.h * b.cellH + 1) * ts };
     }
     this.room = parseRoom(building.data, CONFIG.tileSize);
+    this.hideSpots = building.hideSpots.map(([x, y]) => ({ x: (x + 0.5) * CONFIG.tileSize, y: (y + 0.5) * CONFIG.tileSize }));
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
 
@@ -811,6 +821,7 @@ export class GameScene extends Phaser.Scene {
     this.drawFloor(art);
     if (this.mode === 'range') this.drawRangeMarks();
     this.stainGfx = this.add.graphics().setDepth(1);
+    this.drawHideSpots();
 
     this.wallMaskGfx = this.make.graphics({}, false);
     const wallMask = this.wallMaskGfx.createGeometryMask();
@@ -1510,6 +1521,7 @@ export class GameScene extends Phaser.Scene {
 
   /** E, or A on a pad: hold-to-use if there is something to hold it on, else the nearest door. */
   protected interactPressed(): void {
+    if (this.me.dragging && !this.interaction()) return this.dropBody(this.me);
     if (!this.interaction()) this.toggleNearestDoor();
   }
 
@@ -1909,6 +1921,7 @@ export class GameScene extends Phaser.Scene {
       if (p.char.alive && p.char.downFor <= 0) this.updatePlayer(dt, p.aimPoint);
       else p.body.setVelocity(0, 0);
     });
+    for (const p of this.players) this.updateDrag(p);
 
     // Slow motion: the world runs slower, you do not.
     this.slowCooldown = Math.max(0, this.slowCooldown - dt);
@@ -1930,6 +1943,7 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.enemies) this.updateEnemy(e, wdt);
     for (const c of this.civilians) this.updateCivilianView(c, wdt);
     const guards = this.enemies.map((e) => e.guard);
+    if (this.mode !== 'range') this.updateEvidence(guards, wdt);
     propagateAlerts(guards, CONFIG.ai.allyAlertRadius, this.rng);
     shareContacts(guards, CONFIG.ai.shareRadius);
     coordinateSquads(guards, this.world, CONFIG.ai, wdt);
@@ -2047,6 +2061,11 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.enemies) {
       const c = e.guard.char;
       if (c.deathCause === 'escaped') continue;
+      if (this.evidence.hidden.has(c)) {
+        e.view.setVisible(false);
+        e.marker.setVisible(false);
+        continue;
+      }
       const v = see(c);
       if (v) this.seen.add(c);
       e.view.setVisible(v);
@@ -2138,7 +2157,7 @@ export class GameScene extends Phaser.Scene {
     const aimHeld = this.actHeld('aim');
     const wasSprinting = this.sprinting;
     // A torso wound (bleeding) or a gut shot stops you sprinting until it is treated.
-    this.sprinting = moving && this.actHeld('sprint') && !aimHeld && canSprint(this.player.wounds);
+    this.sprinting = moving && this.actHeld('sprint') && !aimHeld && canSprint(this.player.wounds) && !this.me.dragging;
     if (this.sprinting) this.sneaking = false;
     if (wasSprinting && !this.sprinting && g) raise(g.gun, g.stats); // lowered while sprinting
     const aiming = !!g && aimHeld && !this.sprinting;
@@ -2151,7 +2170,8 @@ export class GameScene extends Phaser.Scene {
     const carried = Object.values(this.guns).reduce((kg, x) => kg + (x?.stats.weight ?? 0), 0);
     const weight = weightSpeedMul(carried, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg);
     const aimMul = aiming ? pc.aimMoveMul : 1 + (g?.stats.notAimingMove ?? 0);
-    const base = { ...pc, maxSpeed: pc.maxSpeed * mode * weight * aimMul * this.armorPen.speedMul * this.extraSpeedMul() };
+    const drag = this.me.dragging ? CONFIG.evidence.dragSpeedMul : 1;
+    const base = { ...pc, maxSpeed: pc.maxSpeed * mode * weight * aimMul * drag * this.armorPen.speedMul * this.extraSpeedMul() };
     const params = woundedMoveParams(base, this.player.wounds, CONFIG.wounds);
     // Read back the body velocity so wall collisions (which zero it) are respected.
     const v = stepVelocity(this.playerBody.velocity, input, params, dt);
@@ -2192,6 +2212,7 @@ export class GameScene extends Phaser.Scene {
       if (other !== g) updateGun(other.gun, other.stats, { down: false, pressed: false }, dt, CONFIG.firearms.recovery);
     }
     if (!g) return;
+    if (this.me.dragging && (this.actHeld('fire') || this.shotBuffer > 0)) this.dropBody(this.me); // let go to shoot
     const down = this.actHeld('fire') && !this.sprinting;
     const pressed = this.shotBuffer > 0 && !this.sprinting;
     const r = updateGun(g.gun, g.stats, { down, pressed }, dt, CONFIG.firearms.recovery);
@@ -2273,7 +2294,7 @@ export class GameScene extends Phaser.Scene {
   protected allCharacters(): Character[] {
     return [
       ...this.players.map((p) => p.char),
-      ...this.enemies.map((e) => e.guard.char),
+      ...this.enemies.map((e) => e.guard.char).filter((c) => !this.evidence.hidden.has(c)), // stashed: out of reach
       ...this.civilians.map((c) => c.civ.char),
       ...(this.hostage ? [this.hostage.char] : []),
     ];
@@ -2282,7 +2303,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- objectives
 
   /** What holding E would do right now, if anything. */
-  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'raid' | 'revive'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
+  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'raid' | 'revive' | 'drag' | 'stash'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
     if (!this.player.alive || this.mission.status !== 'active' || !isStanding(this.me.down)) return null;
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     // Co-op: a downed teammate within reach comes first.
@@ -2290,6 +2311,12 @@ export class GameScene extends Phaser.Scene {
       (p) => p !== this.me && p.down.downed && Math.hypot(p.char.pos.x - this.player.pos.x, p.char.pos.y - this.player.pos.y) <= CONFIG.coop.reviveRadius * CONFIG.tileSize,
     );
     if (mate) return { kind: 'revive', at: mate.char.pos, seconds: CONFIG.coop.reviveSeconds, mate };
+    // Dragging a body: the only thing to do is stash it in a closet (a tap of E drops it).
+    const dragged = this.me.dragging;
+    if (dragged) {
+      const spot = nearestHideSpot(this.player.pos, this.hideSpots, CONFIG.evidence.stashRadius);
+      return spot ? { kind: 'stash', at: spot, seconds: CONFIG.evidence.stashSeconds, who: dragged } : null;
+    }
     const step = currentStep(this.mission).id;
     // Standing on the extraction pad before the job is done: hold E to abort for part of the fee.
     const exit = this.room.exit;
@@ -2313,6 +2340,9 @@ export class GameScene extends Phaser.Scene {
       (e) => e.guard.char.alive && e.guard.state !== 'tied' && (e.guard.state === 'surrender' || e.guard.char.downFor > 0) && near(e.guard.char.pos),
     );
     if (who) return { kind: 'tie', at: who.guard.char.pos, seconds: CONFIG.morale.tieSeconds, who };
+    // Pick up a body (or someone tied up) to drag it out of sight.
+    const body = this.enemies.find((e) => this.draggable(e) && near(e.guard.char.pos));
+    if (body) return { kind: 'drag', at: body.guard.char.pos, seconds: CONFIG.evidence.dragSeconds, who: body };
     return null;
   }
 
@@ -2352,6 +2382,8 @@ export class GameScene extends Phaser.Scene {
           failMission(this.mission, 'Aborted at the exit');
         }
         else if (act.kind === 'revive') this.revivePlayer(act.mate!);
+        else if (act.kind === 'drag') this.startDrag(act.who!);
+        else if (act.kind === 'stash') this.stashBody(act.who!, act.at);
         else this.tieUp(act.who!);
       }
     } else {
@@ -2783,6 +2815,91 @@ export class GameScene extends Phaser.Scene {
       fx.fillRect(0, 0, CONFIG.view.width, CONFIG.view.height);
     }
     void dt;
+  }
+
+  // ---------------------------------------------------------------- bodies and evidence
+
+  /** Closets: dark boxes against the wall where a body can be stashed. */
+  protected drawHideSpots(): void {
+    const g = this.add.graphics().setDepth(3);
+    for (const s of this.hideSpots) {
+      g.fillStyle(0x2b2118, 0.95).fillRect(s.x - 9, s.y - 9, 18, 18);
+      g.lineStyle(1, 0x8a6a48, 0.9).strokeRect(s.x - 9, s.y - 9, 18, 18);
+      g.lineBetween(s.x, s.y - 9, s.x, s.y + 9);
+    }
+  }
+
+  /** A body (or someone tied up) nobody is dragging and that is not already stashed. */
+  protected draggable(e: EnemyView): boolean {
+    const c = e.guard.char;
+    if (this.mode === 'range' || this.evidence.hidden.has(c)) return false;
+    if (this.players.some((p) => p.dragging === e)) return false;
+    return (!c.alive && c.deathCause !== 'escaped') || (c.alive && e.guard.state === 'tied');
+  }
+
+  protected startDrag(e: EnemyView): void {
+    this.me.dragging = e;
+    e.body.setVelocity(0, 0);
+    e.body.enable = false; // no bumping into the one you are dragging
+  }
+
+  /** Let go of the body where it is. */
+  protected dropBody(p: PlayerSlot): void {
+    const e = p.dragging;
+    if (!e) return;
+    p.dragging = null;
+    if (e.guard.char.alive && !this.evidence.hidden.has(e.guard.char)) {
+      e.body.reset(e.guard.char.pos.x, e.guard.char.pos.y);
+      e.body.enable = true;
+    }
+  }
+
+  /** The body trails behind whoever drags it; doors in the way swing open. */
+  protected updateDrag(p: PlayerSlot): void {
+    const e = p.dragging;
+    if (!e) return;
+    const c = e.guard.char;
+    const keep = p.char.alive && p.char.downFor <= 0 && isStanding(p.down) && !this.evidence.hidden.has(c) && (!c.alive || e.guard.state === 'tied');
+    if (!keep) return this.dropBody(p);
+    const swing = Math.min(1, CONFIG.evidence.dragSwing * this.game.loop.delta / 1000);
+    let at = dragPosition(p.char.pos, c.pos, CONFIG.evidence.dragGap, p.body.velocity, swing);
+    if (!hasLineOfSight(p.char.pos, at, this.blockers)) at = { ...p.char.pos }; // never through a wall
+    c.pos = at;
+    c.facing = Math.atan2(p.char.pos.y - at.y, p.char.pos.x - at.x);
+    e.body.reset(at.x, at.y);
+    e.view.setPosition(at.x, at.y).setRotation(c.facing);
+    this.openDoorsInWay(p.char.pos, p.body.velocity);
+  }
+
+  /** Into the closet: nobody will find this one. */
+  protected stashBody(e: EnemyView, spot: Vec2): void {
+    this.dropBody(this.me);
+    const c = e.guard.char;
+    this.evidence.hidden.add(c);
+    c.pos = { ...spot };
+    e.body.reset(spot.x, spot.y);
+    e.body.setVelocity(0, 0);
+    e.body.enable = false;
+    e.view.setVisible(false);
+    e.marker.setVisible(false);
+    this.floatText({ x: spot.x, y: spot.y - 14 }, 'STASHED', '#bbbbbb');
+  }
+
+  /** Guards look for fallen colleagues: bodies raise the alarm, sleepers get shaken awake. */
+  protected updateEvidence(guards: Guard[], dt: number): void {
+    const res = scanEvidence(guards, this.evidence, this.world, CONFIG.ai, CONFIG.evidence, CONFIG.tileSize, dt);
+    for (const f of res.found) {
+      const at = { x: f.finder.char.pos.x, y: f.finder.char.pos.y - 18 };
+      if (f.kind === 'sleeping') this.floatText(at, '?', '#ffd166');
+      else {
+        this.bodiesFound++;
+        this.floatText(at, f.kind === 'body' ? 'BODY!' : 'INTRUDER!', '#ff5252');
+      }
+    }
+    for (const g of res.woken) {
+      this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 14 }, 'WOKEN', '#ffd166');
+      this.afterHit(g.char);
+    }
   }
 
   /** Tied up: out of the fight for good, and no blood spilled. */
@@ -3512,6 +3629,7 @@ export class GameScene extends Phaser.Scene {
         st: e.guard.state,
         aw: r2(e.guard.awareness),
         esc: e.guard.char.deathCause === 'escaped' ? 1 : 0,
+        ...(this.evidence.hidden.has(e.guard.char) ? { hid: 1 as const } : {}),
       })),
       civs: this.civilians.map((c) => ({ ...this.snapChar(c.civ.char), st: c.civ.state })),
       hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0 } : null,
@@ -3674,6 +3792,7 @@ export class GameScene extends Phaser.Scene {
       this.applyChar(c, sg);
       e.guard.state = sg.st as GuardState;
       e.guard.awareness = sg.aw;
+      if (sg.hid) this.evidence.hidden.add(c);
       if (sg.esc && e.view.visible) {
         c.deathCause = 'escaped';
         e.view.setVisible(false);

@@ -247,6 +247,7 @@ export class RaidScene extends GameScene {
       doors: [],
       entrances: [],
       objectiveRoom: -1,
+      hideSpots: [],
       type: 'raid',
       typeName: 'Wasteland',
       size: 'Large',

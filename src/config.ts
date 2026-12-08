@@ -223,6 +223,7 @@ export const CONFIG = {
     outdoorCover: [8, 16], // min, max pieces of cover (cars, bins) outside
     coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
     sizes: { small: 6, medium: 12 }, // cells: up to 6 is a Small building, up to 12 Medium, else Large
+    hideSpotChance: 0.5, // chance each room gets a closet (somewhere to stash a body), against a wall
   },
 
   /**
@@ -265,6 +266,20 @@ export const CONFIG = {
     minChance: 0.1,
     maxChance: 0.9,
     tieSeconds: 1.5, // hold E to tie up a surrendered or knocked-down enemy
+  },
+
+  /** Bodies and evidence (logic/evidence.ts): guards who find a fallen colleague. */
+  evidence: {
+    range: 10, // tiles: furthest a guard notices a body (it still has to be in sight)
+    wakeRadius: 1.2, // tiles: a guard this close to a sleeping colleague shakes them awake
+    wakeSeconds: 2, // s of shaking to wake them
+    sleepAfter: 6, // s: knocked down for longer than this counts as asleep (tasers, darts)
+    dragSeconds: 0.4, // hold E on a body this long to start dragging it
+    dragGap: 20, // px the body trails behind you
+    dragSwing: 6, // per s: how fast the body swings round behind you as you walk
+    dragSpeedMul: 0.55, // your speed while dragging (no sprinting)
+    stashSeconds: 1, // hold E at a hiding spot to stash the body
+    stashRadius: 30, // px from a hiding spot's centre
   },
 
   /** The Fear (-100) to Professionalism (+100) scale: how much each act moves it after a mission. */

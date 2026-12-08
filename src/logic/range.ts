@@ -24,6 +24,7 @@ export function rangeBuilding(): Building {
     doors: [],
     entrances: [],
     objectiveRoom: -1,
+    hideSpots: [],
     type: 'range',
     typeName: 'Firing range',
     size: 'Small',
