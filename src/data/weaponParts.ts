@@ -57,14 +57,21 @@ export interface PartData {
     burst?: { count: number; rpm: number; delay: number };
     holdRecoil?: number; // recoil builds by up to this much over sustained fire
     holdSpread?: number; // spread while holding the trigger
-    cylinder?: { capacity: number; reload: number; perRound: number }; // revolver
-    families?: CaliberFamily[]; // only these families fit (unset: any)
   };
   caliber?: string;
   barrel?: { minIn: number; maxIn: number; kgPerIn: number }; // barrel profile: the lengths it can be cut to
   stockIn?: number; // stock length added to the gun, in
   muzzleIn?: number;
-  mag?: { capacity: number; reload: number; sides?: number; swap?: number; needsModes?: FireMode[] };
+  mag?: {
+    capacity: number;
+    reload: number;
+    sides?: number;
+    swap?: number;
+    needsModes?: FireMode[];
+    /** A revolver cylinder: loaded a round at a time; holds one fewer big round or shell. */
+    cylinder?: { perRound: number };
+    families?: CaliberFamily[]; // only these families fit (unset: any)
+  };
   suppressor?: { reduction: number; subsonic: number; shots: number };
   ready?: number; // seconds added to ready time
   maxMag?: number; // grip: largest magazine it fits
@@ -104,9 +111,8 @@ export const PARTS: PartData[] = [
   action({ id: 'act_bolt', name: 'Bolt-action', cost: 450, weight: -0.2, mods: { spread: -0.45, range: 0.3, recoil: 0.5, handling: -0.1 }, effect: '50 RPM. Spread -45%, range +30%, recoil +50%, handling -10%.', action: { mode: 'bolt', rpm: 50 } }),
   action({ id: 'act_pump', name: 'Pump-action', cost: 300, weight: 0.2, mods: { spread: -0.1, recoil: -0.05 }, effect: '75 RPM, worked by hand between shots. Spread -10%, recoil -5%. Never jams on odd loads.', action: { mode: 'pump', rpm: 75 } }),
   action({ id: 'act_heavy', name: 'Heavy semi-auto', cost: 900, weight: 0.6, mods: { range: 0.2, spread: -0.15, recoil: 0.4, handling: -0.06 }, effect: '150 RPM. Range +20%, spread -15%, recoil +40%, handling -6%. Built for big rounds.', action: { mode: 'semi', rpm: 150 } }),
-  action({ id: 'act_revolver', name: 'Revolver cylinder', cost: 420, weight: 0.4, mods: { spread: -0.12, recoil: 0.45 }, effect: '150 RPM. Spread -12%, recoil +45%. 6-round cylinder (5 for big rounds and shells): 2.8 s full reload, 0.6 s per round. Pistol rounds and shells only.', action: { mode: 'semi', rpm: 150, cylinder: { capacity: 6, reload: 2.8, perRound: 0.6 }, families: ['pistol', 'shotgun'] } }),
   // ================================================================ chambering (bolt, barrel bore and receiver sized for the round)
-  chamber({ id: 'ch_556', name: '5.56x45mm', cost: null, starter: true, weight: 0.9, caliber: '556', effect: 'Light and fast.' }),
+  chamber({ id: 'ch_556', name: '5.56x45mm', cost: 200, starter: true, weight: 0.9, caliber: '556', effect: 'Light and fast.' }),
   chamber({ id: 'ch_762x39', name: '7.62x39mm', cost: 200, weight: 1.0, caliber: '762x39', effect: 'Heavier bullet, harder hits, more recoil.' }),
   chamber({ id: 'ch_300blk', name: '.300 Blackout', cost: 240, weight: 0.9, caliber: '300blk', effect: 'Quiet with subsonic ammo and short barrels.' }),
   chamber({ id: 'ch_762x51', name: '7.62x51mm', cost: 350, weight: 1.3, caliber: '762x51', effect: 'Full-power: long range, big recoil. Magazines hold two thirds as many.' }),
@@ -126,7 +132,7 @@ export const PARTS: PartData[] = [
   stock({ id: 'stk_brace', name: 'Brace', cost: 110, weight: 0.25, stockIn: 4, mods: { sway: 0.08, recoil: 0.1 }, effect: 'Sway +8%, recoil +10%. 4 in.' }),
   stock({ id: 'stk_skeleton', name: 'Skeleton', cost: 60, weight: 0.4, stockIn: 7, mods: { sway: 0.12, recoil: 0.1, handling: 0.08 }, effect: 'Sway +12%, recoil +10%, handling +8%. 7 in.' }),
   stock({ id: 'stk_folding', name: 'Folding', cost: 150, weight: 0.6, stockIn: 7, mods: { sway: 0.06, recoil: 0.08 }, ready: -0.1, notAimingMove: 0.04, effect: 'Sway +6%, recoil +8%, ready -0.1 s. Move speed +4% while not aiming. 7 in.' }),
-  stock({ id: 'stk_fixed', name: 'Fixed standard', cost: null, starter: true, weight: 0.8, stockIn: 7, effect: 'The baseline. 7 in.' }),
+  stock({ id: 'stk_fixed', name: 'Fixed standard', cost: 100, starter: true, weight: 0.8, stockIn: 7, effect: 'The baseline. 7 in.' }),
   stock({ id: 'stk_padded', name: 'Padded recoil', cost: 240, weight: 1.3, stockIn: 8, mods: { recoil: -0.25, sway: -0.08, handling: -0.06 }, effect: 'Recoil -25%, sway -8%, handling -6%. 8 in.' }),
   stock({ id: 'stk_precision', name: 'Heavy precision', cost: 320, weight: 1.6, stockIn: 9, mods: { sway: -0.25, recoil: -0.18, handling: -0.12 }, effect: 'Sway -25%, recoil -18%, handling -12%. 9 in.' }),
   // ================================================================ grip
@@ -141,13 +147,14 @@ export const PARTS: PartData[] = [
   mag({ id: 'mag_15', name: 'Standard 15', cost: null, starter: true, weight: 0.15, mag: { capacity: 15, reload: 1.6 }, effect: '15 rounds, 1.6 s.' }),
   mag({ id: 'mag_15q', name: 'Quick-release 15', cost: 70, weight: 0.17, mag: { capacity: 15, reload: 1.25 }, effect: '15 rounds, 1.25 s.' }),
   mag({ id: 'mag_20', name: 'Standard 20', cost: 30, weight: 0.2, mag: { capacity: 20, reload: 1.9 }, effect: '20 rounds, 1.9 s.' }),
-  mag({ id: 'mag_30', name: 'Standard 30', cost: null, starter: true, weight: 0.3, mag: { capacity: 30, reload: 2.2 }, effect: '30 rounds, 2.2 s.' }),
+  mag({ id: 'mag_30', name: 'Standard 30', cost: 40, starter: true, weight: 0.3, mag: { capacity: 30, reload: 2.2 }, effect: '30 rounds, 2.2 s.' }),
   mag({ id: 'mag_30q', name: 'Quick-pull 30', cost: 90, weight: 0.33, mag: { capacity: 30, reload: 1.65 }, effect: '30 rounds, 1.65 s.' }),
   mag({ id: 'mag_40', name: 'Extended 40', cost: 60, weight: 0.45, mag: { capacity: 40, reload: 2.6 }, mods: { handling: -0.03 }, effect: '40 rounds, 2.6 s. Handling -3%.' }),
   mag({ id: 'mag_dual', name: 'Dual clamp (2 x 30)', cost: 140, weight: 0.75, mag: { capacity: 30, reload: 2.2, sides: 2, swap: 1.0 }, mods: { handling: -0.05 }, effect: '2 x 30: 1.0 s swap to the second magazine, then 2.2 s. Handling -5%.' }),
   mag({ id: 'mag_50', name: 'Drum 50', cost: 320, weight: 0.8, mag: { capacity: 50, reload: 3.2 }, mods: { handling: -0.08, sway: 0.06 }, effect: '50 rounds, 3.2 s. Handling -8%, sway +6%.' }),
   mag({ id: 'mag_75', name: 'Drum 75', cost: 380, weight: 1.5, mag: { capacity: 75, reload: 3.8 }, mods: { handling: -0.1, sway: 0.1 }, effect: '75 rounds, 3.8 s. Handling -10%, sway +10%.' }),
   mag({ id: 'mag_belt', name: 'Belt box 100', cost: 700, weight: 2.3, mag: { capacity: 100, reload: 5.5, needsModes: ['auto', 'select'] }, mods: { handling: -0.18 }, effect: '100 rounds, 5.5 s. Automatic actions only. Handling -18%.' }),
+  mag({ id: 'mag_cyl', name: 'Revolver cylinder', cost: 420, weight: 0.4, mods: { spread: -0.12, recoil: 0.45 }, mag: { capacity: 6, reload: 2.8, cylinder: { perRound: 0.6 }, families: ['pistol', 'shotgun'] }, effect: '6 pistol rounds, 5 big ones or shells, loaded by hand: 2.8 s full, 0.6 s a round. Spread -12%, recoil +45%. Pistol rounds and shells only. Sits in front of the trigger, behind it (bullpup) or on top; never in the grip.' }),
   // ================================================================ muzzle
   muzzle({ id: 'mz_none', name: 'None', cost: null, starter: true, weight: 0, muzzleIn: 0, effect: 'The baseline.' }),
   muzzle({ id: 'mz_flash', name: 'Flash hider', cost: 60, weight: 0.1, muzzleIn: 2, mods: { flash: -0.8 }, effect: 'Flash -80%. 2 in.' }),
@@ -214,10 +221,10 @@ export const STARTER_RECIPES: Record<StarterGun, GunRecipe> = {
 };
 
 /**
- * Starter parts a new run does not have: they come with the secondary weapon slot (bought at the
- * workbench), along with the ammo in CONFIG.shop.secondarySlot. A new run carries only the pistol.
+ * Starter parts a new run does not own: the rifle parts. They are sold at the workbench (and are
+ * always on hand in a desert raid, like every starter part). A new run carries only the pistol.
  */
-export const SECONDARY_SLOT_PARTS: readonly string[] = ['ch_556', 'stk_fixed', 'mag_30'];
+export const NOT_STARTING_PARTS: readonly string[] = ['ch_556', 'stk_fixed', 'mag_30'];
 
 // ---------------------------------------------------------------- layout and length
 
@@ -248,9 +255,12 @@ export const RIFLE_LAYOUTS: Record<RifleLayout, LayoutData> = {
   grip: { name: 'Grip', where: 'Inside the pistol grip', receiverIn: 3, reload: -0.1, sway: 0, recoil: 0, handling: 0.03, needs: 'pistol' },
 };
 
-/** The layout a gun gets when nothing says otherwise: a stockless pistol-round gun is a handgun with the magazine in the grip. */
-export function defaultLayout(family: CaliberFamily, stocked: boolean, revolver = false): RifleLayout {
-  return family === 'pistol' && !stocked && !revolver ? 'grip' : 'front';
+/**
+ * The layout a gun gets when nothing says otherwise: a stockless pistol-round gun is a handgun with
+ * the magazine in the grip (a revolver cylinder, which never fits a grip, sits in front of the trigger).
+ */
+export function defaultLayout(family: CaliberFamily, stocked: boolean, cylinder = false): RifleLayout {
+  return family === 'pistol' && !stocked && !cylinder ? 'grip' : 'front';
 }
 
 /** Overall length (receiver + barrel + muzzle + stock): long guns turn slowly, short ones quickly. */
@@ -382,7 +392,8 @@ export const OLD_PART_IDS: Record<string, string> = {
   p_act_burst: 'act_burst',
   p_act_auto: 'act_rapid',
   p_act_heavy: 'act_heavy',
-  p_act_revolver: 'act_revolver',
+  p_act_revolver: 'mag_cyl',
+  act_revolver: 'mag_cyl', // the revolver cylinder was an action; it is now a magazine (see migrateBuild)
   r_ch_556: 'ch_556',
   r_ch_762x39: 'ch_762x39',
   r_ch_300blk: 'ch_300blk',

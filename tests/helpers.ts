@@ -5,7 +5,7 @@ import type { Building } from '../src/logic/building';
 import { makeCharacter } from '../src/logic/character';
 import { newKit, type Kit } from '../src/logic/kit';
 import { starterBuild } from '../src/logic/weapons';
-import { SECONDARY_SLOT_PARTS } from '../src/data/weaponParts';
+import { NOT_STARTING_PARTS } from '../src/data/weaponParts';
 import { spawnBullet, stepBullet, type CombatConfig } from '../src/logic/combat';
 import { Rng } from '../src/logic/rng';
 import { parseSeedString } from '../src/logic/seed';
@@ -68,7 +68,7 @@ export function hitDistribution(n: number, seed: number): Record<string, number>
 export function twoGunKit(): Kit {
   const k = newKit(CONFIG.shop);
   k.secondarySlot = true;
-  for (const id of SECONDARY_SLOT_PARTS) if (!k.owned.includes(id)) k.owned.push(id);
+  for (const id of NOT_STARTING_PARTS) if (!k.owned.includes(id)) k.owned.push(id);
   k.builds = { primary: starterBuild('rifle'), secondary: starterBuild('pistol') };
   k.ammo = { '556:fmj': 90, '9mm:fmj': 100 };
   return k;

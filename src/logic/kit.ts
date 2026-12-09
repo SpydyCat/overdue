@@ -2,9 +2,9 @@
 // and every workbench action (buy, install, sell, repair, ...). No Phaser here.
 import type { ZoneKind } from '../config';
 import { ARMOR, ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
-import { AMMO_AVAILABLE, AMMO_VARIANTS, CALIBERS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
 import { GADGET } from '../data/gadgets';
-import { COSMETIC, COSMETICS, PART, PARTS, SECONDARY_SLOT_PARTS, migrateCosmeticId, type RifleLayout } from '../data/weaponParts';
+import { COSMETIC, COSMETICS, PART, PARTS, NOT_STARTING_PARTS, migrateCosmeticId, type RifleLayout } from '../data/weaponParts';
 import {
   WEAPON_SLOTS,
   buildCaliber,
@@ -42,7 +42,7 @@ export interface ShopConfig {
   repackShare: number;
   startingAmmo: Record<string, number>;
   /** The secondary weapon slot: its price, and the ammo that comes with it. */
-  secondarySlot: { price: number; ammo: Record<string, number> };
+  secondarySlot: { price: number };
 }
 
 /** What a shop action needs from the run. */
@@ -57,12 +57,12 @@ const no = (reason: string): Result => ({ ok: false, reason });
 
 /**
  * A new run's kit: a 9mm pistol in the primary slot, the starter parts it uses (the rifle parts
- * come with the secondary slot), and starting ammo. The secondary slot is locked until bought; the
+ * are bought at the workbench), and starting ammo. The secondary slot is locked until bought; the
  * pistol kept in it until then is never carried.
  */
 export function newKit(cfg: ShopConfig): Kit {
   return {
-    owned: PARTS.filter((p) => p.starter && !SECONDARY_SLOT_PARTS.includes(p.id)).map((p) => p.id),
+    owned: PARTS.filter((p) => p.starter && !NOT_STARTING_PARTS.includes(p.id)).map((p) => p.id),
     builds: { primary: starterBuild('pistol'), secondary: starterBuild('pistol') },
     secondarySlot: false,
     ammo: { ...cfg.startingAmmo },
@@ -84,27 +84,15 @@ export function carriedSlots(kit: Kit): WeaponSlot[] {
 const LOCKED = 'The secondary slot is locked: buy it first';
 const locked = (kit: Kit, slot: WeaponSlot) => slot === 'secondary' && !kit.secondarySlot;
 
-/**
- * Buy the secondary weapon slot: a second gun to carry. It comes with a 9mm pistol in it, the
- * starter rifle parts (5.56 chamber, fixed stock, 30-round magazine) and some 5.56 ammo.
- */
+/** Buy the secondary weapon slot: a second gun to carry. It comes with a 9mm pistol in it. */
 export function buySecondarySlot(kit: Kit, w: Wallet, cfg: ShopConfig): Result {
   if (kit.secondarySlot) return no('Already owned');
-  const { price, ammo } = cfg.secondarySlot;
+  const { price } = cfg.secondarySlot;
   if (w.cash < price) return no(`Not enough cash ($${price})`);
   w.cash -= price;
   kit.secondarySlot = true;
-  for (const id of SECONDARY_SLOT_PARTS) if (!kit.owned.includes(id)) kit.owned.push(id);
-  for (const [key, n] of Object.entries(ammo)) kit.ammo[key] = (kit.ammo[key] ?? 0) + n;
   kit.builds.secondary = { ...starterBuild('pistol'), cosmetics: kit.builds.secondary.cosmetics };
-  const parts = SECONDARY_SLOT_PARTS.map((id) => PART[id].name).join(', ');
-  const rounds = Object.entries(ammo)
-    .map(([key, n]) => {
-      const [cal, variant] = key.split(':');
-      return `${n} rounds of ${CALIBERS[cal]?.name ?? cal} ${AMMO_VARIANTS[variant]?.short ?? variant}`;
-    })
-    .join(', ');
-  return ok(`Secondary slot bought: a 9mm pistol is in it. Also yours: ${parts}${rounds ? ` and ${rounds}` : ''}.`);
+  return ok('Secondary slot bought: a 9mm pistol is in it.');
 }
 
 const installed = (kit: Kit, id: string) => Object.values(kit.builds).some((b) => Object.values(b.parts).includes(id));
@@ -400,15 +388,17 @@ export function sellAmmo(kit: Kit, w: Wallet, caliber: string, variant: string, 
  */
 export function migrateKit(kit: Kit): Kit {
   const old = (kit.builds ?? {}) as unknown as Record<string, unknown>;
-  // Kits saved before the secondary slot had to be bought always carried two guns: they keep both.
-  if (typeof kit.secondarySlot !== 'boolean') kit.secondarySlot = true;
+  // Kits saved before the secondary slot had to be bought always carried two guns (and owned the
+  // rifle parts): they keep both. Later kits own the rifle parts only if they bought them.
+  const beforeSlot = typeof kit.secondarySlot !== 'boolean';
+  if (beforeSlot) kit.secondarySlot = true;
   kit.builds =
     'primary' in old
       ? { primary: migrateBuild(old.primary, 'rifle'), secondary: migrateBuild(old.secondary, 'pistol') }
       : { primary: migrateBuild(old.rifle, 'rifle'), secondary: migrateBuild(old.pistol, 'pistol') };
   // Still locked: the slot holds the plain pistol it will come with.
   if (!kit.secondarySlot) kit.builds.secondary = { ...starterBuild('pistol'), cosmetics: kit.builds.secondary.cosmetics };
-  kit.owned = migrateOwnedParts(kit.owned ?? [], kit.secondarySlot ? [] : SECONDARY_SLOT_PARTS);
+  kit.owned = migrateOwnedParts(kit.owned ?? [], beforeSlot ? [] : NOT_STARTING_PARTS);
   for (const slot of carriedSlots(kit)) for (const id of Object.values(kit.builds[slot].parts)) if (!kit.owned.includes(id)) kit.owned.push(id);
   const shots: Record<string, number> = {};
   for (const [id, n] of Object.entries(kit.suppressorShots ?? {})) {

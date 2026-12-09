@@ -4,7 +4,7 @@
 import { CONFIG, type ZoneKind } from '../config';
 import { ARMOR, ARMOR_RULES, ARMOR_SLOWS, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
-import { BARREL, COSMETICS, COSMETIC_SLOTS, GUN_LENGTH, PART, PARTS, RIFLE_LAYOUTS, SECONDARY_SLOT_PARTS, SLOTS, SLOT_NAMES, type RifleLayout, type Slot } from '../data/weaponParts';
+import { BARREL, COSMETICS, COSMETIC_SLOTS, GUN_LENGTH, PART, PARTS, RIFLE_LAYOUTS, SLOTS, SLOT_NAMES, type RifleLayout, type Slot } from '../data/weaponParts';
 import { armorPenalties } from '../logic/armor';
 import {
   ammoBoxPrice,
@@ -408,8 +408,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
         const why = check && !check.ok ? `<div class="why">${esc(check.reason!)}</div>` : check?.swaps.length ? `<div class="why">Also swaps: ${esc(check.swaps.join(', '))}</div>` : '';
         const weight = p.weight ? ` · ${p.weight > 0 ? '+' : ''}${p.weight} kg` : '';
         const other = carriedSlots(kit).find((w) => w !== weapon && kit.builds[w].parts[s] === p.id);
-        const withSlot = !isOwned && SECONDARY_SLOT_PARTS.includes(p.id);
-        const status = fitted ? 'Fitted' : other ? `On your ${SLOT_LABEL[other].toLowerCase()}` : isOwned ? 'Owned' : withSlot ? 'Comes with the secondary slot' : p.cost === null ? 'Starter' : '';
+        const status = fitted ? 'Fitted' : other ? `On your ${SLOT_LABEL[other].toLowerCase()}` : isOwned ? 'Owned' : p.cost === null ? 'Starter' : '';
         return `<div class="opt ${fitted ? 'fitted' : ''}" data-preview="${p.id}">
           <div class="name">${esc(p.name)} <span class="muted">${status}</span><small>${esc(p.effect)}${weight}</small>${why}</div>
           <div>${buttons.join(' ')}</div></div>`;
@@ -568,17 +567,10 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
 
   /** The Secondary tab before the slot is bought: what it gives, and the button to buy it. */
   function lockedSlotTab(): string {
-    const { price, ammo } = CONFIG.shop.secondarySlot;
-    const parts = SECONDARY_SLOT_PARTS.map((id) => esc(PART[id].name)).join(', ');
-    const rounds = Object.entries(ammo)
-      .map(([key, n]) => {
-        const [cal, variant] = key.split(':');
-        return `${n} rounds of ${esc(CALIBERS[cal]?.name ?? cal)} ${esc(AMMO_VARIANTS[variant]?.short ?? variant)}`;
-      })
-      .join(', ');
+    const { price } = CONFIG.shop.secondarySlot;
     return `<div class="col opts"><h2>Secondary slot: locked</h2>
       <p>You carry one gun into a mission: your primary. Buy the secondary slot to carry a second gun.</p>
-      <p class="muted">It comes with a 9mm pistol in it, which you can rebuild into anything here, plus the starter rifle parts (${parts})${rounds ? ` and ${rounds}` : ''}. Bought once, kept for the rest of the run.</p>
+      <p class="muted">It comes with a 9mm pistol in it, which you can rebuild into anything here. Bought once, kept for the rest of the run.</p>
       <button data-buyslot ${wallet.cash < price ? 'disabled' : ''}>Buy the secondary slot ${money(price)}</button></div>`;
   }
 

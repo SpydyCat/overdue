@@ -8,11 +8,11 @@ There is **one gun**. The player carries two of them, a **primary** and a **seco
 
 Almost anything goes: a 9mm in a 16 in barrel, a rifle round in a 4 in barrel, 12 gauge through a belt-fed full-auto. **Bad ideas are allowed and the physics punishes them**: velocity, range and noise compare the barrel with the round's own reference barrel, weight and length come from the parts, and ammo cost comes from the round. Only what cannot physically work is refused:
 
-- A **revolver cylinder** takes pistol rounds and shells, not rifle rounds.
+- A **revolver cylinder** (a magazine) takes pistol rounds and shells, not rifle rounds.
 - A **belt box** needs an automatic action (full-auto, high-rate or select-fire).
 - A **bullpup** needs a stock for the action to sit in.
 - A **magazine in the grip** needs a pistol-sized round (9mm, .45, 5.7, 10mm, .44), and a compact grip then only fits magazines of 10 rounds or fewer.
-- A **revolver** has no magazine to move: front or bullpup only.
+- A **revolver cylinder** does not fit inside the grip: front, bullpup or top only.
 - The gun can be at most **42 in** long.
 
 A gun's final stats are the baseline, plus the caliber and ammo variant, plus every part, plus barrel length and overall length. Percentage modifiers on the same stat add together (a -10% and a +5% make -5%), then apply to the baseline once. The exception is Noise: reductions multiply (a 35% cut and a 50% cut leave 32.5% of the baseline), and noise never drops below 10% of the caliber's base value. All values are tunable and live in `src/data/weaponParts.ts`, `src/data/calibers.ts` and `src/config.ts`.
@@ -38,9 +38,9 @@ A gun's final stats are the baseline, plus the caliber and ammo variant, plus ev
 
 **One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with its standard barrel cut to 4.5 in, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`), and the desert trader sells it as "Gun" to be built up at the gunsmith.
 
-**Starting gun.** A new run carries one gun: the pistol build below (the base gun) in the primary slot, with 100 rounds of 9mm FMJ. The secondary slot is locked. Buying it at the workbench ($500, `CONFIG.shop.secondarySlot`) puts a second pistol build in it and also gives the three starter parts the rifle needs (the 5.56x45mm chamber, the fixed standard stock and the standard 30 magazine) and 90 rounds of 5.56 FMJ. With those, either gun can be rebuilt as the rifle below for free. Until then those three parts show as coming with the secondary slot: they are not sold. Runs saved before this change keep both guns. Single maps from the menu and the firing range still give a rifle primary and a pistol secondary.
+**Starting gun.** A new run carries one gun: the pistol build below (the base gun) in the primary slot, with 100 rounds of 9mm FMJ. The secondary slot is locked. Buying it at the workbench ($500, `CONFIG.shop.secondarySlot`) puts a second pistol build in it, and nothing else. The three parts the rifle needs beyond the pistol's (the 5.56x45mm chamber $200, the fixed standard stock $100 and the Standard 30 magazine $40) are sold at the workbench like any other part, slot or not: $340 turns either gun into the rifle below, and 5.56 ammo is bought separately. Runs saved before the slot existed keep both guns and those parts. Single maps from the menu and the firing range still give a rifle primary and a pistol secondary.
 
-|  | Rifle build (comes with the secondary slot) | Pistol build (the base gun: the starting primary) |
+|  | Rifle build ($340 of parts on the pistol) | Pistol build (the base gun: the starting primary) |
 | --- | --- | --- |
 | Build | Semi-auto, 5.56mm, standard barrel cut to 16 in, fixed stock, standard grip, 30-round magazine, iron sights | Semi-auto, 9mm, standard barrel cut to 4.5 in, no stock, standard grip, 15-round magazine, iron sights |
 | Rate | 280 RPM | 280 RPM |
@@ -80,7 +80,7 @@ Any chambering fits any gun. A caliber's **family** (rifle, pistol or shotgun) s
 
 **What damage does.** A head, chest or stomach hit needs 100 damage to count: to kill, or to count as a gut shot. That holds on bare skin too. Every bullet clears it, so an unarmored head or chest hit from a real bullet always kills; buckshot, slug and flechette pellets clear it as well, even from a 6 in sawn-off. Birdshot pellets and breaching powder do not: a vital hit from one leaves a torso wound (bleeding, no sprinting) instead of killing. Armor can bring any hit under 100, and then it holds and leaves a bruise. A limb hit's wound severity comes from its damage: under 200 is 1 (light bleeding, small penalty), under 380 is 2, and 380 or more is 3 (heavy bleeding, large penalty). An armored limb hit under 40 damage is stopped with no wound.
 
-**Magazines** list their capacity in standard rounds. Intermediate rifle and standard pistol rounds fill it; full-power rifle and heavy pistol rounds hold two thirds as many; 12 gauge shells hold a quarter (rounded down, at least 1). So a Standard 30 holds 30 rounds of 5.56 or 9mm, 20 of 7.62x51 or .44 Magnum, and 7 shells; a belt box holds 25 shells. A revolver cylinder holds 6 standard rounds, or 5 heavy rounds or shells.
+**Magazines** list their capacity in standard rounds. Intermediate rifle and standard pistol rounds fill it; full-power rifle and heavy pistol rounds hold two thirds as many; 12 gauge shells hold a quarter (rounded down, at least 1). So a Standard 30 holds 30 rounds of 5.56 or 9mm, 20 of 7.62x51 or .44 Magnum, and 7 shells; a belt box holds 25 shells. A revolver cylinder holds 6 standard rounds, or 5 heavy rounds or shells, and is loaded a round at a time. It is a magazine like any other, so any action works it at its own rate (a pump-action revolver shotgun, a full-auto revolver), and it sits in front of the trigger, behind it in a bullpup, or on top above the barrel.
 
 The .45 ACP is natively subsonic and has no separate subsonic variant.
 
@@ -133,7 +133,7 @@ The gun is one receiver with ten part slots and a set of cosmetic slots. Enemy g
 
 | Slot | What it is | What it controls |
 | --- | --- | --- |
-| Action | The mechanism that cycles the gun | Rate and fire mode; a revolver cylinder also replaces the magazine |
+| Action | The mechanism that cycles the gun | Rate and fire mode |
 | Chambering | The bolt, bore and receiver sized for a round | Caliber, and therefore power, velocity, noise, range, ammo cost and most of the weight |
 | Barrel | The barrel profile, cut on the bench to any length it allows | Velocity (and so damage), range, spread, noise, weight and length |
 | Stock | What goes against the shoulder, or nothing | Sway, recoil, handling, length; a stock makes it a long gun |
@@ -161,13 +161,12 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 | Bolt-action | 50 RPM. Spread -45%, range +30%, recoil +50%, handling -10%. | -0.2 | $450 |
 | Pump-action | 75 RPM, worked by hand between shots. Spread -10%, recoil -5%. Never jams on odd loads. | +0.2 | $300 |
 | Heavy semi-auto | 150 RPM. Range +20%, spread -15%, recoil +40%, handling -6%. Built for big rounds. | +0.6 | $900 |
-| Revolver cylinder | 150 RPM. Spread -12%, recoil +45%. 6-round cylinder (5 for big rounds and shells): 2.8 s full reload, 0.6 s per round. Pistol rounds and shells only. | +0.4 | $420 |
 
 **Chambering**
 
 | Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
-| 5.56x45mm (starter) | Light and fast. | +0.9 | With the secondary slot |
+| 5.56x45mm (starter) | Light and fast. | +0.9 | $200 |
 | 7.62x39mm | Heavier bullet, harder hits, more recoil. | +1 | $200 |
 | .300 Blackout | Quiet with subsonic ammo and short barrels. | +0.9 | $240 |
 | 7.62x51mm | Full-power: long range, big recoil. Magazines hold two thirds as many. | +1.3 | $350 |
@@ -195,7 +194,7 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 | Brace | Sway +8%, recoil +10%. 4 in. | +0.25 | $110 |
 | Skeleton | Sway +12%, recoil +10%, handling +8%. 7 in. | +0.4 | $60 |
 | Folding | Sway +6%, recoil +8%, ready -0.1 s. Move speed +4% while not aiming. 7 in. | +0.6 | $150 |
-| Fixed standard (starter) | The baseline. 7 in. | +0.8 | With the secondary slot |
+| Fixed standard (starter) | The baseline. 7 in. | +0.8 | $100 |
 | Padded recoil | Recoil -25%, sway -8%, handling -6%. 8 in. | +1.3 | $240 |
 | Heavy precision | Sway -25%, recoil -18%, handling -12%. 9 in. | +1.6 | $320 |
 
@@ -218,13 +217,14 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 | Standard 15 (starter) | 15 rounds, 1.6 s. | +0.15 | Owned |
 | Quick-release 15 | 15 rounds, 1.25 s. | +0.17 | $70 |
 | Standard 20 | 20 rounds, 1.9 s. | +0.2 | $30 |
-| Standard 30 (starter) | 30 rounds, 2.2 s. | +0.3 | With the secondary slot |
+| Standard 30 (starter) | 30 rounds, 2.2 s. | +0.3 | $40 |
 | Quick-pull 30 | 30 rounds, 1.65 s. | +0.33 | $90 |
 | Extended 40 | 40 rounds, 2.6 s. Handling -3%. | +0.45 | $60 |
 | Dual clamp (2 x 30) | 2 x 30: 1.0 s swap to the second magazine, then 2.2 s. Handling -5%. | +0.75 | $140 |
 | Drum 50 | 50 rounds, 3.2 s. Handling -8%, sway +6%. | +0.8 | $320 |
 | Drum 75 | 75 rounds, 3.8 s. Handling -10%, sway +10%. | +1.5 | $380 |
 | Belt box 100 | 100 rounds, 5.5 s. Automatic actions only. Handling -18%. | +2.3 | $700 |
+| Revolver cylinder | 6 pistol rounds, 5 big ones or shells, loaded by hand: 2.8 s full, 0.6 s a round. Spread -12%, recoil +45%. Pistol rounds and shells only. Front, bullpup or top; never in the grip. Fires at the action's own rate. | +0.4 | $420 |
 
 **Muzzle**
 
@@ -283,7 +283,7 @@ The magazine sits in one of four places:
 - **Top**: lying flat along the top of the receiver, sights raised above it. Shorter than front and a little steadier, but awkward and slow to reload. Fits any round.
 - **Grip**: up the pistol grip, like a handgun or a compact SMG. Short and quick to reload. Needs a pistol-sized round, and is where a compact grip's 10-round limit applies. A stockless pistol-round gun starts this way.
 
-Fitting a part the layout cannot take (taking the stock off a bullpup, a rifle round in a grip-magazine gun, a revolver cylinder) moves the magazine to the front, and says so.
+Fitting a part the layout cannot take (taking the stock off a bullpup, a rifle round in a grip-magazine gun, a revolver cylinder in the grip) moves the magazine to the front, and says so. A rifle round in a revolver cylinder swaps the cylinder for the biggest magazine you own that takes it.
 
 - **Overall length (OAL)** = receiver (from the layout) + barrel + muzzle device + stock.
 - **Ballistics use barrel length alone.** Velocity, range, spread and noise come from the barrel, so a bullpup keeps a long barrel in a short gun.
@@ -294,10 +294,10 @@ Fitting a part the layout cannot take (taking the stock off a bullpup, a rifle r
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Front | 6 in | 29 in | Baseline | Baseline | Baseline | Baseline | - |
 | Bullpup | 0 in | 23 in | +20% | -20% | -10% | Baseline | A stock |
-| Top | 3 in | 26 in | +30% | -10% | Baseline | Baseline | A magazine (not a revolver) |
-| Grip | 3 in | 26 in | -10% | Baseline | Baseline | +3% | A pistol round (not a revolver) |
+| Top | 3 in | 26 in | +30% | -10% | Baseline | Baseline | - |
+| Grip | 3 in | 26 in | -10% | Baseline | Baseline | +3% | A pistol round (not a revolver cylinder) |
 
-A revolver ignores the layout's reload change: its cylinder is loaded the same wherever the action sits.
+A revolver cylinder takes the layout's reload change like any magazine: on top it is 30% slower to load, both the full reload and each round.
 
 **Worked example:** the same 20 in barrel with a fixed stock and no muzzle. As a bullpup the OAL is 27 in, Handling +1%, with the bullpup's slower reload and steadier aim. With the magazine on top it is 30 in. In front the OAL is 33 in and Handling is -7.5%. The ballistics are identical.
 

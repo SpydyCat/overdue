@@ -2,7 +2,7 @@
 // runs. In a run, a preset is bought and fitted to either gun in one go: a gun costs the sum of
 // every part on it, and you pay for the parts you do not own yet. No Phaser here.
 import { AMMO_VARIANTS, ammoKey } from '../data/calibers';
-import { PART, SECONDARY_SLOT_PARTS, SLOTS, type RifleLayout, type Slot } from '../data/weaponParts';
+import { PART, SLOTS, type RifleLayout, type Slot } from '../data/weaponParts';
 import type { Kit, Result, Wallet } from './kit';
 import { buildCaliber, buildProblems, migrateBuild, type Build, type CosmeticChoice, type WeaponSlot } from './weapons';
 
@@ -75,10 +75,7 @@ export function equipPreset(kit: Kit, w: Wallet, p: WeaponPreset, slot: WeaponSl
   if (problems.length) return { ok: false, reason: `${p.name}: ${problems[0]}` };
   const missing = presetMissing(p, kit.owned);
   const unsold = missing.find((id) => PART[id].cost === null);
-  if (unsold) {
-    const how = SECONDARY_SLOT_PARTS.includes(unsold) ? 'comes with the secondary slot' : 'is not sold';
-    return { ok: false, reason: `${PART[unsold].name} ${how}` };
-  }
+  if (unsold) return { ok: false, reason: `${PART[unsold].name} is not sold` };
   const cost = presetCost(p, kit.owned);
   if (w.cash < cost) return { ok: false, reason: `Not enough cash: ${p.name} needs $${cost} of parts` };
   w.cash -= cost;

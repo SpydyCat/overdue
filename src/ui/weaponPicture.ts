@@ -123,7 +123,7 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   const cal = buildCaliber(b);
   const shell = cal.family === 'shotgun';
   const big = cal.family === 'rifle' || shell;
-  const revolver = !!PART[b.parts.action].action!.cylinder;
+  const revolver = !!PART[b.parts.magazine].mag?.cylinder;
   const L = b.barrelIn;
   // Where things sit: the receiver starts after the stock (a bullpup's sits inside it).
   const r0 = bull ? Math.max(0, stockIn - 6) : stockIn;
@@ -133,7 +133,7 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   const recTop = bore - (big ? 18 : 22);
   const recBot = bore + (big ? 18 : 12);
   const u = scale / 19; // pixels per inch relative to the old rifle drawing, for fixed-size details
-  const topMag = onTop && !revolver ? (big ? 16 : 12) : 0; // a top magazine lifts the sights above it
+  const topMag = onTop ? (revolver ? (big ? 22 : 18) : big ? 16 : 12) : 0; // a top magazine (or cylinder) lifts the sights above it
 
   // ---- stock
   const stock = b.parts.stock;
@@ -161,7 +161,7 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   const hgLen = L >= 8 ? Math.max(3, Math.min(13, L * 0.6)) : 0;
   anchors.push({ slot: 'barrel', x: pen.x(c0 + Math.max(hgLen + 1, L * 0.85)), y: bore - th, side: 'top', title: SLOT_NAMES.barrel, value: `${partName(b, 'barrel').replace(' profile', '')} ${L} in` });
 
-  // ---- receiver (the action), handguard; a revolver's cylinder
+  // ---- receiver (the action), handguard
   let r = '';
   if (handgun) {
     // A slide over the barrel.
@@ -170,10 +170,6 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   } else {
     r += pen.rect(r0, r1 + 0.5, recTop, recBot, col.finish, 'rx="3"');
     r += pen.rect(r1 - 1.6, r1 - 0.2, recTop + 6, recTop + 14, DARK); // ejection port
-  }
-  if (revolver) {
-    r += pen.rect(r1 - 2.2, r1, recTop - 4, recBot + 4, STEEL, 'rx="6"');
-    for (let i = r1 - 2; i < r1 - 0.2; i += 0.5) r += pen.rect(i, i + 0.15, recTop, recBot, DARK);
   }
   if (hgLen) r += pen.rect(c0 + 0.5, c0 + 0.5 + hgLen, bore - 11, bore + 13, col.furniture);
   if (b.parts.action === 'act_pump') r += pen.rect(c0 + 1, c0 + Math.min(L - 1, 6), bore + 6, bore + 18, col.furniture, 'rx="3"');
@@ -200,7 +196,17 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   const mw = shell ? 2.2 : big ? 1.6 : 1.3;
   const mx = onTop ? r0 + 0.3 : inGrip ? gx - 0.2 : bull ? r0 + 1 : r1 - 2.9;
   const top = onTop ? recTop - 4 - topMag : inGrip ? recBot + gLen - 4 : recBot;
-  if (!revolver && onTop) {
+  // A revolver cylinder: in line with the bore ahead of the trigger, behind the grip on a bullpup, or
+  // lying above the receiver (the barrel then fires from below it).
+  const cylX = onTop ? r0 + 0.3 : bull ? r0 + 1 : r1 - 2.2;
+  const cylTop = onTop ? recTop - 4 - topMag : recTop - 4;
+  const cylBot = onTop ? recTop - 4 : recBot + 4;
+  if (revolver) {
+    const len = shell ? 3 : 2.2;
+    m += pen.rect(cylX, cylX + len, cylTop, cylBot, STEEL, 'rx="6"');
+    for (let i = cylX + 0.2; i < cylX + len - 0.2; i += 0.5) m += pen.rect(i, i + 0.15, cylTop + 4, cylBot - 4, DARK);
+    pen.part('magazine', m);
+  } else if (onTop) {
     // Lying flat along the receiver, rounds feeding down at the back.
     const len = Math.min(16, 3 + cap * (mag.mag?.sides ? 0.2 : 0.18)) * (shell ? 1.3 : 1);
     m += pen.rect(mx, mx + len, top, top + topMag, DARK, `rx="3" stroke="${STEEL}"`);
@@ -223,11 +229,11 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   }
   anchors.push({
     slot: 'magazine',
-    x: pen.x(revolver ? r1 - 1 : onTop ? mx + 1 : mx + mw / 2),
-    y: revolver ? recBot : onTop ? top : top + 20,
-    side: onTop && !revolver ? 'top' : 'bottom',
-    title: revolver ? 'Cylinder' : `${SLOT_NAMES.magazine}${b.layout === 'front' ? '' : ` (${RIFLE_LAYOUTS[b.layout].name.toLowerCase()})`}`,
-    value: revolver ? 'Revolver' : partName(b, 'magazine'),
+    x: pen.x(revolver ? cylX + 1 : onTop ? mx + 1 : mx + mw / 2),
+    y: revolver ? (onTop ? cylTop : cylBot) : onTop ? top : top + 20,
+    side: onTop ? 'top' : 'bottom',
+    title: `${SLOT_NAMES.magazine}${b.layout === 'front' ? '' : ` (${RIFLE_LAYOUTS[b.layout].name.toLowerCase()})`}`,
+    value: partName(b, 'magazine'),
   });
 
   // ---- muzzle device

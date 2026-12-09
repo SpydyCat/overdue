@@ -106,7 +106,7 @@ describe('weapon presets', () => {
     expect(kit.builds.primary.cosmetics).toEqual({ finish: { id: 'c_finish_tan' } });
   });
 
-  it('a new run: nothing fits the locked secondary, and rifle presets wait for the slot', () => {
+  it('a new run: nothing fits the locked secondary; a rifle preset buys the rifle parts', () => {
     const kit = newKit(S);
     const w = wallet();
     const pistol = presetFromBuild('p', 'Pistol', starterBuild('pistol'));
@@ -115,12 +115,11 @@ describe('weapon presets', () => {
     expect(!locked.ok && locked.reason).toMatch(/secondary slot is locked/);
     const rifle = presetFromBuild('r', 'Rifle', starterBuild('rifle'));
     const r = equipPreset(kit, w, rifle, 'primary');
-    expect(!r.ok && r.reason).toMatch(/comes with the secondary slot/);
-    expect(w.cash).toBe(100000);
-    expect(kit.builds.primary).toEqual(starterBuild('pistol'));
-    // Once bought, both work.
+    expect(r.ok && r.note).toMatch(/Bought 3 parts for \$340/);
+    expect(w.cash).toBe(100000 - 340);
+    expect(kit.builds.primary).toEqual(starterBuild('rifle'));
+    // Once the slot is bought, the secondary works too.
     expect(buySecondarySlot(kit, w, S).ok).toBe(true);
-    expect(equipPreset(kit, w, rifle, 'primary').ok).toBe(true);
     expect(equipPreset(kit, w, pistol, 'secondary').ok).toBe(true);
   });
 

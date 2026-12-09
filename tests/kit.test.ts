@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { PART, SECONDARY_SLOT_PARTS, SLOTS } from '../src/data/weaponParts';
+import { NOT_STARTING_PARTS, PART, SLOTS } from '../src/data/weaponParts';
 import { newGun, startReload, totalRounds, updateGun, type GunState } from '../src/logic/firearm';
 import {
   applyUsage,
@@ -41,7 +41,7 @@ describe('workbench', () => {
     expect(computeStats(k.builds.primary).shape).toBe('pistol');
     expect(k.secondarySlot).toBe(false);
     expect(carriedSlots(k)).toEqual(['primary']);
-    for (const id of SECONDARY_SLOT_PARTS) expect(k.owned).not.toContain(id);
+    for (const id of NOT_STARTING_PARTS) expect(k.owned).not.toContain(id);
     for (const id of Object.values(k.builds.primary.parts)) expect(k.owned).toContain(id);
     expect(k.ammo).toEqual({ '9mm:fmj': 100 });
     expect(roundsFor(k, 'primary')).toBe(100);
@@ -65,7 +65,7 @@ describe('workbench', () => {
     expect(setBarrel(k, 'primary', 6).ok).toBe(true);
   });
 
-  it('buying the secondary slot: $500 for a second 9mm pistol, the rifle parts and 90 rounds of 5.56', () => {
+  it('buying the secondary slot: $500 for a second 9mm pistol, and nothing else', () => {
     const k = newKit(S);
     const poor = wallet(S.secondarySlot.price - 1);
     expect(buySecondarySlot(k, poor, S).ok).toBe(false);
@@ -80,9 +80,8 @@ describe('workbench', () => {
     expect(k.secondarySlot).toBe(true);
     expect(carriedSlots(k)).toEqual(['primary', 'secondary']);
     expect(k.builds.secondary).toEqual(starterBuild('pistol'));
-    for (const id of SECONDARY_SLOT_PARTS) expect(k.owned).toContain(id);
-    expect(k.ammo['556:fmj']).toBe(90);
-    expect(k.ammo['9mm:fmj']).toBe(100);
+    for (const id of NOT_STARTING_PARTS) expect(k.owned).not.toContain(id);
+    expect(k.ammo).toEqual({ '9mm:fmj': 100 });
     // Two pistols on the same 9mm split it.
     expect(loadoutRounds(k)).toEqual({ primary: 50, secondary: 50 });
     // Bought once.
@@ -90,36 +89,36 @@ describe('workbench', () => {
     expect(w.cash).toBe(500);
   });
 
-  it('with the slot bought, either gun can be rebuilt as the starter rifle for free', () => {
+  it('the rifle parts are sold, slot or not: $340 turns the pistol into the starter rifle', () => {
     const k = newKit(S);
-    const w = wallet(500);
-    buySecondarySlot(k, w, S);
-    for (const id of ['ch_556', 'stk_fixed', 'mag_30']) expect(installPart(k, 'secondary', id).ok).toBe(true);
-    expect(setBarrel(k, 'secondary', 16).ok).toBe(true);
-    expect(k.builds.secondary).toEqual(starterBuild('rifle'));
+    const w = wallet(340);
+    expect(installPart(k, 'primary', 'ch_556').ok).toBe(false); // not owned yet
+    expect(NOT_STARTING_PARTS.map((id) => PART[id].cost)).toEqual([200, 100, 40]);
+    for (const id of NOT_STARTING_PARTS) expect(buyPart(k, w, id, 'primary').ok).toBe(true);
     expect(w.cash).toBe(0);
-    expect(roundsFor(k, 'secondary')).toBe(90);
-  });
-
-  it('a new run cannot fit rifle parts before buying the slot (they are not sold)', () => {
-    const k = newKit(S);
-    const w = wallet(5000);
-    expect(installPart(k, 'primary', 'ch_556').ok).toBe(false);
-    expect(buyPart(k, w, 'ch_556', 'primary').ok).toBe(false);
-    expect(w.cash).toBe(5000);
+    expect(setBarrel(k, 'primary', 16).ok).toBe(true);
+    expect(k.builds.primary).toEqual(starterBuild('rifle'));
+    expect(k.secondarySlot).toBe(false);
+    expect(roundsFor(k, 'primary')).toBe(0); // 5.56 is bought separately
+    // Like any part, they sell back once off the gun.
+    installPart(k, 'primary', 'ch_9mm');
+    expect(sellPart(k, wallet(0), 'ch_556', S).ok).toBe(true);
   });
 
   it('saved kits: a locked slot stays locked, and old saves keep both guns', () => {
     const fresh = migrateKit(JSON.parse(JSON.stringify(newKit(S))) as Kit);
     expect(fresh.secondarySlot).toBe(false);
-    for (const id of SECONDARY_SLOT_PARTS) expect(fresh.owned).not.toContain(id);
+    for (const id of NOT_STARTING_PARTS) expect(fresh.owned).not.toContain(id);
     expect(fresh.builds.primary).toEqual(starterBuild('pistol'));
 
     const bought = newKit(S);
     buySecondarySlot(bought, wallet(500), S);
     const again = migrateKit(JSON.parse(JSON.stringify(bought)) as Kit);
     expect(again.secondarySlot).toBe(true);
-    for (const id of SECONDARY_SLOT_PARTS) expect(again.owned).toContain(id);
+    for (const id of NOT_STARTING_PARTS) expect(again.owned).not.toContain(id); // the slot never came with them
+    const rifle = newKit(S);
+    buyPart(rifle, wallet(), 'ch_556');
+    expect(migrateKit(JSON.parse(JSON.stringify(rifle)) as Kit).owned).toContain('ch_556');
 
     // A kit saved before the slot existed had no flag: it carried two guns and still does.
     const old = JSON.parse(JSON.stringify(twoGunKit()));
@@ -401,8 +400,9 @@ describe('firearm', () => {
     expect(g.reloading).toBeCloseTo(2.2);
   });
 
-  it('revolvers load by hand: 0.6 s a round, at most the full 2.8 s', () => {
-    const s = stats({ action: 'act_revolver' }, 'pistol');
+  it('revolver cylinders load by hand: 0.6 s a round, at most the full 2.8 s', () => {
+    const b = starterBuild('pistol');
+    const s = computeStats({ ...b, parts: { ...b.parts, magazine: 'mag_cyl' }, layout: 'front' });
     const g = ready(newGun(s, 30));
     g.reserve += g.mag - 4;
     g.mag = 4;

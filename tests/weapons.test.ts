@@ -166,25 +166,42 @@ describe('anything goes: the physics punishes bad ideas', () => {
   });
 
   it('only what cannot physically work is refused', () => {
-    expect(tryInstall(starterBuild('rifle'), 'act_revolver', ALL).reason).toMatch(/pistol or 12 gauge/);
-    expect(tryInstall(sidearm({ action: 'act_revolver' }), 'ch_556', ALL).ok).toBe(false);
+    expect(tryInstall(starterBuild('rifle'), 'mag_cyl', ALL).reason).toMatch(/cylinder cannot take 5\.56x45mm: pistol rounds and shells only/);
     expect(tryInstall(starterBuild('rifle'), 'mag_belt', ALL).ok).toBe(false); // a belt needs an automatic action
     expect(tryInstall(carbine({ action: 'act_auto' }), 'mag_belt', ALL).ok).toBe(true);
     expect(tryInstall(starterBuild('pistol'), 'grip_compact', ALL).build.parts.magazine).toBe('mag_10'); // swapped to a mag it fits
     expect(tryInstall(starterBuild('pistol'), 'grip_compact', new Set(['grip_compact', 'mag_15'])).ok).toBe(false);
   });
 
-  it('a revolver holds 6 pistol rounds, 5 big ones or shells, loaded by hand', () => {
-    const rev = (parts: Partial<Build['parts']>, extra: Partial<Build> = {}) => sidearm({ action: 'act_revolver', ...parts }, { layout: 'front', ...extra });
+  it('a revolver cylinder is a magazine: 6 pistol rounds, 5 big ones or shells, loaded by hand', () => {
+    const rev = (parts: Partial<Build['parts']>, extra: Partial<Build> = {}) => sidearm({ magazine: 'mag_cyl', ...parts }, { layout: 'front', ...extra });
     expect(computeStats(rev({})).capacity).toBe(6);
     const mag = computeStats(rev({ chambering: 'ch_44' }));
     expect([mag.capacity, mag.perRoundReload, mag.reload]).toEqual([5, 0.6, 2.8]);
     expect(computeStats(rev({ chambering: 'ch_12ga' }, { ammo: 'buck' })).capacity).toBe(5);
-    // Fitting a revolver to the pistol moves the layout out of the grip: there is no magazine.
-    const r = tryInstall(starterBuild('pistol'), 'act_revolver', ALL);
+    // Any action works it, at the action's own rate.
+    expect(computeStats(rev({})).rate).toBe(280);
+    expect(computeStats(rev({ action: 'act_auto' })).rate).toBe(650);
+    expect(computeStats(rev({ action: 'act_pump' })).rate).toBe(75);
+    // Fitting a cylinder to the pistol moves it out of the grip: a cylinder never fits a hand.
+    const r = tryInstall(starterBuild('pistol'), 'mag_cyl', ALL);
     expect([r.ok, r.build.layout]).toEqual([true, 'front']);
-    expect(trySetLayout(r.build, 'grip').ok).toBe(false);
-    expect(trySetLayout(r.build, 'top').ok).toBe(false);
+    expect(r.swaps).toContain('magazine in front of the trigger');
+    expect(trySetLayout(r.build, 'grip').reason).toMatch(/cylinder does not fit inside a grip/);
+    // On top, like a revolver with the cylinder above the gun: slower to reload, as any top magazine.
+    const top = trySetLayout(r.build, 'top');
+    expect(top.ok).toBe(true);
+    expect(computeStats(top.build).reload).toBeCloseTo(2.8 * 1.3);
+    expect(computeStats(top.build).perRoundReload).toBeCloseTo(0.6 * 1.3);
+    // A bullpup revolver shotgun: a stock, 12 gauge, the cylinder behind the trigger.
+    const bull = rev({ chambering: 'ch_12ga', stock: 'stk_fixed', action: 'act_pump' }, { ammo: 'buck', layout: 'bullpup', barrelIn: 14 });
+    expect(buildProblems(bull)).toEqual([]);
+    expect([computeStats(bull).capacity, computeStats(bull).pellets]).toEqual([5, 8]);
+    // Changing to a rifle round swaps the cylinder for an owned magazine that takes it.
+    const rifle = tryInstall(r.build, 'ch_556', ALL);
+    expect(rifle.ok).toBe(true);
+    expect(rifle.build.parts.magazine).not.toBe('mag_cyl');
+    expect(tryInstall(r.build, 'ch_556', new Set(['ch_556', 'mag_cyl'])).ok).toBe(false);
   });
 
   it('a bullpup needs a stock; taking the stock off moves the magazine in front', () => {
@@ -350,6 +367,15 @@ describe('old saves (separate rifle and pistol parts)', () => {
   it('garbage becomes the template', () => {
     expect(migrateBuild(null, 'pistol')).toEqual(starterBuild('pistol'));
     expect(migrateBuild({ parts: { action: 'act_revolver', chambering: 'ch_556' } })).toEqual(starterBuild('rifle'));
+  });
+
+  it('a revolver saved when the cylinder was an action becomes a semi-auto with a cylinder magazine', () => {
+    const b = migrateBuild({ parts: { action: 'act_revolver', chambering: 'ch_44', magazine: 'mag_15', stock: 'stk_none' }, barrelIn: 6, layout: 'front', ammo: 'fmj' }, 'pistol');
+    expect([b.parts.action, b.parts.magazine, b.parts.chambering, b.layout]).toEqual(['act_semi', 'mag_cyl', 'ch_44', 'front']);
+    expect(buildProblems(b)).toEqual([]);
+    expect(migrateBuild({ weapon: 'pistol', parts: { action: 'p_act_revolver' } }).parts.magazine).toBe('mag_cyl');
+    expect(migrateOwnedParts(['act_revolver'])).toContain('mag_cyl');
+    expect(PART.act_revolver).toBeUndefined();
   });
 });
 
