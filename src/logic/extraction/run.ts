@@ -148,7 +148,7 @@ export function migrateXRun(run: XRun): XRun {
     delete l.pistol;
   }
   const fix = (it: Item | null | undefined) => {
-    if (it?.kind === 'weapon') it.build = migrateBuild(it.build, it.id === 'pistol' ? 'secondary' : 'primary');
+    if (it?.kind === 'weapon') it.build = migrateBuild(it.build, it.id === 'pistol' ? 'pistol' : 'rifle');
     if (it?.kind === 'part') it.id = migratePartId(it.id) ?? it.id;
   };
   for (const it of [l.primary, l.secondary, ...l.pack, ...run.stash, ...run.returning]) fix(it);
@@ -280,7 +280,7 @@ export function unequip(run: XRun, uid: string): { ok: true } | { ok: false; rea
 
 /** The clinic's loaner: a basic 9mm pistol and two magazines. Free, and never really lost. */
 export function loanerKit(run: XRun, cfg: XConfig = X()): { pistol: Item; ammo: Item } {
-  const pistol = weaponItem(run, starterBuild('secondary'), 'Loaner 9mm');
+  const pistol = weaponItem(run, starterBuild('pistol'), 'Loaner 9mm');
   pistol.loaner = true;
   const ammo = ammoItem(run, ammoFor(pistol.build!), cfg.loanerRounds);
   ammo.loaner = true;

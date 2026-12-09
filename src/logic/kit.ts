@@ -2,9 +2,9 @@
 // and every workbench action (buy, install, sell, repair, ...). No Phaser here.
 import type { ZoneKind } from '../config';
 import { ARMOR, ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
-import { AMMO_AVAILABLE, AMMO_VARIANTS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, CALIBERS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
 import { GADGET } from '../data/gadgets';
-import { COSMETIC, COSMETICS, PART, PARTS, migrateCosmeticId, type RifleLayout } from '../data/weaponParts';
+import { COSMETIC, COSMETICS, PART, PARTS, SECONDARY_SLOT_PARTS, migrateCosmeticId, type RifleLayout } from '../data/weaponParts';
 import {
   WEAPON_SLOTS,
   buildCaliber,
@@ -23,7 +23,9 @@ import {
 
 export interface Kit {
   owned: string[]; // part ids: owning one lets both guns use it
-  builds: Record<WeaponSlot, Build>; // the two guns you carry
+  builds: Record<WeaponSlot, Build>; // the guns in your two slots (the secondary only counts once bought)
+  /** Bought the secondary weapon slot. A new run carries only the primary (a 9mm pistol). */
+  secondarySlot: boolean;
   ammo: Record<string, number>; // "caliber:variant" -> rounds
   armor: {
     owned: Record<string, number>; // armor id -> durability left
@@ -39,6 +41,8 @@ export interface ShopConfig {
   sellShare: number;
   repackShare: number;
   startingAmmo: Record<string, number>;
+  /** The secondary weapon slot: its price, and the ammo that comes with it. */
+  secondarySlot: { price: number; ammo: Record<string, number> };
 }
 
 /** What a shop action needs from the run. */
@@ -51,10 +55,16 @@ export type Result = { ok: true; note?: string } | { ok: false; reason: string }
 const ok = (note?: string): Result => ({ ok: true, note });
 const no = (reason: string): Result => ({ ok: false, reason });
 
+/**
+ * A new run's kit: a 9mm pistol in the primary slot, the starter parts it uses (the rifle parts
+ * come with the secondary slot), and starting ammo. The secondary slot is locked until bought; the
+ * pistol kept in it until then is never carried.
+ */
 export function newKit(cfg: ShopConfig): Kit {
   return {
-    owned: PARTS.filter((p) => p.starter).map((p) => p.id),
-    builds: { primary: starterBuild('primary'), secondary: starterBuild('secondary') },
+    owned: PARTS.filter((p) => p.starter && !SECONDARY_SLOT_PARTS.includes(p.id)).map((p) => p.id),
+    builds: { primary: starterBuild('pistol'), secondary: starterBuild('pistol') },
+    secondarySlot: false,
     ammo: { ...cfg.startingAmmo },
     armor: { owned: {}, equipped: {} },
     cosmetics: COSMETICS.filter((c) => c.default).map((c) => c.id),
@@ -62,6 +72,39 @@ export function newKit(cfg: ShopConfig): Kit {
     gadgets: {},
     gadget: null,
   };
+}
+
+// ---------------------------------------------------------------- weapon slots
+
+/** The slots you carry a gun in: the primary, and the secondary once bought. */
+export function carriedSlots(kit: Kit): WeaponSlot[] {
+  return kit.secondarySlot ? [...WEAPON_SLOTS] : ['primary'];
+}
+
+const LOCKED = 'The secondary slot is locked: buy it first';
+const locked = (kit: Kit, slot: WeaponSlot) => slot === 'secondary' && !kit.secondarySlot;
+
+/**
+ * Buy the secondary weapon slot: a second gun to carry. It comes with a 9mm pistol in it, the
+ * starter rifle parts (5.56 chamber, fixed stock, 30-round magazine) and some 5.56 ammo.
+ */
+export function buySecondarySlot(kit: Kit, w: Wallet, cfg: ShopConfig): Result {
+  if (kit.secondarySlot) return no('Already owned');
+  const { price, ammo } = cfg.secondarySlot;
+  if (w.cash < price) return no(`Not enough cash ($${price})`);
+  w.cash -= price;
+  kit.secondarySlot = true;
+  for (const id of SECONDARY_SLOT_PARTS) if (!kit.owned.includes(id)) kit.owned.push(id);
+  for (const [key, n] of Object.entries(ammo)) kit.ammo[key] = (kit.ammo[key] ?? 0) + n;
+  kit.builds.secondary = { ...starterBuild('pistol'), cosmetics: kit.builds.secondary.cosmetics };
+  const parts = SECONDARY_SLOT_PARTS.map((id) => PART[id].name).join(', ');
+  const rounds = Object.entries(ammo)
+    .map(([key, n]) => {
+      const [cal, variant] = key.split(':');
+      return `${n} rounds of ${CALIBERS[cal]?.name ?? cal} ${AMMO_VARIANTS[variant]?.short ?? variant}`;
+    })
+    .join(', ');
+  return ok(`Secondary slot bought: a 9mm pistol is in it. Also yours: ${parts}${rounds ? ` and ${rounds}` : ''}.`);
 }
 
 const installed = (kit: Kit, id: string) => Object.values(kit.builds).some((b) => Object.values(b.parts).includes(id));
@@ -86,6 +129,7 @@ export function buyPart(kit: Kit, w: Wallet, id: string, slot: WeaponSlot = 'pri
 }
 
 export function installPart(kit: Kit, slot: WeaponSlot, id: string): Result {
+  if (locked(kit, slot)) return no(LOCKED);
   if (!kit.owned.includes(id)) return no('Not owned');
   const check = tryInstall(kit.builds[slot], id, new Set(kit.owned));
   if (!check.ok) return no(check.reason!);
@@ -107,6 +151,7 @@ export function sellPart(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Resu
 
 /** Cut a gun's barrel to a length (free: the barrel profile is what you pay for). */
 export function setBarrel(kit: Kit, slot: WeaponSlot, barrelIn: number): Result {
+  if (locked(kit, slot)) return no(LOCKED);
   const check = trySetBarrel(kit.builds[slot], barrelIn);
   if (!check.ok) return no(check.reason!);
   kit.builds[slot] = check.build;
@@ -115,6 +160,7 @@ export function setBarrel(kit: Kit, slot: WeaponSlot, barrelIn: number): Result 
 
 /** Move a gun's magazine: in front of the trigger, behind it (bullpup), on top, or in the grip. */
 export function setLayout(kit: Kit, slot: WeaponSlot, layout: RifleLayout): Result {
+  if (locked(kit, slot)) return no(LOCKED);
   const check = trySetLayout(kit.builds[slot], layout);
   if (!check.ok) return no(check.reason!);
   kit.builds[slot] = check.build;
@@ -123,6 +169,7 @@ export function setLayout(kit: Kit, slot: WeaponSlot, layout: RifleLayout): Resu
 
 /** Choose which ammo variant a gun loads. */
 export function setAmmo(kit: Kit, slot: WeaponSlot, variant: string): Result {
+  if (locked(kit, slot)) return no(LOCKED);
   const cal = buildCaliber(kit.builds[slot]);
   if (!AMMO_AVAILABLE[cal.id].includes(variant)) return no(`${AMMO_VARIANTS[variant].name} is not made for ${cal.name}`);
   kit.builds[slot] = { ...kit.builds[slot], ammo: variant };
@@ -167,12 +214,14 @@ export function roundsFor(kit: Kit, slot: WeaponSlot): number {
 
 /**
  * The rounds each gun takes into a mission. Two guns loading the same ammo split it, the primary
- * taking the odd round; each carries its share separately.
+ * taking the odd round; each carries its share separately. Without the secondary slot the primary
+ * takes all of its ammo and the secondary none.
  */
 export function loadoutRounds(kit: Kit): Record<WeaponSlot, number> {
   const p = loadedKey(kit.builds.primary);
   const s = loadedKey(kit.builds.secondary);
   const pool = (k: string) => kit.ammo[k] ?? 0;
+  if (!kit.secondarySlot) return { primary: pool(p), secondary: 0 };
   if (p !== s) return { primary: pool(p), secondary: pool(s) };
   const half = Math.floor(pool(p) / 2);
   return { primary: pool(p) - half, secondary: half };
@@ -241,6 +290,7 @@ export function buyCosmetic(kit: Kit, w: Wallet, slot: WeaponSlot, id: string, c
   const c = COSMETIC[id];
   if (!c) return no('Unknown cosmetic');
   if (c.unlockDay && w.day < c.unlockDay) return no(`Unlocks at day ${c.unlockDay}`);
+  if (locked(kit, slot)) return no(LOCKED);
   if (!kit.cosmetics.includes(id)) {
     if (w.cash < c.cost) return no(`Not enough cash ($${c.cost})`);
     w.cash -= c.cost;
@@ -253,6 +303,7 @@ export function buyCosmetic(kit: Kit, w: Wallet, slot: WeaponSlot, id: string, c
 export function equipCosmetic(kit: Kit, slot: WeaponSlot, id: string, choice: Omit<CosmeticChoice, 'id'> = {}): Result {
   const c = COSMETIC[id];
   if (!kit.cosmetics.includes(id)) return no('Not owned');
+  if (locked(kit, slot)) return no(LOCKED);
   const b = kit.builds[slot];
   kit.builds[slot] = { ...b, cosmetics: { ...b.cosmetics, [c.slot]: { id, ...choice } } };
   return ok();
@@ -349,12 +400,16 @@ export function sellAmmo(kit: Kit, w: Wallet, caliber: string, variant: string, 
  */
 export function migrateKit(kit: Kit): Kit {
   const old = (kit.builds ?? {}) as unknown as Record<string, unknown>;
+  // Kits saved before the secondary slot had to be bought always carried two guns: they keep both.
+  if (typeof kit.secondarySlot !== 'boolean') kit.secondarySlot = true;
   kit.builds =
     'primary' in old
-      ? { primary: migrateBuild(old.primary, 'primary'), secondary: migrateBuild(old.secondary, 'secondary') }
-      : { primary: migrateBuild(old.rifle, 'primary'), secondary: migrateBuild(old.pistol, 'secondary') };
-  kit.owned = migrateOwnedParts(kit.owned ?? []);
-  for (const slot of WEAPON_SLOTS) for (const id of Object.values(kit.builds[slot].parts)) if (!kit.owned.includes(id)) kit.owned.push(id);
+      ? { primary: migrateBuild(old.primary, 'rifle'), secondary: migrateBuild(old.secondary, 'pistol') }
+      : { primary: migrateBuild(old.rifle, 'rifle'), secondary: migrateBuild(old.pistol, 'pistol') };
+  // Still locked: the slot holds the plain pistol it will come with.
+  if (!kit.secondarySlot) kit.builds.secondary = { ...starterBuild('pistol'), cosmetics: kit.builds.secondary.cosmetics };
+  kit.owned = migrateOwnedParts(kit.owned ?? [], kit.secondarySlot ? [] : SECONDARY_SLOT_PARTS);
+  for (const slot of carriedSlots(kit)) for (const id of Object.values(kit.builds[slot].parts)) if (!kit.owned.includes(id)) kit.owned.push(id);
   const shots: Record<string, number> = {};
   for (const [id, n] of Object.entries(kit.suppressorShots ?? {})) {
     const now = migratePartId(id);

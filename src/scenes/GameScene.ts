@@ -14,7 +14,7 @@ import { COSMETIC } from '../data/weaponParts';
 import { armorHit, armorPenalties, armorSet, type ArmorSet } from '../logic/armor';
 import { ARMOR_BY_ID } from '../data/armor';
 import { firingMode, newGun, raise, startReload, totalRounds, updateGun, type GunState } from '../logic/firearm';
-import { applyUsage, cosmeticIn, gadgetUses, kitStats, loadoutRounds, newKit, wornArmor, type Kit, type KitUsage } from '../logic/kit';
+import { applyUsage, carriedSlots, cosmeticIn, gadgetUses, kitStats, loadoutRounds, newKit, wornArmor, type Kit, type KitUsage } from '../logic/kit';
 import { SLOT_LABEL, WEAPON_SLOTS, computeStats, recipeBuild, starterBuild, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
@@ -1262,12 +1262,15 @@ export class GameScene extends Phaser.Scene {
     this.redraw(this.player, this.playerGfx, this.me.palette);
   }
 
-  /** Your two guns from the kit (or the starter guns on a single map), loaded and ready. */
+  /**
+   * Your guns from the kit, loaded and ready: the primary, and the secondary if you bought the slot.
+   * A single map gives you both starter guns (rifle primary, pistol secondary).
+   */
   protected loadGuns(): void {
     const kit = this.kit ?? newKit(CONFIG.shop);
     const carried = loadoutRounds(kit);
-    for (const kind of WEAPON_SLOTS) {
-      const build = this.kit ? kit.builds[kind] : starterBuild(kind);
+    for (const kind of this.kit ? carriedSlots(this.kit) : WEAPON_SLOTS) {
+      const build = this.kit ? kit.builds[kind] : starterBuild(kind === 'primary' ? 'rifle' : 'pistol');
       const stats = this.kit ? kitStats(kit, kind) : computeStats(build);
       if (this.upgrades.includes('quick')) {
         const q = CONFIG.upgrades.quickMul;
@@ -1360,7 +1363,7 @@ export class GameScene extends Phaser.Scene {
   /** Unarmed dummies at set distances, wearing the range's chosen armor tier. */
   protected createTargets(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const ts = CONFIG.tileSize;
-    const unarmed = { name: 'none', stats: computeStats(starterBuild('secondary')) };
+    const unarmed = { name: 'none', stats: computeStats(starterBuild('pistol')) };
     targetTiles().forEach(([c, r], i) => {
       const data = RANGE_TARGETS[i];
       const pos = { x: (c + 0.5) * ts, y: (r + 0.5) * ts };
@@ -1658,6 +1661,7 @@ export class GameScene extends Phaser.Scene {
   /** Switch weapons: the new one has to be raised before it fires. */
   protected draw(kind: WeaponSlot): void {
     if (!this.player.alive || this.hand === kind) return;
+    if (this.kit && !carriedSlots(this.kit).includes(kind)) return; // a slot you have not bought holds nothing
     this.hand = kind;
     const g = this.guns[kind];
     this.player.armed = !!g;

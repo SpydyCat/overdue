@@ -3,6 +3,9 @@ import { CONFIG } from '../src/config';
 import { visibleAreas, type ZoneDef } from '../src/logic/body';
 import type { Building } from '../src/logic/building';
 import { makeCharacter } from '../src/logic/character';
+import { newKit, type Kit } from '../src/logic/kit';
+import { starterBuild } from '../src/logic/weapons';
+import { SECONDARY_SLOT_PARTS } from '../src/data/weaponParts';
 import { spawnBullet, stepBullet, type CombatConfig } from '../src/logic/combat';
 import { Rng } from '../src/logic/rng';
 import { parseSeedString } from '../src/logic/seed';
@@ -55,4 +58,18 @@ export function hitDistribution(n: number, seed: number): Record<string, number>
     else counts.graze++;
   }
   return counts;
+}
+
+/**
+ * The kit runs had before the secondary slot had to be bought (and still load as): the starter
+ * rifle as the primary, the pistol as the secondary, both slots open, the rifle parts owned and the
+ * old starting ammo. Tests of workbench mechanics that need two guns start from it.
+ */
+export function twoGunKit(): Kit {
+  const k = newKit(CONFIG.shop);
+  k.secondarySlot = true;
+  for (const id of SECONDARY_SLOT_PARTS) if (!k.owned.includes(id)) k.owned.push(id);
+  k.builds = { primary: starterBuild('rifle'), secondary: starterBuild('pistol') };
+  k.ammo = { '556:fmj': 90, '9mm:fmj': 100 };
+  return k;
 }

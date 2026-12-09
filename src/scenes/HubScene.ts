@@ -13,7 +13,7 @@ import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
-import { kitStats, loadoutRounds, wornArmor } from '../logic/kit';
+import { carriedSlots, kitStats, loadoutRounds, wornArmor } from '../logic/kit';
 import { SLOT_LABEL, computeStats, recipeBuild, type WeaponSlot } from '../logic/weapons';
 import { scaleLabel } from '../logic/morale';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
@@ -179,7 +179,7 @@ export class HubScene extends WalkScene {
         const armor = wornArmor(kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
         const gk = kit.gadget;
         const gadget = gk ? `${GADGET[gk].name}${GADGET[gk].consumable ? ` x${kit.gadgets?.[gk] ?? 0}` : ''}` : 'no gadget';
-        return [`${gun('primary')}  ·  ${gun('secondary')}`, `${armor}  ·  ${gadget}`];
+        return [carriedSlots(kit).map(gun).join('  ·  '), `${armor}  ·  ${gadget}`];
       };
       if (run.coop) {
         const cut = (s: string) => (s.length > 74 ? s.slice(0, 73) + '…' : s);
@@ -402,7 +402,7 @@ export class HubScene extends WalkScene {
       this.text(x + 14, 205, `${who + 1}`, 12, '#d8dde6');
       this.text(x + 14, 226, `Player ${who + 1}`, 18, CONFIG.coop.hudColors[who]);
       const armor = wornArmor(kit).map((a) => ARMOR_BY_ID[a.id].name).join(', ') || 'no armor';
-      this.text(x + 14, 254, `${kitStats(kit, 'primary').caliber.name} · ${kitStats(kit, 'secondary').caliber.name}`, 11, '#8b93a1');
+      this.text(x + 14, 254, carriedSlots(kit).map((w) => kitStats(kit, w).caliber.name).join(' · '), 11, '#8b93a1');
       this.text(x + 14, 270, armor.length > 34 ? armor.slice(0, 33) + '…' : armor, 11, '#8b93a1');
       card.on('pointermove', () => this.selected !== who && this.select(who));
       card.on('pointerdown', () => this.pick(who));

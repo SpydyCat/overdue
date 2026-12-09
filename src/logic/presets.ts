@@ -2,7 +2,7 @@
 // runs. In a run, a preset is bought and fitted to either gun in one go: a gun costs the sum of
 // every part on it, and you pay for the parts you do not own yet. No Phaser here.
 import { AMMO_VARIANTS, ammoKey } from '../data/calibers';
-import { PART, SLOTS, type RifleLayout, type Slot } from '../data/weaponParts';
+import { PART, SECONDARY_SLOT_PARTS, SLOTS, type RifleLayout, type Slot } from '../data/weaponParts';
 import type { Kit, Result, Wallet } from './kit';
 import { buildCaliber, buildProblems, migrateBuild, type Build, type CosmeticChoice, type WeaponSlot } from './weapons';
 
@@ -70,11 +70,15 @@ export function matchesPreset(p: WeaponPreset, b: Build): boolean {
  * the whole preset can be fitted. Ammo is not included: the note says if you have none for it.
  */
 export function equipPreset(kit: Kit, w: Wallet, p: WeaponPreset, slot: WeaponSlot): Result {
+  if (slot === 'secondary' && !kit.secondarySlot) return { ok: false, reason: 'The secondary slot is locked: buy it first' };
   const problems = presetProblems(p);
   if (problems.length) return { ok: false, reason: `${p.name}: ${problems[0]}` };
   const missing = presetMissing(p, kit.owned);
   const unsold = missing.find((id) => PART[id].cost === null);
-  if (unsold) return { ok: false, reason: `${PART[unsold].name} is not sold` };
+  if (unsold) {
+    const how = SECONDARY_SLOT_PARTS.includes(unsold) ? 'comes with the secondary slot' : 'is not sold';
+    return { ok: false, reason: `${PART[unsold].name} ${how}` };
+  }
   const cost = presetCost(p, kit.owned);
   if (w.cash < cost) return { ok: false, reason: `Not enough cash: ${p.name} needs $${cost} of parts` };
   w.cash -= cost;
@@ -96,6 +100,6 @@ export function readPreset(x: unknown): WeaponPreset | null {
   const p = x as Partial<WeaponPreset> & { weapon?: string };
   if (!p || typeof p !== 'object' || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.parts || typeof p.parts !== 'object') return null;
   if (typeof p.barrelIn !== 'number' || typeof p.ammo !== 'string') return null;
-  const b = migrateBuild(p, p.weapon === 'pistol' ? 'secondary' : 'primary');
+  const b = migrateBuild(p, p.weapon === 'pistol' ? 'pistol' : 'rifle');
   return presetFromBuild(p.id, p.name, b);
 }

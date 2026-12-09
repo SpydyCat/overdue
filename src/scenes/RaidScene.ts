@@ -225,7 +225,8 @@ export class RaidScene extends GameScene {
     const medkits = l.pack.filter((it) => it.kind === 'loot' && it.id === 'medkit').length;
     return {
       owned: [],
-      builds: { primary: l.primary?.build ?? starterBuild('primary'), secondary: l.secondary?.build ?? starterBuild('secondary') },
+      builds: { primary: l.primary?.build ?? starterBuild('rifle'), secondary: l.secondary?.build ?? starterBuild('pistol') },
+      secondarySlot: true, // the raid's own loadout decides what is carried (see loadGuns)
       ammo,
       armor: { owned, equipped },
       cosmetics: [],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
-import { PART, SLOTS } from '../src/data/weaponParts';
+import { PART, SECONDARY_SLOT_PARTS, SLOTS } from '../src/data/weaponParts';
 import { newGun, startReload, totalRounds, updateGun, type GunState } from '../src/logic/firearm';
 import {
   applyUsage,
@@ -8,6 +8,8 @@ import {
   buyArmor,
   buyCosmetic,
   buyPart,
+  buySecondarySlot,
+  carriedSlots,
   equipCosmetic,
   installPart,
   loadoutRounds,
@@ -27,22 +29,110 @@ import {
   type Wallet,
 } from '../src/logic/kit';
 import { computeStats, starterBuild, type Build } from '../src/logic/weapons';
+import { twoGunKit } from './helpers';
 
 const S = CONFIG.shop;
 const wallet = (cash = 10000, day = 1): Wallet => ({ cash, day });
 
 describe('workbench', () => {
-  it('a new kit owns the starter parts, a carbine and a sidearm, and starting ammo', () => {
+  it('a new kit is one 9mm pistol in the primary slot, with only 9mm ammo and no rifle parts', () => {
     const k = newKit(S);
-    expect(k.builds.primary).toEqual(starterBuild('primary'));
-    expect(k.builds.secondary).toEqual(starterBuild('secondary'));
-    expect(roundsFor(k, 'primary')).toBe(S.startingAmmo['556:fmj']);
-    expect(roundsFor(k, 'secondary')).toBe(S.startingAmmo['9mm:fmj']);
+    expect(k.builds.primary).toEqual(starterBuild('pistol'));
+    expect(computeStats(k.builds.primary).shape).toBe('pistol');
+    expect(k.secondarySlot).toBe(false);
+    expect(carriedSlots(k)).toEqual(['primary']);
+    for (const id of SECONDARY_SLOT_PARTS) expect(k.owned).not.toContain(id);
+    for (const id of Object.values(k.builds.primary.parts)) expect(k.owned).toContain(id);
+    expect(k.ammo).toEqual({ '9mm:fmj': 100 });
+    expect(roundsFor(k, 'primary')).toBe(100);
+    expect(loadoutRounds(k)).toEqual({ primary: 100, secondary: 0 }); // the pistol takes all of it
     expect(wornArmor(k)).toEqual([]);
   });
 
-  it('buying a part costs its price and fits it to the gun on the bench', () => {
+  it('the secondary slot is locked until bought: nothing can be done to it', () => {
     const k = newKit(S);
+    const w = wallet(5000);
+    const before = JSON.stringify(k.builds.secondary);
+    expect(installPart(k, 'secondary', 'act_semi').ok).toBe(false);
+    expect(setBarrel(k, 'secondary', 10).ok).toBe(false);
+    expect(setLayout(k, 'secondary', 'front').ok).toBe(false);
+    expect(setAmmo(k, 'secondary', 'hp').ok).toBe(false);
+    const cos = k.cosmetics[0];
+    expect(equipCosmetic(k, 'secondary', cos).ok).toBe(false);
+    expect(JSON.stringify(k.builds.secondary)).toBe(before);
+    expect(w.cash).toBe(5000);
+    // The primary works as usual.
+    expect(setBarrel(k, 'primary', 6).ok).toBe(true);
+  });
+
+  it('buying the secondary slot: $500 for a second 9mm pistol, the rifle parts and 90 rounds of 5.56', () => {
+    const k = newKit(S);
+    const poor = wallet(S.secondarySlot.price - 1);
+    expect(buySecondarySlot(k, poor, S).ok).toBe(false);
+    expect(poor.cash).toBe(S.secondarySlot.price - 1);
+    expect(k.secondarySlot).toBe(false);
+
+    const w = wallet(1000);
+    const r = buySecondarySlot(k, w, S);
+    expect(r.ok).toBe(true);
+    expect(S.secondarySlot.price).toBe(500);
+    expect(w.cash).toBe(500);
+    expect(k.secondarySlot).toBe(true);
+    expect(carriedSlots(k)).toEqual(['primary', 'secondary']);
+    expect(k.builds.secondary).toEqual(starterBuild('pistol'));
+    for (const id of SECONDARY_SLOT_PARTS) expect(k.owned).toContain(id);
+    expect(k.ammo['556:fmj']).toBe(90);
+    expect(k.ammo['9mm:fmj']).toBe(100);
+    // Two pistols on the same 9mm split it.
+    expect(loadoutRounds(k)).toEqual({ primary: 50, secondary: 50 });
+    // Bought once.
+    expect(buySecondarySlot(k, w, S).ok).toBe(false);
+    expect(w.cash).toBe(500);
+  });
+
+  it('with the slot bought, either gun can be rebuilt as the starter rifle for free', () => {
+    const k = newKit(S);
+    const w = wallet(500);
+    buySecondarySlot(k, w, S);
+    for (const id of ['ch_556', 'stk_fixed', 'mag_30']) expect(installPart(k, 'secondary', id).ok).toBe(true);
+    expect(setBarrel(k, 'secondary', 16).ok).toBe(true);
+    expect(k.builds.secondary).toEqual(starterBuild('rifle'));
+    expect(w.cash).toBe(0);
+    expect(roundsFor(k, 'secondary')).toBe(90);
+  });
+
+  it('a new run cannot fit rifle parts before buying the slot (they are not sold)', () => {
+    const k = newKit(S);
+    const w = wallet(5000);
+    expect(installPart(k, 'primary', 'ch_556').ok).toBe(false);
+    expect(buyPart(k, w, 'ch_556', 'primary').ok).toBe(false);
+    expect(w.cash).toBe(5000);
+  });
+
+  it('saved kits: a locked slot stays locked, and old saves keep both guns', () => {
+    const fresh = migrateKit(JSON.parse(JSON.stringify(newKit(S))) as Kit);
+    expect(fresh.secondarySlot).toBe(false);
+    for (const id of SECONDARY_SLOT_PARTS) expect(fresh.owned).not.toContain(id);
+    expect(fresh.builds.primary).toEqual(starterBuild('pistol'));
+
+    const bought = newKit(S);
+    buySecondarySlot(bought, wallet(500), S);
+    const again = migrateKit(JSON.parse(JSON.stringify(bought)) as Kit);
+    expect(again.secondarySlot).toBe(true);
+    for (const id of SECONDARY_SLOT_PARTS) expect(again.owned).toContain(id);
+
+    // A kit saved before the slot existed had no flag: it carried two guns and still does.
+    const old = JSON.parse(JSON.stringify(twoGunKit()));
+    delete old.secondarySlot;
+    const kept = migrateKit(old as Kit);
+    expect(kept.secondarySlot).toBe(true);
+    expect(kept.builds.primary).toEqual(starterBuild('rifle'));
+    expect(kept.builds.secondary).toEqual(starterBuild('pistol'));
+    expect(carriedSlots(kept)).toEqual(['primary', 'secondary']);
+  });
+
+  it('buying a part costs its price and fits it to the gun on the bench', () => {
+    const k = twoGunKit();
     const w = wallet(1000);
     expect(buyPart(k, w, 'op_dot', 'secondary').ok).toBe(true);
     expect(w.cash).toBe(900);
@@ -53,7 +143,7 @@ describe('workbench', () => {
   });
 
   it('a part you own fits both guns', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     buyPart(k, wallet(), 'mz_sup', 'primary');
     expect(installPart(k, 'secondary', 'mz_sup').ok).toBe(true);
     expect(k.builds.primary.parts.muzzle).toBe('mz_sup');
@@ -61,7 +151,7 @@ describe('workbench', () => {
   });
 
   it('any chambering fits any gun: the sidearm can take rifle rounds, the carbine shells', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     const w = wallet();
     expect(installPart(k, 'secondary', 'ch_556').ok).toBe(true); // a starter part, owned
     const r = buyPart(k, w, 'ch_12ga', 'primary');
@@ -70,7 +160,7 @@ describe('workbench', () => {
   });
 
   it('either slot takes any build: an SMG as the primary, a marksman rifle as the secondary', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     const w = wallet();
     // Primary: the rifle becomes a 9mm SMG with a short barrel and a brace.
     for (const id of ['act_rapid', 'stk_brace']) buyPart(k, w, id, 'primary');
@@ -89,7 +179,7 @@ describe('workbench', () => {
   });
 
   it('both guns cut their barrel anywhere from 2.5 to 20 in on the starter profile', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     for (const slot of ['primary', 'secondary'] as const) {
       expect(setBarrel(k, slot, 2.5).ok).toBe(true);
       expect(setBarrel(k, slot, 20).ok).toBe(true);
@@ -98,7 +188,7 @@ describe('workbench', () => {
   });
 
   it('a part that does not fit is still bought but not fitted', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     const r = buyPart(k, wallet(), 'mag_belt'); // the semi-auto carbine cannot feed a belt
     expect(r.ok).toBe(true);
     expect(k.owned).toContain('mag_belt');
@@ -120,7 +210,7 @@ describe('workbench', () => {
   });
 
   it('barrel length is free to change within the profile and the 42 in limit', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     const w = wallet(2000);
     expect(setBarrel(k, 'primary', 26).ok).toBe(false); // the standard profile stops at 20 in
     expect(setBarrel(k, 'primary', 12).ok).toBe(true);
@@ -139,11 +229,11 @@ describe('workbench', () => {
   });
 
   it('ammo: boxes by family, only variants sold for the caliber', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     const w = wallet(200);
     expect(buyAmmo(k, w, '556', 'fmj').ok).toBe(true);
     expect(w.cash).toBeCloseTo(164);
-    expect(k.ammo['556:fmj']).toBe(S.startingAmmo['556:fmj'] + 30);
+    expect(k.ammo['556:fmj']).toBe(90 + 30);
     expect(buyAmmo(k, w, '9mm', 'll').ok).toBe(true);
     expect(k.ammo['9mm:ll']).toBe(50);
     expect(buyAmmo(k, wallet(), '12ga', 'slug').ok).toBe(true);
@@ -155,7 +245,7 @@ describe('workbench', () => {
   });
 
   it('two guns on the same ammo split it, and bring the rest home together', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     installPart(k, 'primary', 'ch_9mm');
     k.ammo['9mm:fmj'] = 101;
     expect(loadoutRounds(k)).toEqual({ primary: 51, secondary: 50 });
@@ -191,7 +281,7 @@ describe('workbench', () => {
   });
 
   it('cosmetics only change looks, gold is locked until day 50, and one purchase dresses both guns', () => {
-    const k = newKit(S);
+    const k = twoGunKit();
     const before = computeStats(k.builds.primary);
     expect(buyCosmetic(k, wallet(1000, 10), 'primary', 'c_finish_gold').ok).toBe(false);
     expect(buyCosmetic(k, wallet(1000, 50), 'primary', 'c_finish_gold').ok).toBe(true);
@@ -223,7 +313,7 @@ describe('workbench', () => {
     } as unknown as Kit;
     const k = migrateKit(old);
     expect(k.builds.primary.parts.muzzle).toBe('mz_sup');
-    expect(k.builds.secondary).toEqual(starterBuild('secondary'));
+    expect(k.builds.secondary).toEqual(starterBuild('pistol'));
     expect(k.owned).toEqual(expect.arrayContaining(['mz_sup', 'act_semi', 'ch_556', 'ch_9mm', 'stk_none']));
     expect(k.suppressorShots).toEqual({ mz_sup: 300 });
     expect(k.cosmetics).toContain('c_finish_tan');
@@ -232,7 +322,7 @@ describe('workbench', () => {
 });
 
 describe('firearm', () => {
-  const stats = (parts: Partial<Build['parts']> = {}, base: 'primary' | 'secondary' = 'primary') => {
+  const stats = (parts: Partial<Build['parts']> = {}, base: 'rifle' | 'pistol' = 'rifle') => {
     const b = starterBuild(base);
     return computeStats({ ...b, parts: { ...b.parts, ...parts } });
   };
@@ -312,7 +402,7 @@ describe('firearm', () => {
   });
 
   it('revolvers load by hand: 0.6 s a round, at most the full 2.8 s', () => {
-    const s = stats({ action: 'act_revolver' }, 'secondary');
+    const s = stats({ action: 'act_revolver' }, 'pistol');
     const g = ready(newGun(s, 30));
     g.reserve += g.mag - 4;
     g.mag = 4;

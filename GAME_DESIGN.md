@@ -36,7 +36,7 @@ A failed job (hostage killed, walking away from the job, or quitting the game in
 
 ## Systems
 
-**Character.** A single ex-military veteran. There is no hired help and no replacement if you die. The background justifies competence (steady aim, quiet movement) but not durability. Starting kit: a basic pistol, a knife and no armor.
+**Character.** A single ex-military veteran. There is no hired help and no replacement if you die. The background justifies competence (steady aim, quiet movement) but not durability. Starting kit: a basic 9mm pistol in the primary slot with 100 rounds, a knife and no armor. The secondary weapon slot is bought at the workbench ($500).
 
 **Combat.** Top-down movement with mouse aim. Player and enemies die quickly: hits are resolved against layered body zones (see below). Weapon classes: silenced pistol, pistol, shotgun, melee, throwables. Every gunshot generates a noise event.
 
@@ -89,7 +89,7 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 **The hub is your flat.** Between missions you walk around your flat (WASD) instead of reading a menu: the contract board, workbench, gun locker (presets), phone (pawn shop and loan shark), medicine cabinet (treat wounds) and a desk with your reputation and faction standing. Walk up to one and press E. Day, cash, rent and heat stay on a bar at the top. On the title screen this mode is called Survival Mode. Layout: `FLAT_LAYOUT` in `src/data/places.ts`.
 
-**Weapons and armor.** There is one gun, and the player carries two of them (a primary and a secondary), each built from the same parts at the workbench in the hub: any action with any chambering, so a build can be a pocket pistol, a carbine, a 9mm rifle or a buckshot machine gun. Bad ideas are allowed and the physics punishes them. The player clicks parts on a picture of the gun, cuts the barrel to length and chooses where the magazine sits (front, bullpup, top, or in a pistol-round grip). Shotguns fire shells (buckshot, birdshot, slug, flechette, rubber, breaching), each shot several pellets. A hit does damage from the bullet's power and velocity (set by caliber, ammo and barrel length). Armor is one piece per body zone in four tiers; it slows bullets by a fixed amount, so the same round that kills an unarmored target can be stopped by heavy armor, and its durability wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.
+**Weapons and armor.** There is one gun, and the player carries up to two of them (a primary and, once the $500 secondary slot is bought at the workbench, a secondary), each built from the same parts at the workbench in the hub: any action with any chambering, so a build can be a pocket pistol, a carbine, a 9mm rifle or a buckshot machine gun. Bad ideas are allowed and the physics punishes them. The player clicks parts on a picture of the gun, cuts the barrel to length and chooses where the magazine sits (front, bullpup, top, or in a pistol-round grip). Shotguns fire shells (buckshot, birdshot, slug, flechette, rubber, breaching), each shot several pellets. A hit does damage from the bullet's power and velocity (set by caliber, ammo and barrel length). Armor is one piece per body zone in four tiers; it slows bullets by a fixed amount, so the same round that kills an unarmored target can be stopped by heavy armor, and its durability wears down. All parts, calibers, ammo, armor and their rules are in `WEAPONS_AND_ARMOR.md`.
 
 **Firing range and presets.** The title menu has a firing range: an open yard with dummies at set distances (one walks a line), unlimited ammo, and the workbench on Tab with every part free. Target armor tier and facing can be cycled, and a hit log shows distance, zone, damage and outcome. Any build can be saved as a weapon preset. Presets belong to the player, not the run (kept in the browser across runs); in a run, the workbench's Presets tab buys every missing part and fits the build in one click. A weapon's price is the sum of its parts, and parts already owned cost nothing.
 
@@ -99,7 +99,7 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 **Safety nets (all cost money).** Tiered armor (see above). A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
 
-**Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, a slow-motion burst, quick hands, a field dressing and steady hands. (You always carry two guns, so a second weapon slot is not an upgrade.)
+**Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, a slow-motion burst, quick hands, a field dressing and steady hands. (The second weapon slot is bought at the workbench, on the Secondary tab, not here.)
 
 **Seeds.** Every mission seed ends in three tags, so players can tell at a glance what they are sharing, for example `K7Q2XM-MDM-SSNT-NLL`:
 

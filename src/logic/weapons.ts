@@ -32,6 +32,7 @@ import {
   type PartData,
   type RifleLayout,
   type GunRecipe,
+  type StarterGun,
   type Slot,
 } from '../data/weaponParts';
 
@@ -74,9 +75,9 @@ export function recipeBuild(r: GunRecipe): Build {
   return buildProblems(next).length ? b : next;
 }
 
-/** What a new run carries in each slot: a rifle build and a pistol build, both from the base gun. */
-export function starterBuild(slot: WeaponSlot): Build {
-  return recipeBuild(STARTER_RECIPES[slot]);
+/** A starter gun: the 5.56 rifle or the 9mm pistol, both the base gun with starter parts. */
+export function starterBuild(gun: StarterGun): Build {
+  return recipeBuild(STARTER_RECIPES[gun]);
 }
 
 export interface WeaponStats {
@@ -477,7 +478,7 @@ export const migratePartId = (id: string): string | null => (PART[id] ? id : (OL
  * Any saved build, today's or from before the rifle and pistol became one gun (or before barrels
  * were cut on the bench), as a valid build. What cannot be saved falls back to the template.
  */
-export function migrateBuild(raw: unknown, fallback: WeaponSlot = 'primary'): Build {
+export function migrateBuild(raw: unknown, fallback: StarterGun = 'rifle'): Build {
   const old = (raw && typeof raw === 'object' ? raw : {}) as {
     weapon?: string;
     parts?: Record<string, string>;
@@ -487,7 +488,7 @@ export function migrateBuild(raw: unknown, fallback: WeaponSlot = 'primary'): Bu
     ammo?: string;
     cosmetics?: Record<string, CosmeticChoice>;
   };
-  const template: WeaponSlot = old.weapon === 'pistol' ? 'secondary' : old.weapon === 'rifle' ? 'primary' : fallback;
+  const template: StarterGun = old.weapon === 'pistol' ? 'pistol' : old.weapon === 'rifle' ? 'rifle' : fallback;
   const out = starterBuild(template);
   let oldBarrelIn: number | undefined;
   for (const id of Object.values(old.parts ?? {})) {
@@ -514,10 +515,10 @@ export function migrateBuild(raw: unknown, fallback: WeaponSlot = 'primary'): Bu
   return out;
 }
 
-/** Old part ids in an owned list as today's, plus every starter part. */
-export function migrateOwnedParts(owned: readonly string[]): string[] {
+/** Old part ids in an owned list as today's, plus every starter part except those in `notGiven`. */
+export function migrateOwnedParts(owned: readonly string[], notGiven: readonly string[] = []): string[] {
   const starters = Object.values(PART)
-    .filter((p) => p.starter)
+    .filter((p) => p.starter && !notGiven.includes(p.id))
     .map((p) => p.id);
   return [...new Set([...owned.map(migratePartId).filter((id): id is string => !!id), ...starters])];
 }

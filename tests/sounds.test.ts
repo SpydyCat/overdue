@@ -23,7 +23,7 @@ describe('sound files', () => {
 
 describe('shotSound', () => {
   const stats = (w: 'rifle' | 'pistol', parts: Record<string, string> = {}, ammo?: string) => {
-    const b = starterBuild(w === 'rifle' ? 'primary' : 'secondary');
+    const b = starterBuild(w);
     return computeStats({ ...b, parts: { ...b.parts, ...parts }, ...(ammo ? { ammo } : {}) });
   };
   const is = (s: ReturnType<typeof stats>, id: SoundId) => expect(shotSound(s)).toBe(id);

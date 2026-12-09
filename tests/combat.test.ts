@@ -141,9 +141,9 @@ describe('stomach and darts', () => {
     expect(applyHit(w, 'leg', 'legL', dart, W, new Rng(1))).toEqual({ lethal: false, dropWeapon: false, knockdown: false, sedate: true });
     expect(w.leg).toBe(0);
     expect(w.zones).toEqual([]);
-    const stats = computeStats({ ...starterBuild('secondary'), ammo: 'tranq' });
+    const stats = computeStats({ ...starterBuild('pistol'), ammo: 'tranq' });
     expect(stats.tranq).toBe(true);
-    expect(stats.noise).toBeLessThan(computeStats(starterBuild('secondary')).noise);
+    expect(stats.noise).toBeLessThan(computeStats(starterBuild('pistol')).noise);
     expect(armorHit({ id: 'x', slows: 180, durability: 2, max: 2 }, stats.velocity, stats.armorMul, true).velocity).toBe(0);
   });
 
@@ -205,7 +205,7 @@ describe('armor', () => {
     for (const p of PARTS.filter((x) => x.slot === 'chambering')) {
       const family = CALIBERS[p.caliber!].family;
       // The shortest barrel each family is likely to see: an 8 in rifle, a 2.5 in pistol, a 6 in sawn-off.
-      const base = starterBuild(family === 'pistol' ? 'secondary' : 'primary');
+      const base = starterBuild(family === 'pistol' ? 'pistol' : 'rifle');
       const barrel = base.parts.barrel; // the standard profile runs 2.5 to 20 in
       const short = family === 'rifle' ? 8 : family === 'pistol' ? 2.5 : 6;
       for (const ammo of AMMO_AVAILABLE[p.caliber!].filter((v) => !AMMO_VARIANTS[v].lessLethal && v !== 'ap')) {
@@ -226,8 +226,8 @@ describe('armor', () => {
 
   it('limb wound severity follows the damage that got through', () => {
     expect([woundSeverity(150, B.woundSteps), woundSeverity(250, B.woundSteps), woundSeverity(450, B.woundSteps)]).toEqual([1, 2, 3]);
-    expect(woundSeverity(computeStats(starterBuild('secondary')).damage, B.woundSteps)).toBe(1); // 9mm
-    expect(woundSeverity(computeStats(starterBuild('primary')).damage, B.woundSteps)).toBe(2); // 5.56
+    expect(woundSeverity(computeStats(starterBuild('pistol')).damage, B.woundSteps)).toBe(1); // 9mm
+    expect(woundSeverity(computeStats(starterBuild('rifle')).damage, B.woundSteps)).toBe(2); // 5.56
   });
 
   it('a chest hit the armor stops still leaves a torso wound (bleeding)', () => {

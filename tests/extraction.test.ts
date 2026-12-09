@@ -227,7 +227,7 @@ describe('X3 death and the clinic', () => {
     run.cash = 2000;
     run.stash.push(lootItem(run, 'gold'));
     run.loadout.armor.chest = armorItem(run, 'chest_2');
-    run.loadout.primary = weaponItem(run, starterBuild('primary'));
+    run.loadout.primary = weaponItem(run, starterBuild('rifle'));
     die(run);
     expect(run.deaths).toBe(1);
     expect(run.loadout).toEqual(emptyLoadout());
@@ -372,7 +372,7 @@ describe('X8 progression', () => {
   it('insurance opens at trader level 3, covers at most 2 items, and lost insured items come back next day', () => {
     const run = newXRun('INS');
     run.cash = 10000;
-    const rifle = weaponItem(run, starterBuild('primary'));
+    const rifle = weaponItem(run, starterBuild('rifle'));
     const vest = armorItem(run, 'chest_2');
     const helmet = armorItem(run, 'head_2');
     run.loadout.primary = rifle;
@@ -395,7 +395,7 @@ describe('X8 progression', () => {
 
   it('the gunsmith fits a part from the stash and gives the old part back', () => {
     const run = newXRun('SMITH');
-    const rifle = weaponItem(run, starterBuild('primary'));
+    const rifle = weaponItem(run, starterBuild('rifle'));
     run.stash.push(rifle);
     run.stash.push({ uid: 'p1', kind: 'part', id: 'op_holo' });
     expect(fitPart(run, rifle.uid, 'p1').ok).toBe(true);
@@ -407,7 +407,7 @@ describe('X8 progression', () => {
 
   it('any part fits any gun: a 12 gauge kit turns the sidearm into a sawn-off', () => {
     const run = newXRun('SMITH2');
-    const gun = weaponItem(run, starterBuild('secondary'));
+    const gun = weaponItem(run, starterBuild('pistol'));
     run.stash.push(gun, { uid: 'p1', kind: 'part', id: 'ch_12ga' });
     expect(fitPart(run, gun.uid, 'p1').ok).toBe(true);
     expect(gun.build!.ammo).toBe('buck');

@@ -38,9 +38,9 @@ A gun's final stats are the baseline, plus the caliber and ammo variant, plus ev
 
 **One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with its standard barrel cut to 4.5 in, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`), and the desert trader sells it as "Gun" to be built up at the gunsmith.
 
-**Starting guns** (owned from day 1): a rifle build and a pistol build, both the base gun, made only of starter parts. Change either into anything.
+**Starting gun.** A new run carries one gun: the pistol build below (the base gun) in the primary slot, with 100 rounds of 9mm FMJ. The secondary slot is locked. Buying it at the workbench ($500, `CONFIG.shop.secondarySlot`) puts a second pistol build in it and also gives the three starter parts the rifle needs (the 5.56x45mm chamber, the fixed standard stock and the standard 30 magazine) and 90 rounds of 5.56 FMJ. With those, either gun can be rebuilt as the rifle below for free. Until then those three parts show as coming with the secondary slot: they are not sold. Runs saved before this change keep both guns. Single maps from the menu and the firing range still give a rifle primary and a pistol secondary.
 
-|  | Primary: rifle build | Secondary: pistol build (the base gun) |
+|  | Rifle build (comes with the secondary slot) | Pistol build (the base gun: the starting primary) |
 | --- | --- | --- |
 | Build | Semi-auto, 5.56mm, standard barrel cut to 16 in, fixed stock, standard grip, 30-round magazine, iron sights | Semi-auto, 9mm, standard barrel cut to 4.5 in, no stock, standard grip, 15-round magazine, iron sights |
 | Rate | 280 RPM | 280 RPM |
@@ -55,7 +55,7 @@ A gun's final stats are the baseline, plus the caliber and ammo variant, plus ev
 
 A gun with a stock, or 20 in or longer, is carried and drawn like a rifle; anything else like a pistol. That only changes how it looks and sounds, never a rule.
 
-**Ammo between the two guns.** Each gun takes the rounds you own of what it loads. If both guns load the same caliber and variant they split it (the primary takes the odd round), and what is left in both comes home together.
+**Ammo between the two guns.** Each gun takes the rounds you own of what it loads. If both guns load the same caliber and variant they split it (the primary takes the odd round), and what is left in both comes home together. Without the secondary slot the primary takes all of its ammo.
 
 **Economy assumptions** (so part prices make sense): an early contract pays about $300 to $700, the first rent is $800 on day 3 and rises 35% every 3 days, and a typical week brings in about $3,000. Cheap parts cost $20 to $150, mid-range $150 to $500, premium $500 to $1,500, and endgame parts more. Ammo is priced per round (per shell for shotguns) and should be a real, visible cost of every mission.
 
@@ -167,7 +167,7 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 
 | Part | Effects | Weight (kg) | Cost |
 | --- | --- | --- | --- |
-| 5.56x45mm (starter) | Light and fast. | +0.9 | Owned |
+| 5.56x45mm (starter) | Light and fast. | +0.9 | With the secondary slot |
 | 7.62x39mm | Heavier bullet, harder hits, more recoil. | +1 | $200 |
 | .300 Blackout | Quiet with subsonic ammo and short barrels. | +0.9 | $240 |
 | 7.62x51mm | Full-power: long range, big recoil. Magazines hold two thirds as many. | +1.3 | $350 |
@@ -195,7 +195,7 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 | Brace | Sway +8%, recoil +10%. 4 in. | +0.25 | $110 |
 | Skeleton | Sway +12%, recoil +10%, handling +8%. 7 in. | +0.4 | $60 |
 | Folding | Sway +6%, recoil +8%, ready -0.1 s. Move speed +4% while not aiming. 7 in. | +0.6 | $150 |
-| Fixed standard (starter) | The baseline. 7 in. | +0.8 | Owned |
+| Fixed standard (starter) | The baseline. 7 in. | +0.8 | With the secondary slot |
 | Padded recoil | Recoil -25%, sway -8%, handling -6%. 8 in. | +1.3 | $240 |
 | Heavy precision | Sway -25%, recoil -18%, handling -12%. 9 in. | +1.6 | $320 |
 
@@ -218,7 +218,7 @@ Weights are what the part adds to the 0.6 kg receiver; a barrel also weighs its 
 | Standard 15 (starter) | 15 rounds, 1.6 s. | +0.15 | Owned |
 | Quick-release 15 | 15 rounds, 1.25 s. | +0.17 | $70 |
 | Standard 20 | 20 rounds, 1.9 s. | +0.2 | $30 |
-| Standard 30 (starter) | 30 rounds, 2.2 s. | +0.3 | Owned |
+| Standard 30 (starter) | 30 rounds, 2.2 s. | +0.3 | With the secondary slot |
 | Quick-pull 30 | 30 rounds, 1.65 s. | +0.33 | $90 |
 | Extended 40 | 40 rounds, 2.6 s. Handling -3%. | +0.45 | $60 |
 | Dual clamp (2 x 30) | 2 x 30: 1.0 s swap to the second magazine, then 2.2 s. Handling -5%. | +0.75 | $140 |

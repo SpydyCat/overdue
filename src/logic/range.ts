@@ -3,7 +3,7 @@ import { RANGE_LAYOUT, RANGE_TARGETS } from '../data/range';
 import { COSMETICS, PARTS } from '../data/weaponParts';
 import type { Building } from './building';
 import { newKit, type Kit, type ShopConfig } from './kit';
-import { WEAPON_SLOTS, migrateBuild, type Build, type WeaponSlot } from './weapons';
+import { WEAPON_SLOTS, migrateBuild, starterBuild, type Build, type WeaponSlot } from './weapons';
 
 /** The range as a building: outdoor ground inside a wall, the player spawn on the firing line. */
 export function rangeBuilding(): Building {
@@ -40,9 +40,14 @@ export function targetTiles(): [number, number][] {
   return RANGE_TARGETS.map((t) => [RANGE_LAYOUT.spawn[0] + t.distance, t.row]);
 }
 
-/** The range kit: every part and cosmetic owned, the given builds where they are still valid. */
+/**
+ * The range kit: every part and cosmetic owned, both slots open (the starter rifle and pistol
+ * unless saved builds say otherwise), the given builds where they are still valid.
+ */
 export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponSlot | 'rifle' | 'pistol', Build>> | null): Kit {
   const kit = newKit(cfg);
+  kit.secondarySlot = true;
+  kit.builds = { primary: starterBuild('rifle'), secondary: starterBuild('pistol') };
   kit.owned = PARTS.map((p) => p.id);
   kit.cosmetics = COSMETICS.map((c) => c.id);
   kit.ammo = {};
@@ -52,7 +57,7 @@ export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponSlot | 'r
     const b = saved?.[slot] ?? saved?.[old[slot]];
     if (!b || typeof b !== 'object') continue;
     try {
-      kit.builds[slot] = migrateBuild(b, slot);
+      kit.builds[slot] = migrateBuild(b, old[slot]);
     } catch {
       // A broken save: keep the starter gun.
     }

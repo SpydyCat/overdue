@@ -502,7 +502,9 @@ export const CONFIG = {
   shop: {
     sellShare: 0.4, // parts and armor sell back for this share of the price
     repackShare: 0.3, // repacking a worn suppressor
-    startingAmmo: { '556:fmj': 90, '9mm:fmj': 100 } as Record<string, number>,
+    startingAmmo: { '9mm:fmj': 100 } as Record<string, number>, // a new run carries only the 9mm pistol
+    /** The secondary weapon slot, bought at the workbench: a second 9mm pistol, the rifle parts and this ammo. */
+    secondarySlot: { price: 500, ammo: { '556:fmj': 90 } as Record<string, number> },
   },
 
   bullets: {

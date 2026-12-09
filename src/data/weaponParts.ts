@@ -206,11 +206,18 @@ export interface GunRecipe {
 /** What turns the base gun into a basic 5.56 rifle: the recipe many other guns start from. */
 export const RIFLE_PARTS: Partial<Record<Slot, string>> = { chambering: 'ch_556', barrel: 'bar_std', stock: 'stk_fixed', magazine: 'mag_30' };
 
-/** A new run starts with one rifle build and one pistol build; change either as you like. */
-export const STARTER_RECIPES: { primary: GunRecipe; secondary: GunRecipe } = {
-  primary: { parts: RIFLE_PARTS, barrelIn: 16 },
-  secondary: { parts: {} },
+/** The two starter guns, both the base gun made of starter parts. */
+export type StarterGun = 'rifle' | 'pistol';
+export const STARTER_RECIPES: Record<StarterGun, GunRecipe> = {
+  rifle: { parts: RIFLE_PARTS, barrelIn: 16 },
+  pistol: { parts: {} },
 };
+
+/**
+ * Starter parts a new run does not have: they come with the secondary weapon slot (bought at the
+ * workbench), along with the ammo in CONFIG.shop.secondarySlot. A new run carries only the pistol.
+ */
+export const SECONDARY_SLOT_PARTS: readonly string[] = ['ch_556', 'stk_fixed', 'mag_30'];
 
 // ---------------------------------------------------------------- layout and length
 

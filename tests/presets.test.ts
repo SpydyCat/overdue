@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { PART, PARTS, SLOTS } from '../src/data/weaponParts';
-import { newKit, type Wallet } from '../src/logic/kit';
+import { buySecondarySlot, newKit, type Wallet } from '../src/logic/kit';
+import { twoGunKit } from './helpers';
 import {
   cleanPresetName,
   equipPreset,
@@ -23,10 +24,10 @@ const wallet = (cash = 100000): Wallet => ({ cash, day: 1 });
 /** The carbine with every bought part that will fit, one slot at a time (as if everything were owned). */
 function loadedRifle(): Build {
   const all = new Set(PARTS.map((p) => p.id));
-  let b = starterBuild('primary');
+  let b = starterBuild('rifle');
   for (const p of PARTS) {
     if (!p.cost || p.slot === 'chambering' || p.slot === 'action') continue;
-    if (b.parts[p.slot] !== starterBuild('primary').parts[p.slot]) continue; // one bought part per slot
+    if (b.parts[p.slot] !== starterBuild('rifle').parts[p.slot]) continue; // one bought part per slot
     const check = tryInstall(b, p.id, all);
     if (check.ok) b = check.build;
   }
@@ -50,11 +51,11 @@ describe('weapon presets', () => {
     const p = presetFromBuild('a', 'Mine', b);
     expect(presetPrice(p)).toBe(sumParts(b));
     expect(presetPrice(p)).toBeGreaterThan(0);
-    expect(presetPrice(presetFromBuild('s', 'Starter', starterBuild('primary')))).toBe(sumParts(starterBuild('primary')));
+    expect(presetPrice(presetFromBuild('s', 'Starter', starterBuild('rifle')))).toBe(sumParts(starterBuild('rifle')));
   });
 
   it('equipping buys only the parts you are missing, then fits the whole build', () => {
-    const kit = newKit(S);
+    const kit = twoGunKit();
     const b = loadedRifle();
     const p = presetFromBuild('a', 'Mine', b);
     const missing = presetMissing(p, kit.owned);
@@ -77,10 +78,10 @@ describe('weapon presets', () => {
   });
 
   it('equipping again costs nothing', () => {
-    const kit = newKit(S);
+    const kit = twoGunKit();
     const p = presetFromBuild('a', 'Mine', loadedRifle());
     equipPreset(kit, wallet(), p, 'primary');
-    kit.builds.primary = starterBuild('primary');
+    kit.builds.primary = starterBuild('rifle');
     const w = wallet(0);
     expect(equipPreset(kit, w, p, 'primary').ok).toBe(true);
     expect(w.cash).toBe(0);
@@ -99,21 +100,39 @@ describe('weapon presets', () => {
   });
 
   it('keeps the cosmetics already on your weapon', () => {
-    const kit = newKit(S);
+    const kit = twoGunKit();
     kit.builds.primary = { ...kit.builds.primary, cosmetics: { finish: { id: 'c_finish_tan' } } };
-    equipPreset(kit, wallet(), presetFromBuild('a', 'Mine', loadedRifle()), 'primary');
+    expect(equipPreset(kit, wallet(), presetFromBuild('a', 'Mine', loadedRifle()), 'primary').ok).toBe(true);
     expect(kit.builds.primary.cosmetics).toEqual({ finish: { id: 'c_finish_tan' } });
   });
 
-  it('says when you have no rounds for the ammo it loads', () => {
+  it('a new run: nothing fits the locked secondary, and rifle presets wait for the slot', () => {
     const kit = newKit(S);
+    const w = wallet();
+    const pistol = presetFromBuild('p', 'Pistol', starterBuild('pistol'));
+    const locked = equipPreset(kit, w, pistol, 'secondary');
+    expect(locked.ok).toBe(false);
+    expect(!locked.ok && locked.reason).toMatch(/secondary slot is locked/);
+    const rifle = presetFromBuild('r', 'Rifle', starterBuild('rifle'));
+    const r = equipPreset(kit, w, rifle, 'primary');
+    expect(!r.ok && r.reason).toMatch(/comes with the secondary slot/);
+    expect(w.cash).toBe(100000);
+    expect(kit.builds.primary).toEqual(starterBuild('pistol'));
+    // Once bought, both work.
+    expect(buySecondarySlot(kit, w, S).ok).toBe(true);
+    expect(equipPreset(kit, w, rifle, 'primary').ok).toBe(true);
+    expect(equipPreset(kit, w, pistol, 'secondary').ok).toBe(true);
+  });
+
+  it('says when you have no rounds for the ammo it loads', () => {
+    const kit = twoGunKit();
     kit.ammo = {};
-    const r = equipPreset(kit, wallet(), presetFromBuild('a', 'Mine', starterBuild('secondary')), 'secondary');
+    const r = equipPreset(kit, wallet(), presetFromBuild('a', 'Mine', starterBuild('pistol')), 'secondary');
     expect(r.ok && r.note).toMatch(/No .* rounds/);
   });
 
   it('refuses presets whose parts no longer exist or are in the wrong slot', () => {
-    const p = presetFromBuild('a', 'Mine', starterBuild('primary'));
+    const p = presetFromBuild('a', 'Mine', starterBuild('rifle'));
     const gone: WeaponPreset = { ...p, parts: { ...p.parts, optic: 'op_removed' } };
     expect(presetProblems(gone)[0]).toMatch(/Unknown part/);
     const wrong: WeaponPreset = { ...p, parts: { ...p.parts, optic: p.parts.stock } };
@@ -128,7 +147,7 @@ describe('weapon presets', () => {
     expect(cleanPresetName('  my   gun  ', 'Rifle 1')).toBe('my gun');
     expect(cleanPresetName('   ', 'Rifle 1')).toBe('Rifle 1');
     expect(cleanPresetName('x'.repeat(80), 'R')).toHaveLength(32);
-    const p = presetFromBuild('a', 'Mine', starterBuild('secondary'));
+    const p = presetFromBuild('a', 'Mine', starterBuild('pistol'));
     expect(readPreset(JSON.parse(JSON.stringify(p)))).toEqual(p);
     expect(readPreset({ id: 'a', name: 'b', weapon: 'shotgun' })).toBeNull();
     expect(readPreset(null)).toBeNull();

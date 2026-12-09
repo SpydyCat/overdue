@@ -4,7 +4,7 @@
 import { CONFIG, type ZoneKind } from '../config';
 import { ARMOR, ARMOR_RULES, ARMOR_SLOWS, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
-import { BARREL, COSMETICS, COSMETIC_SLOTS, GUN_LENGTH, PART, PARTS, RIFLE_LAYOUTS, SLOTS, SLOT_NAMES, type RifleLayout, type Slot } from '../data/weaponParts';
+import { BARREL, COSMETICS, COSMETIC_SLOTS, GUN_LENGTH, PART, PARTS, RIFLE_LAYOUTS, SECONDARY_SLOT_PARTS, SLOTS, SLOT_NAMES, type RifleLayout, type Slot } from '../data/weaponParts';
 import { armorPenalties } from '../logic/armor';
 import {
   ammoBoxPrice,
@@ -12,6 +12,8 @@ import {
   buyArmor,
   buyCosmetic,
   buyGadget,
+  buySecondarySlot,
+  carriedSlots,
   equipGadget,
   sellGadget,
   buyPart,
@@ -49,7 +51,7 @@ import { addPreset, deletePreset, loadPresets } from './profileStore';
 import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
-import { SLOT_LABEL, WEAPON_SLOTS, barrelRange, computeStats, layoutProblems, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
+import { SLOT_LABEL, barrelRange, computeStats, layoutProblems, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
@@ -231,7 +233,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
 
   function presetRow(p: WeaponPreset): string {
     const problems = presetProblems(p);
-    const on = WEAPON_SLOTS.filter((w) => matchesPreset(p, kit.builds[w]));
+    const on = carriedSlots(kit).filter((w) => matchesPreset(p, kit.builds[w]));
     const equipped = on.length > 0;
     const price = presetPrice(p);
     const pay = presetCost(p, kit.owned);
@@ -239,7 +241,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const missing = presetMissing(p, kit.owned).length;
     const buttons: string[] = [];
     if (equipped) buttons.push(`<span class="up">${on.map((w) => SLOT_LABEL[w]).join(' and ')}</span>`);
-    for (const w of WEAPON_SLOTS) {
+    for (const w of carriedSlots(kit)) {
       if (on.includes(w)) continue;
       if (range) buttons.push(`<button data-loadpreset="${p.id}:${w}" ${problems.length ? 'disabled' : ''}>Load as ${SLOT_LABEL[w].toLowerCase()}</button>`);
       else {
@@ -301,8 +303,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       return `<tr><td>${label}</td><td>${a.toFixed(dp)}${delta}</td><td class="muted">${unit}</td></tr>`;
     }).join('');
     const s = next ?? cur;
-    // Both guns weigh on you: this one (or the highlighted change) plus the other.
-    const otherKg = kitStats(kit, WEAPON_SLOTS.find((w) => w !== weapon)!).weight;
+    // Every gun you carry weighs on you: this one (or the highlighted change) plus the other, if any.
+    const others = carriedSlots(kit).filter((w) => w !== weapon);
+    const otherKg = others.reduce((kg, w) => kg + kitStats(kit, w).weight, 0);
     const carried = s.weight + otherKg;
     const move = weightSpeedMul(carried, CONFIG.firearms.weightFreeKg, CONFIG.firearms.weightPerKg);
     const flags = [
@@ -329,7 +332,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       <h2>Chest or head hit vs armor${each}${next ? ' (highlighted)' : ''}</h2>
       <table class="vs"><tr>${armorRow}</tr></table>
       <p class="muted">Armor slows a bullet; a hit kills if ${CONFIG.ballistics.lethalDamage}+ damage gets through (damage = power x velocity / 100), even on bare skin. Under that the armor holds and leaves a bruise, or a weak pellet wounds without killing.</p>
-      <p class="muted">Carrying both guns: ${carried.toFixed(1)} kg, move speed ${pct(move - 1)} (free up to ${CONFIG.firearms.weightFreeKg} kg, then ${CONFIG.firearms.weightPerKg * 100}% per kg)${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
+      <p class="muted">Carrying ${others.length ? 'both guns' : 'one gun'}: ${carried.toFixed(1)} kg, move speed ${pct(move - 1)} (free up to ${CONFIG.firearms.weightFreeKg} kg, then ${CONFIG.firearms.weightPerKg * 100}% per kg)${flags.length ? `<br>${flags.join(' · ')}` : ''}</p>
       ${preview ? '<p class="muted">Green / red: what the highlighted part would change.</p>' : ''}`;
   }
 
@@ -404,8 +407,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
         }
         const why = check && !check.ok ? `<div class="why">${esc(check.reason!)}</div>` : check?.swaps.length ? `<div class="why">Also swaps: ${esc(check.swaps.join(', '))}</div>` : '';
         const weight = p.weight ? ` · ${p.weight > 0 ? '+' : ''}${p.weight} kg` : '';
-        const other = WEAPON_SLOTS.find((w) => w !== weapon && kit.builds[w].parts[s] === p.id);
-        const status = fitted ? 'Fitted' : other ? `On your ${SLOT_LABEL[other].toLowerCase()}` : isOwned ? 'Owned' : p.cost === null ? 'Starter' : '';
+        const other = carriedSlots(kit).find((w) => w !== weapon && kit.builds[w].parts[s] === p.id);
+        const withSlot = !isOwned && SECONDARY_SLOT_PARTS.includes(p.id);
+        const status = fitted ? 'Fitted' : other ? `On your ${SLOT_LABEL[other].toLowerCase()}` : isOwned ? 'Owned' : withSlot ? 'Comes with the secondary slot' : p.cost === null ? 'Starter' : '';
         return `<div class="opt ${fitted ? 'fitted' : ''}" data-preview="${p.id}">
           <div class="name">${esc(p.name)} <span class="muted">${status}</span><small>${esc(p.effect)}${weight}</small>${why}</div>
           <div>${buttons.join(' ')}</div></div>`;
@@ -417,9 +421,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   function ammoOptions(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
     const cal = CALIBERS[PART[b.parts.chambering].caliber!];
-    const other = WEAPON_SLOTS.find((w) => w !== weapon)!;
-    const shared = ammoKey(cal.id, b.ammo) === ammoKey(CALIBERS[PART[kit.builds[other].parts.chambering].caliber!].id, kit.builds[other].ammo);
-    const share = shared && !range ? ` Your ${SLOT_LABEL[other].toLowerCase()} loads the same: the two guns split it.` : '';
+    const other = carriedSlots(kit).find((w) => w !== weapon);
+    const shared = !!other && ammoKey(cal.id, b.ammo) === ammoKey(CALIBERS[PART[kit.builds[other].parts.chambering].caliber!].id, kit.builds[other].ammo);
+    const share = other && shared && !range ? ` Your ${SLOT_LABEL[other].toLowerCase()} loads the same: the two guns split it.` : '';
     let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${range ? 'Unlimited on the range.' : `Every shot costs a round (a whole shell for shotguns). Boxes hold ${boxSize(cal.id)}.${share}`}</p>`;
     html += AMMO_AVAILABLE[cal.id]
       .map((v) => {
@@ -560,6 +564,24 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     return `<div class="col opts"><h2>The loan shark</h2>${debt}${offers}<h2>Safety</h2>${revive}</div>`;
   }
 
+  // ---------------------------------------------------------------- secondary slot (locked)
+
+  /** The Secondary tab before the slot is bought: what it gives, and the button to buy it. */
+  function lockedSlotTab(): string {
+    const { price, ammo } = CONFIG.shop.secondarySlot;
+    const parts = SECONDARY_SLOT_PARTS.map((id) => esc(PART[id].name)).join(', ');
+    const rounds = Object.entries(ammo)
+      .map(([key, n]) => {
+        const [cal, variant] = key.split(':');
+        return `${n} rounds of ${esc(CALIBERS[cal]?.name ?? cal)} ${esc(AMMO_VARIANTS[variant]?.short ?? variant)}`;
+      })
+      .join(', ');
+    return `<div class="col opts"><h2>Secondary slot: locked</h2>
+      <p>You carry one gun into a mission: your primary. Buy the secondary slot to carry a second gun.</p>
+      <p class="muted">It comes with a 9mm pistol in it, which you can rebuild into anything here, plus the starter rifle parts (${parts})${rounds ? ` and ${rounds}` : ''}. Bought once, kept for the rest of the run.</p>
+      <button data-buyslot ${wallet.cash < price ? 'disabled' : ''}>Buy the secondary slot ${money(price)}</button></div>`;
+  }
+
   // ---------------------------------------------------------------- upgrades tab
 
   function upgradesTab(): string {
@@ -626,7 +648,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
         ]
       : [
           ['primary', 'Primary'],
-          ['secondary', 'Secondary'],
+          ['secondary', kit.secondarySlot ? 'Secondary' : 'Secondary (locked)'],
           ['presets', 'Presets'],
           ['ammo', 'Ammo'],
           ['armor', 'Armor'],
@@ -636,7 +658,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
           ['loans', 'Loan shark'],
         ];
     let body: string;
-    if (isGun(tab)) {
+    if (tab === 'secondary' && !kit.secondarySlot) {
+      body = lockedSlotTab();
+    } else if (isGun(tab)) {
       const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
       body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats"><div class="statbox">${statsTable(tab)}</div>${saveForm(tab)}</div>`;
     } else {
@@ -755,6 +779,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` }, sfx.cash);
     } else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)), sfx.cash);
     else if (d.revive !== undefined) report(buyRevive(run, CONFIG.safety.revivePrice), sfx.cash);
+    else if (d.buyslot !== undefined) report(buySecondarySlot(kit, wallet, CONFIG.shop), sfx.cash);
     else if (d.upgrade) {
       const u = UPGRADES.find((x) => x.id === d.upgrade)!;
       report(buyUpgrade(run, u.id, u.price), sfx.cash);
