@@ -94,7 +94,7 @@ import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
 import { SHEETS, WEAPON_ICON, WEAPON_SHEET } from '../data/art';
 import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings } from '../ui/look';
-import { buildWorldArt, staticLights } from '../ui/worldArt';
+import { buildWorldArt, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
 import { accuracy, newTally, rangeBuilding, tallyHit, targetTiles, type RangeTally } from '../logic/range';
@@ -808,8 +808,9 @@ export class GameScene extends Phaser.Scene {
       // Floor plans recon marks the objective room.
       const b = CONFIG.building;
       const ts = CONFIG.tileSize;
-      const x = (b.outdoorMargin + r.cx * b.cellW) * ts;
-      const y = (b.outdoorMargin + r.cy * b.cellH) * ts;
+      const [mx, my] = originOf(building);
+      const x = (mx + r.cx * b.cellW) * ts;
+      const y = (my + r.cy * b.cellH) * ts;
       this.objectiveRoomRect = { x, y, w: (r.w * b.cellW + 1) * ts, h: (r.h * b.cellH + 1) * ts };
     }
     this.room = parseRoom(building.data, CONFIG.tileSize);
@@ -4654,10 +4655,11 @@ export class GameScene extends Phaser.Scene {
       // Furniture does not block the ceiling lights: its shadows would show through the fog and
       // give away furniture you have not seen. Building walls and outdoor cover do.
       const owner = (x: number, y: number) => building.rooms.some((r) => {
-        const { cellW, cellH, outdoorMargin: m } = CONFIG.building;
+        const { cellW, cellH } = CONFIG.building;
+        const [mx, my] = originOf(building);
         const c = Math.floor(x / ts);
         const rr = Math.floor(y / ts);
-        return c > m + r.cx * cellW && c < m + (r.cx + r.w) * cellW && rr > m + r.cy * cellH && rr < m + (r.cy + r.h) * cellH;
+        return c > mx + r.cx * cellW && c < mx + (r.cx + r.w) * cellW && rr > my + r.cy * cellH && rr < my + (r.cy + r.h) * cellH;
       });
       const occluders = this.room.walls.filter((w) => !owner(w.x + w.w / 2, w.y + w.h / 2));
       const lights = staticLights(building, this.seed.base, occluders, isFloor);

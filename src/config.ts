@@ -224,6 +224,18 @@ export const CONFIG = {
     coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
     sizes: { small: 6, medium: 12 }, // cells: up to 6 is a Small building, up to 12 Medium, else Large
     hideSpotChance: 0.5, // chance each room gets a closet (somewhere to stash a body), against a wall
+    /** What is around the building (data/buildingTypes.ts, site). Sizes in tiles. */
+    site: {
+      roadWidth: 4, // a two-lane road (the art is four tiles across)
+      highwayWidth: 5, // the bridge: a water edge, then four tiles of rail and lanes
+      water: 2, // water all round a highway site (the highway runs through it)
+      stationWidth: 8, // the fuel bay stamp, road included (19 tall)
+      stationHeight: 19,
+      lotDepth: 6, // a parking lot between the road and the building
+      forecourt: 6, // paved ground between a highway and the building, with the pumps
+      roadCars: [0, 3], // abandoned cars on the road
+      parkedChance: 0.6, // each bay in the lot holds a car
+    },
   },
 
   /**

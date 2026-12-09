@@ -1,14 +1,39 @@
 // Which tile from the art sheets (public/art, imported by scripts/import-art.mjs) is drawn where.
-// Tiles are named 'd:N' (desert_tiles.png, 18 across) or 'c:N' (city_tiles.png, 12 across),
-// N counting from 0 left to right, top to bottom. Both sheets are 16 px tiles drawn at 2x.
+// Tiles are named 'sheet:N', N counting from 0 left to right, top to bottom: 'd' is desert_tiles.png
+// (18 across), 'c' city_tiles.png (12 across), and the rest are the roadside sheets from Mini Pixel
+// Pack 2 (public/art/roadside). All are 16 px tiles drawn at 2x.
 // The sheets are bright and cheerful; the game grades them down when it loads them (config.look).
 
-export type TileRef = `d:${number}` | `c:${number}`;
+import type { SettingId } from './buildingTypes';
 
+const R = 'art/roadside/';
 export const SHEETS = {
   d: { key: 'art-desert', file: 'art/desert_tiles.png', cols: 18, rows: 13 },
   c: { key: 'art-city', file: 'art/city_tiles.png', cols: 12, rows: 11 },
+  // Roads run down the sheet: four tiles across (edge, lane, lane, edge), repeating every row.
+  sr: { key: 'art-summer-road', file: `${R}summer_road.png`, cols: 4, rows: 4 },
+  dr: { key: 'art-desert-road', file: `${R}desert_road.png`, cols: 4, rows: 4 },
+  wr: { key: 'art-winter-road', file: `${R}winter_road.png`, cols: 4, rows: 4 },
+  hr: { key: 'art-highway-road', file: `${R}highway_road.png`, cols: 6, rows: 4 }, // a bridge: water at both edges
+  // Ground: plain, tufts, flowers or cactus, then a bush, rock or snow mound (winter has no third).
+  sd: { key: 'art-summer-ground', file: `${R}summer_details.png`, cols: 4, rows: 1 },
+  dd: { key: 'art-desert-ground', file: `${R}desert_details.png`, cols: 4, rows: 1 },
+  wd: { key: 'art-winter-ground', file: `${R}winter_details.png`, cols: 3, rows: 1 },
+  // A road with a fuel bay off its right side (8 x 19), stamped whole beside the building.
+  ss: { key: 'art-summer-station', file: `${R}summer_station.png`, cols: 8, rows: 19 },
+  ds: { key: 'art-desert-station', file: `${R}desert_station.png`, cols: 8, rows: 19 },
+  ws: { key: 'art-winter-station', file: `${R}winter_station.png`, cols: 8, rows: 19 },
+  wa: { key: 'art-water', file: `${R}water.png`, cols: 1, rows: 1 },
+  // Drawn as sprites (one frame per tile, named by index) as well as tiles.
+  cars: { key: 'art-cars', file: `${R}cars.png`, cols: 4, rows: 4, frames: true }, // a colour per row: up, right, down, left
+  pol: { key: 'art-police', file: `${R}police.png`, cols: 8, rows: 1, frames: true }, // 0 up, 2 right, 4 up, 6 right
+  pr: { key: 'art-props', file: `${R}props.png`, cols: 8, rows: 1, frames: true }, // 2 is an oil stain
 } as const;
+
+export type SheetId = keyof typeof SHEETS;
+export type TileRef = `${SheetId}:${number}`;
+/** Tiles from the two original sheets (the walkable places use only these). */
+export type BaseTileRef = `d:${number}` | `c:${number}`;
 
 /**
  * Doors are seen from above, so they draw as a plank: the plain orange left edge of the door on
@@ -45,6 +70,22 @@ export const FLOOR: Record<string, TileRef[]> = {
   library: WOOD,
   bedroom: WOOD,
   kitchen: PLATE,
+  shop: TILE,
+  'shop-counter': TILE,
+  'cold-store': PLATE,
+  restroom: TILE,
+  'motel-room': CARPET,
+  'motel-suite': CARPET,
+  'motel-office': WOOD,
+  diner: TILE,
+  'truck-lounge': CARPET,
+  cells: CONCRETE,
+  'locker-room': TILE,
+  armory: CONCRETE,
+  workshop: CONCRETE,
+  'paint-shop': CONCRETE,
+  'tool-room': CONCRETE,
+  'ski-room': WOOD,
 };
 export const FLOOR_DEFAULT = CONCRETE;
 /** Outside the building: packed dirt and gravel. */
@@ -85,6 +126,22 @@ export const FURNITURE: Record<string, FurnitureArt> = {
   gallery: { single: ['d:224', 'd:222'] },
   'main-hall': { single: ['d:216', 'd:217', 'd:218'] },
   bedroom: { pair: ['d:229', 'd:230'], single: ['d:216', 'd:217'] },
+  shop: SHELVES,
+  'shop-counter': DESKS,
+  'cold-store': { single: ['d:223'] },
+  restroom: { single: ['d:223'] },
+  'motel-room': { pair: ['d:229', 'd:230'], single: ['d:216', 'd:217'] },
+  'motel-suite': { pair: ['d:229', 'd:230'], single: ['d:216', 'd:217'] },
+  'motel-office': DESKS,
+  diner: { pair: ['d:229', 'd:230'], single: ['d:224', 'd:216'] },
+  'truck-lounge': { pair: ['d:229', 'd:230'], single: ['d:216', 'd:217'] },
+  cells: { single: ['d:223'] },
+  'locker-room': SHELVES,
+  armory: SHELVES,
+  workshop: { pair: ['c:122', 'c:123'], single: ['d:202', 'd:203', 'd:220'] }, // cars on the lifts
+  'paint-shop': { pair: ['c:124', 'c:125'], single: ['d:202', 'd:220'] },
+  'tool-room': CRATES,
+  'ski-room': { single: ['d:216', 'd:217', 'd:223'] },
 };
 export const FURNITURE_DEFAULT: FurnitureArt = CRATES;
 
@@ -97,6 +154,56 @@ export const COVER = {
   single: ['c:109', 'd:202', 'd:220', 'c:118'] as TileRef[],
   block: ['d:220', 'd:221', 'd:221', 'd:220'] as TileRef[], // 2 x 2: top-left, top-right, bottom-left, bottom-right
 };
+
+// ---------------------------------------------------------------- sites (data/buildingTypes.ts)
+
+/** How each setting dresses the yard. */
+export interface SiteArt {
+  ground: TileRef[]; // picked per tile; repeats make a tile more common
+  road: { sheet: SheetId; cols: number[] }; // sheet columns across the road, from the map edge in
+  asphalt: TileRef; // lots and forecourts
+  station: 'ss' | 'ds' | 'ws'; // the fuel bay stamp and pump islands
+  scenery: TileRef[]; // one-tile cover
+}
+const PLAIN_ROAD = (sheet: SheetId) => ({ sheet, cols: [0, 1, 2, 3] });
+export const SITE_ART: Record<SettingId, SiteArt> = {
+  lot: { ground: GROUND, road: PLAIN_ROAD('dr'), asphalt: 'ds:61', station: 'ds', scenery: COVER.single },
+  summer: {
+    ground: ['sd:0', 'sd:0', 'sd:0', 'sd:0', 'sd:0', 'sd:0', 'sd:1', 'sd:1', 'sd:1', 'sd:2'],
+    road: PLAIN_ROAD('sr'),
+    asphalt: 'ss:61',
+    station: 'ss',
+    scenery: ['sd:3'],
+  },
+  desert: {
+    ground: ['dd:0', 'dd:0', 'dd:0', 'dd:0', 'dd:0', 'dd:0', 'dd:0', 'dd:1', 'dd:1', 'dd:1', 'dd:2'],
+    road: PLAIN_ROAD('dr'),
+    asphalt: 'ds:61',
+    station: 'ds',
+    scenery: ['dd:3'],
+  },
+  winter: {
+    ground: ['wd:0', 'wd:0', 'wd:0', 'wd:0', 'wd:0', 'wd:0', 'wd:0', 'wd:1', 'wd:1', 'wd:1'],
+    road: PLAIN_ROAD('wr'),
+    asphalt: 'ws:61',
+    station: 'ws',
+    scenery: ['wd:2'],
+  },
+  // The bridge's first column is its water edge (a wall); the last, the far water, is left off.
+  highway: { ground: CONCRETE, road: { sheet: 'hr', cols: [0, 1, 2, 3, 4] }, asphalt: 'ds:61', station: 'ds', scenery: COVER.single },
+};
+export const WATER: TileRef = 'wa:0';
+/** The pump island and its canopy: a row of the fuel bay stamp, columns 4 to 6 (on asphalt). */
+export const PUMP_TILES = [76, 77, 78];
+/** Oil stains on roads and lots. */
+export const OIL: TileRef = 'pr:2';
+/** Car sprites: [facing up/down, facing left/right] frames per sheet; cars pick a colour row. */
+export const CAR_FRAMES = {
+  car: { vertical: [0, 2], horizontal: [1, 3], rows: 4, cols: 4 },
+  police: { vertical: [0, 4], horizontal: [2, 6], rows: 1, cols: 8 },
+};
+/** Sheet pixels to game pixels for a car sprite (a car is about 9 x 13 px; it covers 1 x 2 tiles). */
+export const CAR_SCALE = 4;
 
 /**
  * UI pieces (public/ui, from the Kenney UI Pack: Space Expansion). They are light grey; the game

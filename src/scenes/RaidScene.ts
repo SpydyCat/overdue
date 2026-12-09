@@ -344,7 +344,7 @@ export class RaidScene extends GameScene {
         desertKey: RAID_DESERT_KEY,
         ground: CONFIG.extraction.look.ground,
       });
-      for (const layer of [art.floor, art.walls, art.props]) layer.setPosition(x0 * ts, y0 * ts);
+      for (const layer of [art.floor, art.decals, art.walls, art.props]) layer.setPosition(x0 * ts, y0 * ts);
       art.shadows.setPosition(x0 * ts, y0 * ts);
       // Warm sand: tint the outdoor ground by the time of day.
       const sand = CONFIG.extraction.look.sand[this.forecast.time] ?? 0xffffff;

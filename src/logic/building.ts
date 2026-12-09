@@ -9,8 +9,9 @@
 //   guards  <- base code + difficulty:  guard count, posts, patrols
 //   tiers   <- base code + difficulty:  who each guard is (tweaker, grunt, ...)
 //   civilians <- base code only:        whether there are any, and where
+//   site    <- base code only:          setting, road, fuel bay, parking lot, cars, pumps
 // so changing the difficulty or mission tag keeps the same building.
-import type { BuildingTypeData } from '../data/buildingTypes';
+import type { BuildingTypeData, SettingId, SiteSpec } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
 import type { GuardSpawn, RoomData } from '../data/rooms';
 import { TIER_ORDER, type EnemyTierId } from '../data/enemyTiers';
@@ -35,6 +36,58 @@ export interface BuildingParams {
   sizes?: { small: number; medium: number };
   /** Chance each room gets a closet to stash a body in (0 or unset: none). */
   hideSpotChance?: number;
+  /** Roads, lots and water around the building (unset: a plain yard). */
+  site?: SiteParams;
+}
+
+export interface SiteParams {
+  roadWidth: number;
+  highwayWidth: number;
+  water: number;
+  stationWidth: number;
+  stationHeight: number;
+  lotDepth: number;
+  forecourt: number;
+  roadCars: readonly [number, number];
+  parkedChance: number;
+}
+
+export type Side = 'left' | 'right' | 'top' | 'bottom';
+
+/** A road along one side of the map, running off both ends. `at` is its first tile from that edge. */
+export interface SiteRoad {
+  side: Side;
+  at: number;
+  width: number;
+  highway: boolean;
+}
+
+/** What a piece of outdoor cover is, so it can be drawn as one thing (it blocks like any cover). */
+export type PieceKind = 'car' | 'police' | 'pump' | 'canopy' | 'scenery' | 'block';
+export interface SitePiece {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: PieceKind;
+}
+
+export interface Site {
+  setting: SettingId;
+  road: SiteRoad | null;
+  /** The fuel bay stamp (data/art.ts): its top-left tile, mirrored when the road is on the right. */
+  station: { x: number; y: number; flip: boolean } | null;
+  /** Paved ground (lots, forecourts): x, y, w, h in tiles. */
+  paved: [number, number, number, number][];
+  /** Walls outside the building are water (a highway site). */
+  water: boolean;
+  pieces: SitePiece[];
+}
+
+/** Which tile across the road (0 at the map edge) a map tile is, or -1 if it is not on the road. */
+export function roadIndex(road: SiteRoad, W: number, H: number, x: number, y: number): number {
+  const k = road.side === 'left' ? x : road.side === 'right' ? W - 1 - x : road.side === 'top' ? y : H - 1 - y;
+  return k >= road.at && k < road.at + road.width ? k - road.at : -1;
 }
 
 export type BuildingSize = 'Small' | 'Medium' | 'Large';
@@ -84,6 +137,10 @@ export interface Building {
   depth: Map<number, number>;
   spawn: Tile;
   exit: Tile;
+  /** Top-left tile of the building's outer wall (unset: outdoorMargin on both axes). */
+  origin?: Tile;
+  /** Roads, lots and water around it (unset: a plain yard). */
+  site?: Site;
 }
 
 /** Mirror a prefab's rows. */
@@ -127,8 +184,15 @@ export function generateBuilding(
   const M = p.outdoorMargin;
   const BW = cols * p.cellW + 1; // building size in tiles
   const BH = rows * p.cellH + 1;
-  const W = BW + 2 * M;
-  const H = BH + 2 * M;
+  // The site has its own stream, so the rooms of a code do not depend on it.
+  const sRng = new Rng(deriveSeed(seed.base, 'site'));
+  const plan = type?.site && p.site ? planSite(type.site, p.site, M, BW >= BH, sRng) : null;
+  const [mL, mT, mR, mB] = plan?.margins ?? [M, M, M, M];
+  const ox = mL; // the building's top-left tile
+  const oy = mT;
+  const W = BW + mL + mR;
+  const H = BH + mT + mB;
+  const marginOn = (out: Tile) => (out[0] < 0 ? mL : out[0] > 0 ? mR : out[1] < 0 ? mT : mB);
 
   // ---- split the cell grid into rooms
   const shapes = Object.entries(p.shapeWeights)
@@ -163,8 +227,8 @@ export function generateBuilding(
         guardSpots: [],
         objectiveSpots: [],
       };
-      const x0 = M + cx * p.cellW + 1;
-      const y0 = M + cy * p.cellH + 1;
+      const x0 = ox + cx * p.cellW + 1;
+      const y0 = oy + cy * p.cellH + 1;
       lines.forEach((line, j) =>
         [...line].forEach((ch, i) => {
           if (ch === '#') return;
@@ -181,8 +245,9 @@ export function generateBuilding(
 
   // ---- tiles: yard all round, solid building, rooms carved out
   const grid: string[][] = Array.from({ length: H }, (_, y) =>
-    Array.from({ length: W }, (_, x) => (x >= M && x < M + BW && y >= M && y < M + BH ? '#' : ',')),
+    Array.from({ length: W }, (_, x) => (x >= ox && x < ox + BW && y >= oy && y < oy + BH ? '#' : ',')),
   );
+  const site = plan ? layOutSite(plan, grid, W, H, [ox, oy, BW, BH], p.site!) : undefined;
   for (const r of rooms) for (const [x, y] of r.floor) grid[y][x] = '.';
   const isFloor = (x: number, y: number) => grid[y]?.[x] === '.';
 
@@ -197,14 +262,14 @@ export function generateBuilding(
     for (let cx = 0; cx < cols; cx++) {
       const a = owner[cy][cx];
       if (cx + 1 < cols && owner[cy][cx + 1] !== a) {
-        const x = M + (cx + 1) * p.cellW;
-        for (let y = M + cy * p.cellH + p.doorMargin; y <= M + (cy + 1) * p.cellH - p.doorMargin; y++) {
+        const x = ox + (cx + 1) * p.cellW;
+        for (let y = oy + cy * p.cellH + p.doorMargin; y <= oy + (cy + 1) * p.cellH - p.doorMargin; y++) {
           if (isFloor(x - 1, y) && isFloor(x + 1, y)) addCandidate(a, owner[cy][cx + 1], [x, y]);
         }
       }
       if (cy + 1 < rows && owner[cy + 1][cx] !== a) {
-        const y = M + (cy + 1) * p.cellH;
-        for (let x = M + cx * p.cellW + p.doorMargin; x <= M + (cx + 1) * p.cellW - p.doorMargin; x++) {
+        const y = oy + (cy + 1) * p.cellH;
+        for (let x = ox + cx * p.cellW + p.doorMargin; x <= ox + (cx + 1) * p.cellW - p.doorMargin; x++) {
           if (isFloor(x, y - 1) && isFloor(x, y + 1)) addCandidate(a, owner[cy + 1][cx], [x, y]);
         }
       }
@@ -261,10 +326,10 @@ export function generateBuilding(
         const cy = r.cy + j;
         const xs = (from: number) => Array.from({ length: p.cellW - 2 * p.doorMargin + 1 }, (_, k) => from + p.doorMargin + k);
         const ys = (from: number) => Array.from({ length: p.cellH - 2 * p.doorMargin + 1 }, (_, k) => from + p.doorMargin + k);
-        if (cy === 0) for (const x of xs(M + cx * p.cellW)) spots.push({ tile: [x, M], out: [0, -1] });
-        if (cy === rows - 1) for (const x of xs(M + cx * p.cellW)) spots.push({ tile: [x, M + BH - 1], out: [0, 1] });
-        if (cx === 0) for (const y of ys(M + cy * p.cellH)) spots.push({ tile: [M, y], out: [-1, 0] });
-        if (cx === cols - 1) for (const y of ys(M + cy * p.cellH)) spots.push({ tile: [M + BW - 1, y], out: [1, 0] });
+        if (cy === 0) for (const x of xs(ox + cx * p.cellW)) spots.push({ tile: [x, oy], out: [0, -1] });
+        if (cy === rows - 1) for (const x of xs(ox + cx * p.cellW)) spots.push({ tile: [x, oy + BH - 1], out: [0, 1] });
+        if (cx === 0) for (const y of ys(oy + cy * p.cellH)) spots.push({ tile: [ox, y], out: [-1, 0] });
+        if (cx === cols - 1) for (const y of ys(oy + cy * p.cellH)) spots.push({ tile: [ox + BW - 1, y], out: [1, 0] });
       }
     }
     return spots.filter(({ tile: [x, y], out: [ox, oy] }) => isFloor(x - ox, y - oy) && grid[y + oy]?.[x + ox] === ',');
@@ -282,14 +347,14 @@ export function generateBuilding(
 
   // ---- spawn out in the yard in front of the first entrance, extraction beside it
   const first = entrances[0];
-  const [ox, oy] = first.out;
-  const back = M - 2;
-  const spawn: Tile = [first.tile[0] + ox * back, first.tile[1] + oy * back];
-  const exit: Tile = [spawn[0] + (oy !== 0 ? 2 : 0), spawn[1] + (ox !== 0 ? 2 : 0)];
+  const [dx, dy] = first.out;
+  const back = Math.min(marginOn(first.out), M) - 2;
+  const spawn: Tile = [first.tile[0] + dx * back, first.tile[1] + dy * back];
+  const exit: Tile = [spawn[0] + (dy !== 0 ? 2 : 0), spawn[1] + (dx !== 0 ? 2 : 0)];
 
   // ---- outdoor cover, kept away from the building walls so there is always a way round
   const fromBuilding = ([x, y]: Tile) =>
-    Math.max(M - x, x - (M + BW - 1), M - y, y - (M + BH - 1), 0);
+    Math.max(ox - x, x - (ox + BW - 1), oy - y, y - (oy + BH - 1), 0);
   const nearMarker = ([x, y]: Tile) => [spawn, exit].some(([mx, my]) => Math.abs(mx - x) <= 1 && Math.abs(my - y) <= 1);
   /** True if every yard tile can still be reached from the spawn (cover can wall off corners). */
   const yardConnected = () => {
@@ -312,20 +377,28 @@ export function generateBuilding(
     for (const row of grid) for (const c of row) if (c === ',') total++;
     return reached === total;
   };
+  /** Put a piece of cover down if it fits, leaves a way round the building and blocks no part of the yard. */
+  const tryCover = (x: number, y: number, w: number, h: number, kind: PieceKind): boolean => {
+    const tiles: Tile[] = [];
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) tiles.push([x + i, y + j]);
+    if (tiles.some((t) => grid[t[1]]?.[t[0]] !== ',' || fromBuilding(t) <= p.coverClearance || nearMarker(t))) return false;
+    for (const [tx, ty] of tiles) grid[ty][tx] = '%';
+    if (!yardConnected()) {
+      for (const [tx, ty] of tiles) grid[ty][tx] = ',';
+      return false;
+    }
+    site?.pieces.push({ x, y, w, h, kind });
+    return true;
+  };
+  if (site && plan) placeSiteCover(site, plan, p.site!, [ox, oy, BW, BH], W, H, sRng, tryCover);
+  const onPaved = ([x, y]: Tile) => !!site?.paved.some(([px, py, pw, ph]) => x >= px && x < px + pw && y >= py && y < py + ph);
   const coverCount = layout.int(p.outdoorCover[0], p.outdoorCover[1]);
   for (let placed = 0, tries = 0; placed < coverCount && tries < coverCount * 20; tries++) {
     const [w, h] = layout.pick([[1, 1], [2, 1], [1, 2], [2, 2]] as const);
     const x = layout.int(0, W - w);
     const y = layout.int(0, H - h);
-    const tiles: Tile[] = [];
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) tiles.push([x + i, y + j]);
-    if (tiles.some((t) => grid[t[1]][t[0]] !== ',' || fromBuilding(t) <= p.coverClearance || nearMarker(t))) continue;
-    for (const [tx, ty] of tiles) grid[ty][tx] = '%';
-    if (!yardConnected()) {
-      for (const [tx, ty] of tiles) grid[ty][tx] = ',';
-      continue;
-    }
-    placed++;
+    if (onPaved([x, y]) || onPaved([x + w - 1, y + h - 1])) continue; // lots and forecourts stay tidy
+    if (tryCover(x, y, w, h, w * h === 1 ? 'scenery' : w * h === 4 ? 'block' : 'car')) placed++;
   }
 
   const allDoors = [...doors, ...entrances.map((e) => e.tile)];
@@ -414,5 +487,139 @@ export function generateBuilding(
     depth,
     spawn,
     exit,
+    origin: [ox, oy],
+    ...(site ? { site } : {}),
   };
+}
+
+// ---------------------------------------------------------------- site
+
+interface SitePlan {
+  spec: SiteSpec;
+  setting: SettingId;
+  road: SiteRoad | null;
+  margins: [number, number, number, number]; // left, top, right, bottom
+}
+
+/**
+ * Setting, road side and yard sizes: decided before the grid exists, since they size the map.
+ * The road runs along a long side of the building (a fuel bay needs it down the left or right).
+ */
+function planSite(spec: SiteSpec, sp: SiteParams, M: number, wide: boolean, rng: Rng): SitePlan {
+  const entries = Object.entries(spec.settings).filter(([, w]) => (w ?? 0) > 0) as [SettingId, number][];
+  const setting = entries.length ? rng.weighted(entries, ([, w]) => w)[0] : 'lot';
+  const highway = setting === 'highway';
+  const hasRoad = highway || !!spec.station || rng.next() < (spec.road ?? 0);
+  const margins: [number, number, number, number] = highway ? [sp.water + M, sp.water + M, sp.water + M, sp.water + M] : [M, M, M, M];
+  if (!hasRoad) return { spec, setting, road: null, margins };
+  const side: Side = rng.pick(spec.station || !wide ? (['left', 'right'] as const) : (['top', 'bottom'] as const));
+  const road: SiteRoad = highway
+    ? { side, at: sp.water - 1, width: sp.highwayWidth, highway: true } // the bridge's own water edge is the inner water tile
+    : { side, at: 0, width: sp.roadWidth, highway: false };
+  const beyond = road.at + road.width;
+  const depth = highway
+    ? beyond + sp.forecourt
+    : spec.station
+      ? sp.stationWidth + 4
+      : spec.parking
+        ? beyond + sp.lotDepth + 2
+        : beyond + M;
+  margins[['left', 'top', 'right', 'bottom'].indexOf(side)] = depth;
+  return { spec, setting, road, margins };
+}
+
+type Box = [number, number, number, number]; // building x, y, w, h in tiles
+
+/** Water, the highway's edge and the fuel bay go into the grid before the rooms are joined up. */
+function layOutSite(plan: SitePlan, grid: string[][], W: number, H: number, box: Box, sp: SiteParams): Site {
+  const [ox, oy, BW, BH] = box;
+  const { road } = plan;
+  const water = plan.setting === 'highway';
+  const site: Site = { setting: plan.setting, road, station: null, paved: [], water, pieces: [] };
+  const inBuilding = (x: number, y: number) => x >= ox && x < ox + BW && y >= oy && y < oy + BH;
+  if (water) {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (inBuilding(x, y)) continue;
+        const k = road ? roadIndex(road, W, H, x, y) : -1;
+        const ring = x < sp.water || y < sp.water || x >= W - sp.water || y >= H - sp.water;
+        // The highway runs off the map through the water; its outer edge tile is water too.
+        if ((ring && k < 1) || k === 0) grid[y][x] = '#';
+      }
+    }
+  }
+  if (!road) return site;
+  const vertical = road.side === 'left' || road.side === 'right';
+  // Paved ground between the road and the building, the length of the building and a bit.
+  const beyond = road.at + road.width;
+  const pave = (from: number, to: number) => {
+    // from/to: distance from the road's map edge, as [from, to)
+    const a0 = vertical ? oy - 2 : ox - 2;
+    const len = (vertical ? BH : BW) + 4;
+    const near = road.side === 'left' || road.side === 'top';
+    const lo = near ? from : (vertical ? W : H) - to;
+    site.paved.push(vertical ? [lo, a0, to - from, len] : [a0, lo, len, to - from]);
+  };
+  if (road.highway) pave(beyond, beyond + sp.forecourt);
+  else if (plan.spec.parking) pave(beyond, beyond + sp.lotDepth + 2);
+
+  if (plan.spec.station) {
+    // The fuel bay sits beside the building; its pump island is cover.
+    const flip = road.side === 'right';
+    const x = flip ? W - sp.stationWidth : 0;
+    const y = Math.max(0, Math.min(H - sp.stationHeight, oy + Math.floor(BH / 2) - Math.floor(sp.stationHeight / 2)));
+    site.station = { x, y, flip };
+    const cx = flip ? x + sp.stationWidth - 1 - 7 : x + 5; // stamp columns 5..7, row 9
+    for (let i = 0; i < 3; i++) grid[y + 9][cx + i] = '%';
+    site.pieces.push({ x: cx, y: y + 9, w: 3, h: 1, kind: 'canopy' });
+  }
+  return site;
+}
+
+/** Cars in the lot and on the road, and pump islands: before the random cover, from the site stream. */
+function placeSiteCover(
+  site: Site,
+  plan: SitePlan,
+  sp: SiteParams,
+  box: Box,
+  W: number,
+  H: number,
+  rng: Rng,
+  tryCover: (x: number, y: number, w: number, h: number, kind: PieceKind) => boolean,
+): void {
+  const road = site.road;
+  if (!road) return;
+  const [ox, oy, BW, BH] = box;
+  const vertical = road.side === 'left' || road.side === 'right';
+  /** Map tile from (distance from the road's map edge, position along the road). */
+  const at = (k: number, t: number): Tile =>
+    road.side === 'left' ? [k, t] : road.side === 'right' ? [W - 1 - k, t] : road.side === 'top' ? [t, k] : [t, H - 1 - k];
+  /** Place a piece `across` x `along` tiles whose nearest corner to the road edge is at (k, t). */
+  const put = (k: number, t: number, across: number, along: number, kind: PieceKind) => {
+    const [ax, ay] = at(k, t);
+    const [bx, by] = at(k + across - 1, t + along - 1);
+    return tryCover(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax) + 1, Math.abs(by - ay) + 1, kind);
+  };
+  const wallK = vertical ? (road.side === 'left' ? ox : W - ox - BW) : road.side === 'top' ? oy : H - oy - BH; // building's distance from the edge
+  const span: [number, number] = vertical ? [oy, oy + BH] : [ox, ox + BW];
+
+  if (plan.spec.parking) {
+    // A row of bays nose-in to the building, one car-width apart.
+    const kind: PieceKind = plan.spec.parking === 'police' ? 'police' : 'car';
+    for (let t = span[0] + 1; t < span[1] - 1; t += 2) {
+      if (rng.next() < sp.parkedChance) put(wallK - 4, t, 2, 1, kind);
+    }
+  }
+  if (plan.spec.pumps) {
+    // Two pump islands across the forecourt, beside the middle of the building.
+    const mid = Math.floor((span[0] + span[1]) / 2);
+    for (const t of [mid - 3, mid + 3]) put(road.at + road.width + 1, t, 3, 1, 'pump');
+  }
+  // Abandoned cars in the lanes.
+  const lanes = road.highway ? [road.at + 2, road.at + 3] : [road.at + 1, road.at + 2];
+  const len = vertical ? H : W;
+  const n = rng.int(sp.roadCars[0], sp.roadCars[1]);
+  for (let i = 0, tries = 0; i < n && tries < 20; tries++) {
+    if (put(rng.pick(lanes), rng.int(0, len - 2), 1, 2, plan.spec.parking === 'police' && rng.next() < 0.5 ? 'police' : 'car')) i++;
+  }
 }

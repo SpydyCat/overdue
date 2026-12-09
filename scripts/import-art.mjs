@@ -1,5 +1,6 @@
-// Copy the tilesheets the game uses from the Kenney packs in Assets/ into public/art/, and the UI
-// pieces (panels, buttons, bars, cursor, font) into public/ui/.
+// Copy the tilesheets the game uses from the Kenney packs in Assets/ into public/art/, the UI
+// pieces (panels, buttons, bars, cursor, font) into public/ui/, and the roads, cars and ground of
+// GrafxKid's Mini Pixel Pack 2 (an unzipped folder in Assets/) into public/art/roadside/.
 //   node scripts/import-art.mjs [assetsDir]
 // The sheets are copied as they are; the game grades them (desaturate, darken) when it loads them,
 // so the look can be tuned in config.ts without re-importing. Which tile is used where is in
@@ -35,6 +36,26 @@ const FILES = [
   [UI, 'PNG/Extra/Default/cursor_a.png', 'ui/cursor.png'],
   [UI, 'Font/Kenney Future.ttf', 'ui/kenney-future.ttf'],
 ];
+
+// [file in the Mini Pixel Pack 2 folder, path under public/]
+const PIXEL = 'Mini Pixel Pack 2';
+const PIXEL_FILES = [
+  ...['Summer', 'Desert', 'Winter'].flatMap((s) => [
+    [`Levels/${s}_road (64 x 64).png`, `art/roadside/${s.toLowerCase()}_road.png`], // 4 x 4, a road running down
+    [`Levels/${s}_details (16 x 16).png`, `art/roadside/${s.toLowerCase()}_details.png`], // ground, tufts, flowers, bush or rock
+    [`Levels/${s}_gas_station (128 x 304).png`, `art/roadside/${s.toLowerCase()}_station.png`], // 8 x 19, road with a fuel bay
+  ]),
+  ['Levels/Highway_road (96 x 64).png', 'art/roadside/highway_road.png'], // 6 x 4, a bridge over water
+  ['Levels/Highway_water_color (16 x 16).png', 'art/roadside/water.png'],
+  ['Cars/NPC_cars (16 x 16).png', 'art/roadside/cars.png'], // 4 x 4: a colour per row, facing up, right, down, left
+  ['Cars/Police (16 x 16).png', 'art/roadside/police.png'], // 8 x 1
+  ['Props/Misc_props (16 x 16).png', 'art/roadside/props.png'], // 8 x 1
+];
+for (const [file, name] of PIXEL_FILES) {
+  fs.mkdirSync(path.dirname(path.join(pub, name)), { recursive: true });
+  fs.copyFileSync(path.join(assets, PIXEL, file), path.join(pub, name));
+  console.log(`${name.padEnd(24)} from ${PIXEL}`);
+}
 
 for (const [archive, file, name] of FILES) {
   const dir = path.join(tmp, archive);

@@ -61,6 +61,10 @@ export function gradeSheets(scene: Phaser.Scene): void {
         tex.add(name, 0, (tile % SHEETS.d.cols) * 16 + x, Math.floor(tile / SHEETS.d.cols) * 16 + y, w, h);
       }
     }
+    if ('frames' in s && s.frames) {
+      // Sprite sheets (cars, props): one frame per 16 px tile, named by its index.
+      for (let i = 0; i < s.cols * s.rows; i++) tex.add(String(i), 0, (i % s.cols) * 16, Math.floor(i / s.cols) * 16, 16, 16);
+    }
     if (s === WEAPON_SHEET) {
       // One frame per gun, named by its index on the sheet.
       const n = WEAPON_SHEET.size;

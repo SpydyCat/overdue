@@ -4,7 +4,7 @@
 // Rendering only: the layout, reach and movement maths are pure functions.
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
-import { SHEETS, UI_CURSOR, type TileRef } from '../data/art';
+import { SHEETS, UI_CURSOR, type BaseTileRef as TileRef } from '../data/art';
 import type { ZoneDef } from '../logic/body';
 import { stepVelocity, type Vec2 } from '../logic/movement';
 import { PadReader, type BridgeKey, type PadKeyMap } from '../ui/controls';

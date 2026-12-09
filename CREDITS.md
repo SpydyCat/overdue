@@ -24,6 +24,7 @@ Tilesheets in `public/art` are copied from these packs by `node scripts/import-a
 | --- | --- | --- |
 | Kenney Tiny City (`kenney_tiny-city.zip`), kenney.nl | brick walls, concrete, wood and tile floors, cars, bins, planters | CC0 |
 | Kenney Desert Shooter Pack (`kenney_desert-shooter-pack_1.0.zip`), kenney.nl | carpet, dirt yard, desks, crates, barrels, shelves, cabinets, dropped guns | CC0 |
+| Mini Pixel Pack 2 by GrafxKid (`Mini Pixel Pack 2/`, unzipped); highway and desert graphics by Devurandom (opengameart.org/users/devurandom) | roads, fuel bays and pump islands, grass, sand and snow ground, water, cars and police cars, oil stains (`public/art/roadside`) | CC0 |
 
 ## UI
 

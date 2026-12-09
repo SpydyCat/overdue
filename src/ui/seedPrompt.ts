@@ -1,5 +1,5 @@
 import { UI_CURSOR } from '../data/art';
-import { BUILDING_TYPES } from '../data/buildingTypes';
+import { BUILDING_TYPES, SETTING_NAMES } from '../data/buildingTypes';
 import { DIFFICULTIES, MISSION_PARAMS, MISSION_TYPES, type DifficultyCode, type MissionCode } from '../data/missionTags';
 import { buildingFor } from '../buildingFor';
 import type { BuildingSize } from '../logic/building';
@@ -137,7 +137,8 @@ export function openSeedPrompt(opts: SeedPromptOptions): void {
       const b = buildingFor(seed);
       const civ = b.data.civilians?.length ? `${b.data.civilians.length} civilians` : 'no civilians';
       preview.textContent =
-        `${b.typeName} · ${b.size} (${b.cols}x${b.rows} cells, ${b.rooms.length} rooms)\n` +
+        `${b.typeName} · ${b.size} (${b.cols}x${b.rows} cells, ${b.rooms.length} rooms)` +
+        `${b.site ? ` · ${SETTING_NAMES[b.site.setting]}${b.site.road ? ', by the road' : ''}` : ''}\n` +
         `${b.data.guards.length} guards · ${civ} · ${b.entrances.length} ways in`;
     } catch (e) {
       preview.textContent = `Could not build this map: ${(e as Error).message}`;

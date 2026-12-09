@@ -229,3 +229,78 @@ describe('building types and modifiers', () => {
     }
   });
 });
+
+describe('sites: settings, roads, lots and water', () => {
+  const sited = SEEDS.map((s) => ({ s, b: building(s) })).filter(({ b }) => b.site);
+
+  it('every setting comes up, and every building has a site', () => {
+    expect(sited.length).toBe(SEEDS.length);
+    expect(new Set(sited.map(({ b }) => b.site!.setting))).toEqual(new Set(['lot', 'summer', 'desert', 'winter', 'highway']));
+  });
+
+  it('the site belongs to the code: other tags keep it', () => {
+    for (let i = 0; i < 30; i++) {
+      const base = baseCode(i * 131 + 7);
+      const a = building(`${base}-ESY-SSNT-NLL`);
+      const b = building(`${base}-PSB-DSTYR-XGRD`);
+      expect(b.site).toEqual(a.site);
+      expect(b.data.rows).toEqual(a.data.rows);
+    }
+  });
+
+  it('every piece of site cover is cover, and every cover tile is in a piece', () => {
+    for (const { s, b } of sited) {
+      const tiles = new Set<string>();
+      for (const p of b.site!.pieces) {
+        for (let j = 0; j < p.h; j++) {
+          for (let i = 0; i < p.w; i++) {
+            expect(b.data.rows[p.y + j][p.x + i], `${s} ${p.kind}`).toBe('%');
+            tiles.add(`${p.x + i},${p.y + j}`);
+          }
+        }
+      }
+      b.data.rows.forEach((r, y) => [...r].forEach((c, x) => c === '%' && expect(tiles.has(`${x},${y}`), `${s} ${x},${y}`).toBe(true)));
+    }
+  });
+
+  it('roads run off the map at both ends', () => {
+    const roads = sited.filter(({ b }) => b.site!.road);
+    expect(roads.length).toBeGreaterThan(40);
+    for (const { s, b } of roads) {
+      const road = b.site!.road!;
+      const room = parseRoom(b.data, TS);
+      const vertical = road.side === 'left' || road.side === 'right';
+      const lane = road.at + 2; // a middle lane, from the map edge
+      const ends: [number, number][] = vertical
+        ? [0, room.rows - 1].map((y) => [road.side === 'left' ? lane : room.cols - 1 - lane, y])
+        : [0, room.cols - 1].map((x) => [x, road.side === 'top' ? lane : room.rows - 1 - lane]);
+      for (const [x, y] of ends) expect(room.isWall(x, y) && b.data.rows[y][x] !== '%', `${s} ${x},${y}`).toBe(false);
+    }
+  });
+
+  it('highway sites are an island: water all round, open only where the highway runs', () => {
+    const islands = sited.filter(({ b }) => b.site!.setting === 'highway');
+    expect(islands.length).toBeGreaterThan(3);
+    for (const { s, b } of islands) {
+      const room = parseRoom(b.data, TS);
+      const road = b.site!.road!;
+      expect(road.highway).toBe(true);
+      expect(room.exits.length, s).toBeGreaterThan(0);
+      for (const e of room.exits) {
+        const [x, y] = tileOf(e);
+        const along = road.side === 'left' || road.side === 'right' ? x : y;
+        const fromEdge = road.side === 'left' || road.side === 'top' ? along : (road.side === 'right' ? room.cols : room.rows) - 1 - along;
+        expect(fromEdge >= road.at && fromEdge < road.at + road.width, `${s} exit ${x},${y}`).toBe(true);
+      }
+    }
+  });
+
+  it('a gas station always has its fuel bay by the road, with the pump island as cover', () => {
+    const stations = sited.filter(({ b }) => b.type === 'gas-station');
+    expect(stations.length).toBeGreaterThan(3);
+    for (const { s, b } of stations) {
+      expect(b.site!.station, s).not.toBeNull();
+      expect(b.site!.pieces.some((p) => p.kind === 'canopy'), s).toBe(true);
+    }
+  });
+});

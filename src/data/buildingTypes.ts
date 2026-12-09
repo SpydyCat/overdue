@@ -1,6 +1,29 @@
 // Building types: each changes the size, room mix, prefabs and how many people are about.
 // The type is picked from the seed code, so it is part of the layout. Values here override the
-// defaults in config.ts (building).
+// defaults in config.ts (building). The site (what is around the building) also comes from the code.
+
+/** What the ground outside looks like (art in data/art.ts, SITE_ART). */
+export type SettingId = 'lot' | 'summer' | 'desert' | 'winter' | 'highway';
+export const SETTING_NAMES: Record<SettingId, string> = {
+  lot: 'Back lot',
+  summer: 'Summer',
+  desert: 'Desert',
+  winter: 'Winter',
+  highway: 'Highway',
+};
+
+/**
+ * The yard around the building. A highway setting puts the site on a platform over water with a
+ * highway bridge along one side. Sizes are in config.ts (building.site).
+ */
+export interface SiteSpec {
+  settings: Partial<Record<SettingId, number>>; // weights
+  road?: number; // chance of a road along one side of the yard (highway: always)
+  station?: boolean; // a fuel bay off the road, with a pump island (needs a road down one side)
+  parking?: 'cars' | 'police'; // a paved lot between the road and the building, with a row of parked cars
+  pumps?: boolean; // pump islands on a paved forecourt by the road
+}
+
 export interface BuildingTypeData {
   id: string;
   name: string;
@@ -12,10 +35,11 @@ export interface BuildingTypeData {
   civilianChance?: number;
   /** Also use the prefabs of these building types (prefabs listing this type are always used). */
   prefabTypes?: string[];
+  site: SiteSpec;
 }
 
 export const BUILDING_TYPES: BuildingTypeData[] = [
-  { id: 'office', name: 'Office', weight: 3 },
+  { id: 'office', name: 'Office', weight: 3, site: { settings: { lot: 3, summer: 2, winter: 1 }, road: 0.5 } },
   {
     id: 'warehouse',
     name: 'Warehouse',
@@ -25,6 +49,7 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     shapeWeights: { '1x1': 2, '2x1': 3, '1x2': 2, '2x2': 4 }, // big open floors
     extraDoorChance: 0.5,
     civilianChance: 0.25,
+    site: { settings: { lot: 2, desert: 2, winter: 1 }, road: 0.5, parking: 'cars' },
   },
   {
     id: 'mansion',
@@ -35,6 +60,7 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     shapeWeights: { '1x1': 9, '2x1': 1, '1x2': 2, '2x2': 1 }, // many small rooms
     extraDoorChance: 0.45,
     civilianChance: 0.85,
+    site: { settings: { summer: 3, winter: 1, desert: 1 }, road: 0.4 },
   },
   {
     id: 'safehouse',
@@ -46,6 +72,7 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     extraDoorChance: 0.35,
     civilianChance: 0.2,
     prefabTypes: ['office', 'mansion'],
+    site: { settings: { lot: 2, desert: 1, winter: 1, summer: 1 }, road: 0.3 },
   },
   {
     id: 'apartments',
@@ -56,6 +83,7 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     shapeWeights: { '1x1': 8, '2x1': 3, '1x2': 1, '2x2': 0 }, // flats off long hallways
     extraDoorChance: 0.25,
     civilianChance: 0.95,
+    site: { settings: { lot: 3, summer: 1, winter: 1 }, road: 0.6, parking: 'cars' },
   },
   {
     id: 'compound',
@@ -67,5 +95,74 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     extraDoorChance: 0.4,
     civilianChance: 0.2,
     prefabTypes: ['office', 'warehouse'],
+    site: { settings: { desert: 3, winter: 1, lot: 1 }, road: 0.3 },
+  },
+  // ---- roadside sites (art from Mini Pixel Pack 2)
+  {
+    id: 'gas-station',
+    name: 'Gas station',
+    weight: 2,
+    cols: [2, 3],
+    rows: [1, 2],
+    shapeWeights: { '1x1': 5, '2x1': 2, '1x2': 0, '2x2': 0 }, // a shop and a few back rooms
+    extraDoorChance: 0.5,
+    civilianChance: 0.7,
+    site: { settings: { summer: 2, desert: 2, winter: 1 }, station: true },
+  },
+  {
+    id: 'motel',
+    name: 'Motel',
+    weight: 2,
+    cols: [4, 6],
+    rows: [1, 2],
+    shapeWeights: { '1x1': 9, '2x1': 1, '1x2': 1, '2x2': 0 }, // a long row of rooms
+    extraDoorChance: 0.45,
+    civilianChance: 0.9,
+    site: { settings: { desert: 2, summer: 2, winter: 1 }, road: 1, parking: 'cars' },
+  },
+  {
+    id: 'services',
+    name: 'Highway services',
+    weight: 2,
+    cols: [3, 4],
+    rows: [2, 3],
+    shapeWeights: { '1x1': 5, '2x1': 3, '1x2': 1, '2x2': 0 },
+    extraDoorChance: 0.4,
+    civilianChance: 0.85,
+    site: { settings: { highway: 1 }, road: 1, pumps: true },
+  },
+  {
+    id: 'sheriff',
+    name: "Sheriff's station",
+    weight: 1,
+    cols: [3, 4],
+    rows: [2, 3],
+    shapeWeights: { '1x1': 6, '2x1': 3, '1x2': 1, '2x2': 0 },
+    extraDoorChance: 0.3,
+    civilianChance: 0.3,
+    site: { settings: { summer: 1, winter: 1, lot: 1 }, road: 1, parking: 'police' },
+  },
+  {
+    id: 'garage',
+    name: 'Garage',
+    weight: 2,
+    cols: [2, 4],
+    rows: [2, 3],
+    shapeWeights: { '1x1': 4, '2x1': 3, '1x2': 2, '2x2': 1 }, // workshop bays
+    extraDoorChance: 0.45,
+    civilianChance: 0.3,
+    site: { settings: { desert: 2, summer: 1, lot: 1 }, road: 1, parking: 'cars' },
+  },
+  {
+    id: 'lodge',
+    name: 'Ski lodge',
+    weight: 1,
+    cols: [3, 5],
+    rows: [2, 3],
+    shapeWeights: { '1x1': 7, '2x1': 2, '1x2': 2, '2x2': 1 },
+    extraDoorChance: 0.45,
+    civilianChance: 0.8,
+    prefabTypes: ['mansion'],
+    site: { settings: { winter: 1 }, road: 0.6, parking: 'cars' },
   },
 ];
