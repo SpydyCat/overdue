@@ -141,7 +141,7 @@ describe('building generation over 200 seeds', () => {
       const seen = new Set<string>();
       for (const g of room.guards) {
         const t = tileOf(g.pos).join(',');
-        expect(room.isOutdoors(...tileOf(g.pos)), `${s} guard outdoors`).toBe(false);
+        if (g.tier !== 'dog') expect(room.isOutdoors(...tileOf(g.pos)), `${s} guard outdoors`).toBe(false); // dogs roam the yard
         expect(seen.has(t), `${s} two guards on ${t}`).toBe(false);
         seen.add(t);
         const guard = makeGuard(makeCharacter('g', 'enemy', g.pos, g.facing, 14, 0), 'g', type, 0.2, g.route);
@@ -190,7 +190,8 @@ describe('building types and modifiers', () => {
     for (const s of SEEDS) {
       const b = building(s);
       const d = CONFIG.difficulty[s.split('-')[1] as keyof typeof CONFIG.difficulty];
-      expect(b.data.guards.length, s).toBeLessThanOrEqual(d.maxGuards);
+      const mul = BUILDING_TYPES.find((t) => t.id === b.type)?.guardMul ?? 1; // the slums and the cartel keep more
+      expect(b.data.guards.filter((g) => g.tier !== 'dog').length, s).toBeLessThanOrEqual(Math.round(d.maxGuards * mul));
     }
     const x = CONFIG.modifiers.extraGuards;
     const big = building(`${baseCode(17)}-PSB-SSNT-XGRD`);

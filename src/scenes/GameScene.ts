@@ -88,6 +88,7 @@ import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { dragPosition, nearestHideSpot, newEvidence, scanEvidence, type EvidenceState } from '../logic/evidence';
 import { Rng } from '../logic/rng';
 import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
+import { bite } from '../logic/dog';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
@@ -111,6 +112,8 @@ export type Palette = { chest: number; stomach: number; arm: number; leg: number
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
 const AREAS = visibleAreas(ZONES, CONFIG.body.areaSampleStep); // computed once per page load
+const DOG_ZONES = CONFIG.body.dogZones as unknown as ZoneDef[];
+const DOG_BODY = { defs: DOG_ZONES, areas: visibleAreas(DOG_ZONES, CONFIG.body.areaSampleStep) };
 const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', stomach: 'GUT', arm: 'ARM', leg: 'LEG' };
 
 /** The firing range is not a contract: this seed only names it (and seeds its combat randomness). */
@@ -162,6 +165,7 @@ export interface EnemyView {
   weaponName: string;
   stats: WeaponStats;
   baseSight: number; // sight range before a blackout cuts it
+  barkIn?: number; // a guard dog: s until it barks again while hunting you
 }
 
 /** One of your two guns in a mission. */
@@ -943,6 +947,7 @@ export class GameScene extends Phaser.Scene {
       // Guards carry flashlights: far sight along the beam, very little outside it.
       const fl = CONFIG.modifiers.blackout.guardFlashlight;
       for (const e of this.enemies) {
+        if (e.guard.type.melee) continue; // dogs carry no torch, and need none
         e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
         e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
       }
@@ -1307,7 +1312,12 @@ export class GameScene extends Phaser.Scene {
   protected createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const base = ENEMY_TYPES[CONFIG.enemy.type];
     const kit = ENEMY_KITS[this.seed.difficulty];
+    let dogs = 0;
     this.room.guards.forEach((spawn, i) => {
+      if (spawn.tier === 'dog') {
+        this.spawnDog(spawn, ++dogs, walls, doorBlocks);
+        return;
+      }
       if (!isTier(spawn.tier)) {
         this.spawnEnemy(spawn, base, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks);
         return;
@@ -1320,6 +1330,45 @@ export class GameScene extends Phaser.Scene {
       e.guard.char.stomachHits = tier.stomachHits;
       e.guard.morale = tierMorale(tier, this.rng);
     });
+  }
+
+  /** A guard dog: no gun and no armor, its own body, teeth instead of bullets. */
+  protected spawnDog(
+    spawn: { pos: Vec2; facing: number; route: Vec2[] },
+    n: number,
+    walls: Phaser.Physics.Arcade.StaticGroup,
+    doorBlocks: Phaser.Physics.Arcade.StaticGroup,
+  ): EnemyView {
+    const teeth = { name: 'teeth', stats: computeStats(starterBuild('pistol')) };
+    const palette = CONFIG.colors.enemyTiers.dog ?? CONFIG.colors.enemy;
+    const e = this.spawnEnemy(spawn, { ...ENEMY_TYPES.dog }, `Guard dog ${n}`, palette, false, walls, doorBlocks, { armor: {}, weapon: teeth }, DOG_BODY);
+    e.guard.char.stomachHits = CONFIG.dogs.stomachHits;
+    e.barkIn = 0;
+    return e;
+  }
+
+  /** A dog's bite lands on whoever it is after (if still in reach). */
+  protected dogBite(e: EnemyView, target: { pos: Vec2; alive: boolean }): void {
+    const m = e.guard.type.melee;
+    const c = this.allCharacters().find((x) => x === target);
+    if (!m || !c || !c.alive || Math.hypot(c.pos.x - e.guard.char.pos.x, c.pos.y - e.guard.char.pos.y) > m.range + 6) return;
+    const r = bite(c, c.zones?.defs ?? ZONES, CONFIG.dogs, CONFIG.wounds, this.rng);
+    if (!r) return;
+    const at = { x: (c.pos.x + e.guard.char.pos.x) / 2, y: (c.pos.y + e.guard.char.pos.y) / 2 };
+    this.snd.hit(this.heard(at));
+    if (r.blocked) {
+      this.floatText(at, 'BITE (armor)', '#ffe08a');
+      return;
+    }
+    if (c.alive) this.snd.hurt(this.isPlayer(c) ? 0.8 : this.heard(at));
+    this.splatter(at, r.lethal ? 3 : 1);
+    this.floatText(at, r.lethal ? 'MAULED!' : `BITE: ${ZONE_LABEL[r.zone.kind]}`, r.lethal ? '#ff5555' : '#ffbb55');
+    if (r.dropWeapon && c.armed) this.dropWeapon(c);
+    if (this.isPlayer(c)) {
+      const s = CONFIG.feedback.hitShake;
+      this.shakeCam(s.duration, r.lethal ? s.intensity * 2 : s.intensity);
+    }
+    this.afterHit(c);
   }
 
   /** A weapon from the difficulty's enemy kit (or a tier's own list), built from the same parts as yours. */
@@ -1337,11 +1386,13 @@ export class GameScene extends Phaser.Scene {
     walls: Phaser.Physics.Arcade.StaticGroup,
     doorBlocks: Phaser.Physics.Arcade.StaticGroup,
     loadout?: { armor: ArmorSet; weapon: { name: string; stats: WeaponStats } },
+    zones?: Character['zones'],
   ): EnemyView {
     const e = CONFIG.enemy;
     const id = `enemy${this.enemies.length}`;
     const armor = loadout?.armor ?? armorSet(ENEMY_KITS[this.seed.difficulty].armor.map((id) => ({ id })));
     const char = makeCharacter(id, 'enemy', spawn.pos, spawn.facing, e.hitRadius, this.rng.range(0, Math.PI * 2), armor);
+    if (zones) char.zones = zones;
     const weapon = loadout?.weapon ?? this.enemyWeapon();
     const rpm = weapon.stats.mode === 'auto' ? weapon.stats.autoRate : weapon.stats.rate;
     const guard = makeGuard(char, name, type, 60 / rpm, spawn.route);
@@ -1733,7 +1784,7 @@ export class GameScene extends Phaser.Scene {
       this.floatText(c.pos, 'STAB', '#ff5555');
       this.splatter(c.pos, 3);
     } else {
-      const res = resolveHit(ZONES, AREAS, { x: 0, y: 0 }, CONFIG.body.impactRadius, this.rng);
+      const res = resolveHit(c.zones?.defs ?? ZONES, c.zones?.areas ?? AREAS, { x: 0, y: 0 }, CONFIG.body.impactRadius, this.rng);
       if (res.zone) {
         const out = applyMeleeHit(c, res.zone.kind, res.zone.id, this.rng);
         if (out) this.recordKill(c);
@@ -2262,13 +2313,14 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const speedMul = CONFIG.wounds.leg.speedMulPerPoint ** g.char.wounds.leg * CONFIG.wounds.stomach.speedMulPerHit ** g.char.wounds.stomach;
-    if (this.darkRT) {
-      // In a blackout, a lit flashlight gives you away from further off.
+    if (this.darkRT && !g.type.melee) {
+      // In a blackout, a lit flashlight gives you away from further off. (Dogs go by nose and ear.)
       const lit = this.players.some((p) => p.char.alive && p.char.armed && p.guns[p.hand]?.stats.flashlight);
       const base = e.baseSight;
       g.type.sightRange = Math.max(base * CONFIG.modifiers.blackout.sightMul, lit ? CONFIG.modifiers.blackout.flashlightSpot * CONFIG.tileSize : 0);
     }
-    const out = updateGuard(g, this.guardTarget(g), this.world, CONFIG.ai, dt, speedMul);
+    const target = this.guardTarget(g);
+    const out = updateGuard(g, target, this.world, CONFIG.ai, dt, speedMul);
     out.velocity = { x: out.velocity.x * this.worldScale, y: out.velocity.y * this.worldScale };
     e.body.setVelocity(out.velocity.x, out.velocity.y);
     this.openDoorsInWay(g.char.pos, out.velocity);
@@ -2282,7 +2334,18 @@ export class GameScene extends Phaser.Scene {
     }
     if (g.escaped) this.escaped(e);
     const sway = aimSway(this.elapsed, e.stats.sway, g.char.wounds, CONFIG.wounds, g.char.swayPhase);
-    if (out.fire) {
+    if (g.type.melee) {
+      // A dog hunting you barks, and the guards come to see what it has found.
+      if (g.state === 'alert' && e.barkIn !== undefined) {
+        e.barkIn -= dt;
+        if (e.barkIn <= 0) {
+          e.barkIn = CONFIG.dogs.barkEvery * this.rng.range(0.8, 1.2);
+          this.emitNoise({ pos: { ...g.char.pos }, radius: CONFIG.dogs.barkRadius * CONFIG.tileSize, source: 'guard' });
+          this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 18 }, 'WOOF', '#d9c19a');
+        }
+      }
+      if (out.fire) this.dogBite(e, target);
+    } else if (out.fire) {
       const spread = e.stats.spread * woundSpreadMul(g.char.wounds, CONFIG.wounds) + (g.type.extraSpread * 180) / Math.PI;
       this.fireShot(g.char, e.stats, spread, sway);
     }
@@ -3275,8 +3338,8 @@ export class GameScene extends Phaser.Scene {
       own = slot.guns[slot.hand] ?? null;
       delete slot.guns[slot.hand];
       owner.armed = false;
-    } else if (!this.enemies.some((x) => x.guard.char === owner)) {
-      return; // the hostage has nothing to drop
+    } else if (!this.enemies.some((x) => x.guard.char === owner) || owner.zones) {
+      return; // the hostage (or a dog) has nothing to drop
     }
     const a = this.rng.range(-Math.PI, Math.PI);
     const d = this.rng.range(18, 30);
@@ -4159,12 +4222,12 @@ export class GameScene extends Phaser.Scene {
   /** Draw a character's body zones in its local frame, bottom layer first, wounded zones in red. */
   protected redraw(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): void {
     g.clear();
-    const sorted = [...ZONES].sort((a, b) => a.layer - b.layer);
+    const sorted = [...(c.zones?.defs ?? ZONES)].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
     g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
     g.fillCircle(1, 1, 14);
     for (const z of sorted) {
-      if (z.kind === 'head' && c.armed && !dead) this.drawGun(g, c);
+      if (z.kind === 'head' && c.armed && !dead && !c.zones) this.drawGun(g, c);
       const hurt = c.wounds.zones.includes(z.id);
       const color = hurt ? CONFIG.colors.wounded : dead ? CONFIG.colors.dead : palette[z.kind];
       g.fillStyle(color, dead && !hurt ? 0.85 : 1);

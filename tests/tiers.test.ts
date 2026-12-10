@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BUILDING_TYPES } from '../src/data/buildingTypes';
 import { CONFIG } from '../src/config';
 import { ENEMY_TYPES } from '../src/data/enemies';
 import { ENEMY_KITS } from '../src/data/enemyLoadouts';
@@ -132,8 +133,12 @@ describe('enemy tiers: gear', () => {
 });
 
 describe('enemy tiers: who turns up', () => {
+  // The difficulty's own mix: leave out places with their own crowd (the slums, the cartel) and dogs.
+  const ownCrowd = new Set(BUILDING_TYPES.filter((t) => t.tiers || t.tierShift).map((t) => t.id));
   const tiersAt = (d: DifficultyCode) =>
-    Array.from({ length: 40 }, (_, i) => building(`${baseCode(i * 7919 + 3)}-${d}-SSNT-NLL`).data.guards.map((g) => g.tier!)).flat();
+    Array.from({ length: 60 }, (_, i) => building(`${baseCode(i * 7919 + 3)}-${d}-SSNT-NLL`))
+      .filter((b) => !ownCrowd.has(b.type))
+      .flatMap((b) => b.data.guards.map((g) => g.tier!).filter((t) => t !== 'dog'));
   const share = (list: string[], id: string) => list.filter((t) => t === id).length / list.length;
 
   it('every guard gets a tier from the difficulty mix', () => {

@@ -136,7 +136,7 @@ export function stepBullet(
       y: hit.closest.y + rng.range(-cfg.impactScatter, cfg.impactScatter),
     };
     const local = toLocal({ x: impact.x - c.pos.x, y: impact.y - c.pos.y }, c.facing);
-    const res = resolveHit(cfg.zones, cfg.areas, local, cfg.impactRadius, rng);
+    const res = resolveHit(c.zones?.defs ?? cfg.zones, c.zones?.areas ?? cfg.areas, local, cfg.impactRadius, rng);
     if (!res.zone) {
       b.ignore.add(c.id);
       events.push({ type: 'graze', point: impact, target: c });

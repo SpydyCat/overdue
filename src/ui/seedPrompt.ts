@@ -136,10 +136,14 @@ export function openSeedPrompt(opts: SeedPromptOptions): void {
     try {
       const b = buildingFor(seed);
       const civ = b.data.civilians?.length ? `${b.data.civilians.length} civilians` : 'no civilians';
+      const dogs = b.data.guards.filter((g) => g.tier === 'dog').length;
+      const note = BUILDING_TYPES.find((t) => t.id === b.type)?.note;
       preview.textContent =
         `${b.typeName} · ${b.size} (${b.cols}x${b.rows} cells, ${b.rooms.length} rooms)` +
         `${b.site ? ` · ${SETTING_NAMES[b.site.setting]}${b.site.road ? ', by the road' : ''}` : ''}\n` +
-        `${b.data.guards.length} guards · ${civ} · ${b.entrances.length} ways in`;
+        `${b.data.guards.filter((g) => g.tier !== 'dog').length} guards${dogs ? ` + ${dogs} dogs` : ''} · ${civ} · ${b.entrances.length} ways in` +
+        `${note ? `
+${note}` : ''}`;
     } catch (e) {
       preview.textContent = `Could not build this map: ${(e as Error).message}`;
     }

@@ -31,6 +31,11 @@ export interface EnemyTypeData {
   tierName?: string;
   neutral?: boolean; // will not start a fight: ignores you until attacked or warned
   flashbangs?: boolean; // throws flashbangs at where it last saw you
+  /**
+   * Fights up close instead of shooting (dogs): runs at you at speedMul x the run speed and bites
+   * when within `range` px, every `interval` s. Bite wounds are in config.ts (dogs).
+   */
+  melee?: { range: number; interval: number; speedMul: number };
 }
 
 export const ENEMY_TYPES: Record<string, EnemyTypeData> = {
@@ -58,5 +63,24 @@ export const ENEMY_TYPES: Record<string, EnemyTypeData> = {
     fireIntervalMul: 5.5,
     extraSpread: 0.07,
     loseSightGrace: 0.8,
+  },
+  // Guard dogs (cartel sites): fast, sharp-eared, and they go straight for you. They bark when
+  // they find you, never take cover and never surrender: a beaten dog runs.
+  dog: {
+    id: 'dog',
+    sightRange: 300,
+    fov: (200 * Math.PI) / 180,
+    awarenessRate: 1.5,
+    reactionTime: 0.25,
+    turnSpeed: 9,
+    aimTolerance: 0.6,
+    fireIntervalMul: 1,
+    extraSpread: 0,
+    loseSightGrace: 1.5,
+    tactics: { warnChance: 1, shareIntel: false, cover: 0, dynamicCover: false, peek: false, squad: false },
+    nerve: { breakMul: 0.6, scaleMul: 0.3, surrenderMul: 0 },
+    tier: 'dog',
+    tierName: 'Guard dog',
+    melee: { range: 26, interval: 0.9, speedMul: 1.6 },
   },
 };

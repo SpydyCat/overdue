@@ -1,5 +1,6 @@
 // Shared state for anything that can be shot: the player, enemies and hostages. No Phaser here.
 import type { ArmorSet } from './armor';
+import type { ZoneDef } from './body';
 import type { Vec2 } from './movement';
 import { noWounds, type Wounds } from './wounds';
 
@@ -18,6 +19,8 @@ export interface Character {
   deathCause: string | null;
   swayPhase: number;
   stomachHits?: number; // gut shots that kill this one (default: config wounds.stomach.lethalHits)
+  /** A body other than the usual human one (a dog): its zones and their visible areas. */
+  zones?: { defs: readonly ZoneDef[]; areas: ReadonlyMap<string, number> };
 }
 
 export function makeCharacter(

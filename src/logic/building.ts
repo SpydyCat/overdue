@@ -36,6 +36,8 @@ export interface BuildingParams {
   sizes?: { small: number; medium: number };
   /** Chance each room gets a closet to stash a body in (0 or unset: none). */
   hideSpotChance?: number;
+  /** Guard dogs in the yard stay at least this many tiles from where you come in. */
+  dogSpawnClear?: number;
   /** Roads, lots and water around the building (unset: a plain yard). */
   site?: SiteParams;
 }
@@ -178,7 +180,7 @@ export function generateBuilding(
   };
   const uses = type ? [type.id, ...(type.prefabTypes ?? [])] : [];
   const prefabs = type ? allPrefabs.filter((pf) => pf.types.some((t) => uses.includes(t))) : allPrefabs;
-  const civ = { chance: type?.civilianChance ?? opts.civ?.chance ?? 0, count: opts.civ?.count ?? ([0, 0] as const) };
+  const civ = { chance: type?.civilianChance ?? opts.civ?.chance ?? 0, count: type?.civilianCount ?? opts.civ?.count ?? ([0, 0] as const) };
   const cols = layout.int(p.cols[0], p.cols[1]);
   const rows = layout.int(p.rows[0], p.rows[1]);
   const M = p.outdoorMargin;
@@ -433,7 +435,7 @@ export function generateBuilding(
   const xg = seed.params.includes('XGRD') && opts.extraGuards ? opts.extraGuards : null;
   const gRng = new Rng(deriveSeed(seed.base, `guards-${seed.difficulty}${xg ? '-XGRD' : ''}`));
   const capped = Math.min(diff.maxGuards ?? Infinity, Math.max(diff.minGuards, Math.round(rooms.length * diff.guardsPerRoom)));
-  const count = Math.round(capped * (xg?.mul ?? 1) * (opts.coop?.guardMul ?? 1)) + (xg?.add ?? 0);
+  const count = Math.round(capped * (xg?.mul ?? 1) * (opts.coop?.guardMul ?? 1) * (type?.guardMul ?? 1)) + (xg?.add ?? 0);
   const postsIn = (rs: PlacedRoom[]) => [
     ...gRng.shuffle(rs.flatMap((r) => r.guardSpots.map((t) => ({ t, room: r.id })))),
     ...gRng.shuffle(rs.flatMap((r) => r.floor.filter((t) => !nearDoor(t)).map((t) => ({ t, room: r.id })))),
@@ -457,7 +459,9 @@ export function generateBuilding(
   // Who they are comes from its own stream, so tier weights can change without moving anyone.
   if (diff.tiers) {
     const tRng = new Rng(deriveSeed(seed.base, `tiers-${seed.difficulty}`));
-    for (const g of guards) g.tier = pickTier(diff.tiers, tRng);
+    // Some places have their own people (the slums: all tweakers), or tougher ones (the cartel).
+    const shift = (t: EnemyTierId) => TIER_ORDER[Math.max(0, Math.min(TIER_ORDER.length - 1, TIER_ORDER.indexOf(t) + (type?.tierShift ?? 0)))];
+    for (const g of guards) g.tier = shift(pickTier(type?.tiers ?? diff.tiers, tRng));
     // Co-op toughens guards from a separate stream, so solo buildings stay exactly the same.
     if (opts.coop && opts.coop.tierUp > 0) {
       const up = new Rng(deriveSeed(seed.base, `coop-tiers-${seed.difficulty}`));
@@ -466,6 +470,43 @@ export function generateBuilding(
         if (up.next() < opts.coop.tierUp && i >= 0 && i < TIER_ORDER.length - 1) g.tier = TIER_ORDER[i + 1];
       }
     }
+  }
+
+  // ---- guard dogs: their own stream, after everyone else, so nobody else moves. About half are
+  // loose in the yard (never close to where you come in), the rest inside, mostly walking a beat.
+  if (type?.dogs) {
+    const dRng = new Rng(deriveSeed(seed.base, 'dogs'));
+    const n = dRng.int(type.dogs[0], type.dogs[1]);
+    const yardN = Math.floor(n / 2);
+    const bx0 = ox - 4;
+    const by0 = oy - 4;
+    const yard: Tile[] = [];
+    for (let y = Math.max(1, by0); y < Math.min(H - 1, oy + BH + 4); y++) {
+      for (let x = Math.max(1, bx0); x < Math.min(W - 1, ox + BW + 4); x++) {
+        if (grid[y][x] !== ',' || Math.hypot(x - spawn[0], y - spawn[1]) < (p.dogSpawnClear ?? 12)) continue;
+        yard.push([x, y]);
+      }
+    }
+    const inside = dRng.shuffle(rooms.flatMap((r) => plainFloor(r).map((t) => ({ t, room: r.id }))));
+    const yardSpots = dRng.shuffle(yard);
+    const dogs: GuardSpawn[] = [];
+    for (const t of yardSpots) {
+      if (dogs.length >= yardN) break;
+      if (taken.has(key(t))) continue;
+      taken.add(key(t));
+      const far = yardSpots.filter((u) => { const d = Math.hypot(u[0] - t[0], u[1] - t[1]); return d > 6 && d < 16; }); // a beat along one side
+      dogs.push({ tile: t, facing: dRng.pick([0, 90, 180, 270]), tier: 'dog', ...(far.length ? { route: [t, dRng.pick(far)] } : {}) });
+    }
+    for (const { t, room } of inside) {
+      if (dogs.length >= n) break;
+      if (taken.has(key(t))) continue;
+      taken.add(key(t));
+      const to = neighbours(room);
+      const dog: GuardSpawn = { tile: t, facing: dRng.pick([0, 90, 180, 270]), tier: 'dog' };
+      if (to.length && dRng.next() < 0.7) dog.route = [t, dRng.pick(plainFloor(rooms[dRng.pick(to)]))];
+      dogs.push(dog);
+    }
+    guards.push(...dogs);
   }
 
   grid[spawn[1]][spawn[0]] = 'P';

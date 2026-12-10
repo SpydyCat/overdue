@@ -86,6 +86,27 @@ export const FLOOR: Record<string, TileRef[]> = {
   'paint-shop': CONCRETE,
   'tool-room': CONCRETE,
   'ski-room': WOOD,
+  squat: CONCRETE,
+  'drug-den': CONCRETE,
+  shack: WOOD,
+  flophouse: CONCRETE,
+  'junk-yard': CONCRETE,
+  'dance-floor': TILE,
+  'club-bar': WOOD,
+  'vip-lounge': CARPET,
+  'dj-booth': TILE,
+  'coat-check': CARPET,
+  'club-corridor': TILE,
+  'rally-hall': WOOD,
+  backstage: CONCRETE,
+  'press-pen': CARPET,
+  'green-room': CARPET,
+  'security-post': TILE,
+  kennels: CONCRETE,
+  'counting-room': CARPET,
+  'cook-lab': PLATE,
+  courtyard: TILE,
+  'gun-room': CONCRETE,
 };
 export const FLOOR_DEFAULT = CONCRETE;
 /** Outside the building: packed dirt and gravel. */
@@ -142,6 +163,27 @@ export const FURNITURE: Record<string, FurnitureArt> = {
   'paint-shop': { pair: ['c:124', 'c:125'], single: ['d:202', 'd:220'] },
   'tool-room': CRATES,
   'ski-room': { single: ['d:216', 'd:217', 'd:223'] },
+  squat: { pair: ['d:229', 'd:230'], single: ['d:202', 'd:220', 'c:109'] }, // mattresses and junk
+  'drug-den': { single: ['d:223', 'd:224', 'd:202'] },
+  shack: { single: ['d:202', 'd:220', 'c:109'] },
+  flophouse: { pair: ['d:229', 'd:230'], single: ['d:216'] },
+  'junk-yard': CRATES,
+  'dance-floor': { single: ['d:224', 'd:222'] }, // speakers and pillars
+  'club-bar': { single: ['d:223', 'd:224'] },
+  'vip-lounge': { single: ['d:216', 'd:217', 'd:218'] },
+  'dj-booth': { single: ['d:223', 'd:224'] },
+  'coat-check': SHELVES,
+  'club-corridor': { single: ['d:222', 'd:224'] },
+  'rally-hall': { single: ['d:216', 'd:217', 'd:218'] }, // the stage and rows of chairs
+  backstage: CRATES,
+  'press-pen': { single: ['d:216', 'd:217'] },
+  'green-room': { single: ['d:216', 'd:217', 'd:218'] },
+  'security-post': DESKS,
+  kennels: { single: ['d:202', 'd:220'] },
+  'counting-room': DESKS,
+  'cook-lab': { single: ['d:223', 'd:224'] },
+  courtyard: { single: ['d:222', 'd:224'] },
+  'gun-room': SHELVES,
 };
 export const FURNITURE_DEFAULT: FurnitureArt = CRATES;
 

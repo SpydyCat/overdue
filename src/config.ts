@@ -50,6 +50,7 @@ export const CONFIG = {
       wage: { chest: 0x6b6f8a, stomach: 0x585b73, arm: 0x7c809c, leg: 0x2f3142, head: 0xc2a483 }, // grey security uniform
       grunt: { chest: 0xa8544a, stomach: 0x8c453d, arm: 0xb9746b, leg: 0x4f2a26, head: 0xc2a483 }, // rust fatigues
       merc: { chest: 0x3d4a3a, stomach: 0x323d30, arm: 0x4c5a48, leg: 0x1f251e, head: 0x2b2b2b }, // dark gear, helmet
+      dog: { chest: 0x6b4a2f, stomach: 0x5e4029, arm: 0x6b4a2f, leg: 0x3e2a1a, head: 0x4a3320 }, // brown coat
     } as Record<string, { chest: number; stomach: number; arm: number; leg: number; head: number }>,
     wounded: 0xff2a2a,
     dead: 0x55433f,
@@ -136,6 +137,18 @@ export const CONFIG = {
       { id: 'armL', kind: 'arm', layer: 2, shape: { type: 'rect', x: 6, y: -8.5, w: 12, h: 4 } },
       { id: 'armR', kind: 'arm', layer: 2, shape: { type: 'rect', x: 6, y: 8.5, w: 12, h: 4 } },
       { id: 'head', kind: 'head', layer: 3, shape: { type: 'circle', x: 0.5, y: 0, r: 4.5 } },
+    ],
+    /** A dog, nose along +x: four legs, a long belly (stomach), the chest behind the head. */
+    dogZones: [
+      { id: 'legFL', kind: 'leg', layer: 0, shape: { type: 'rect', x: 7, y: -6, w: 4, h: 5 } },
+      { id: 'legFR', kind: 'leg', layer: 0, shape: { type: 'rect', x: 7, y: 6, w: 4, h: 5 } },
+      { id: 'legBL', kind: 'leg', layer: 0, shape: { type: 'rect', x: -9, y: -6, w: 4, h: 5 } },
+      { id: 'legBR', kind: 'leg', layer: 0, shape: { type: 'rect', x: -9, y: 6, w: 4, h: 5 } },
+      { id: 'tail', kind: 'leg', layer: 0, shape: { type: 'rect', x: -16, y: 0, w: 6, h: 2 } },
+      { id: 'stomach', kind: 'stomach', layer: 1, shape: { type: 'ellipse', x: -3, y: 0, rx: 10, ry: 5.5 } },
+      { id: 'chest', kind: 'chest', layer: 1.5, shape: { type: 'ellipse', x: 4, y: 0, rx: 4.5, ry: 5 } },
+      { id: 'head', kind: 'head', layer: 3, shape: { type: 'circle', x: 11, y: 0, r: 4 } },
+      { id: 'snout', kind: 'head', layer: 3, shape: { type: 'rect', x: 16, y: 0, w: 5, h: 3 } },
     ],
     impactRadius: 2.5, // px, a zone is a candidate if it lies within this of the impact point
     impactScatter: 2, // px, random jitter on the impact point
@@ -234,6 +247,7 @@ export const CONFIG = {
     outdoorCover: [8, 16], // min, max pieces of cover (cars, bins) outside
     coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
     sizes: { small: 6, medium: 12 }, // cells: up to 6 is a Small building, up to 12 Medium, else Large
+    dogSpawnClear: 14, // tiles: guard dogs in the yard start at least this far from where you come in
     hideSpotChance: 0.5, // chance each room gets a closet (somewhere to stash a body), against a wall
     /** What is around the building (data/buildingTypes.ts, site). Sizes in tiles. */
     site: {
@@ -315,6 +329,19 @@ export const CONFIG = {
     cleanSuccess: 5, // job done without killing anyone
     min: -100,
     max: 100,
+  },
+
+  /** Guard dogs (data/enemies.ts dog, logic/dog.ts): bites, barking, and how many a site keeps. */
+  dogs: {
+    collisionRadius: 9,
+    stomachHits: 2, // gut shots that kill a dog
+    // Where a bite lands on you (relative weights): mostly arms and legs.
+    biteZones: { leg: 5, arm: 4, stomach: 1.2, chest: 0.4 } as Partial<Record<'leg' | 'arm' | 'stomach' | 'chest', number>>,
+    biteVelocity: 170, // armor that takes off at least this much stops a bite: any piece does (and wears down)
+    biteSeverity: 2,
+    biteBleed: 1.5,
+    barkEvery: 2.2, // s between barks while it hunts you
+    barkRadius: 9, // tiles: guards hear the barking and come to look
   },
 
   /** Civilians (logic/civilian.ts). Placed from the seed code, so the layout stays the same. */

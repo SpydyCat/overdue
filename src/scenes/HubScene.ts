@@ -455,8 +455,10 @@ export class HubScene extends WalkScene {
     const armorIds = tiers.length ? tiers.flatMap((t) => tierArmor(kit, ENEMY_TIERS[t])) : kit.armor;
     const best = armorIds.reduce((m, id) => Math.max(m, ARMOR_BY_ID[id].tier), 0);
     const civs = b.data.civilians?.length ? `, ${b.data.civilians.length} civs` : '';
+    const dogs = b.data.guards.filter((g) => g.tier === 'dog').length;
+    const men = b.data.guards.length - dogs;
     const who = tiers.length ? tierSummary(b.data.guards.map((g) => g.tier)) : [...new Set(guns)].join(', ');
-    return [`${b.data.guards.length} guards${civs}`, who, [...new Set(guns)].join(', '), best ? `armor up to T${best}` : 'no armor'];
+    return [`${men} guards${dogs ? `, ${dogs} dogs` : ''}${civs}`, who, [...new Set(guns)].join(', '), best ? `armor up to T${best}` : 'no armor'];
   }
 
   private select(i: number): void {

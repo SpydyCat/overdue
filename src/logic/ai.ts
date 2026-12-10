@@ -417,6 +417,7 @@ function lookAround(g: Guard, cfg: AiConfig, dt: number): void {
 /** Give up: run for it, or surrender (drops the weapon). */
 export function breakGuard(g: Guard, how: 'flee' | 'surrender', world: AiWorld): void {
   if (!g.char.alive || isBroken(g)) return;
+  if (g.type.melee) how = 'flee'; // a dog does not put its hands up
   setState(g, how);
   g.path = [];
   g.focus = null;
@@ -514,6 +515,31 @@ function fightFromCover(
   const v = moveTo(g, spot.peek, walk, world, cfg);
   faceToward(g, threat, g.type.turnSpeed, dt);
   return { velocity: v ?? STILL, fire: false };
+}
+
+/**
+ * A melee fighter (a dog) once alert: run at the target and bite when close (`fire` = a bite).
+ * Returns null on reaching your last known position without finding you (start searching).
+ */
+function chargeAndBite(g: Guard, target: { pos: Vec2; alive: boolean }, sees: boolean, world: AiWorld, cfg: AiConfig, dt: number, run: number): AiOutput | null {
+  const m = g.type.melee!;
+  if (sees && dist(g.char.pos, target.pos) <= m.range) {
+    faceToward(g, target.pos, g.type.turnSpeed, dt);
+    const bite = g.reaction >= g.type.reactionTime && g.cooldown <= 0;
+    if (bite) g.cooldown = m.interval;
+    return { velocity: STILL, fire: bite };
+  }
+  const goal = sees ? target.pos : g.lastKnown;
+  const v = goal ? moveTo(g, goal, run * m.speedMul, world, cfg) : null;
+  if (v) {
+    faceMovement(g, v, g.type.turnSpeed, dt);
+    return { velocity: v, fire: false };
+  }
+  if (sees) {
+    faceToward(g, target.pos, g.type.turnSpeed, dt);
+    return { velocity: STILL, fire: false };
+  }
+  return null;
 }
 
 export interface AiOutput {
@@ -647,6 +673,15 @@ export function updateGuard(
     }
 
     case 'alert': {
+      if (g.type.melee) {
+        const out = chargeAndBite(g, target, sees, world, cfg, dt, run);
+        if (out) return out;
+        setState(g, 'search');
+        g.focus = null;
+        g.searchTimer = cfg.searchDuration;
+        g.awareness = cfg.suspiciousThreshold;
+        return { velocity: STILL, fire: false };
+      }
       const t = tacticsOf(g);
       if (g.usesCover === null) g.usesCover = t.cover > 0 && !!world.findCover && world.rng.next() < t.cover;
       if (g.usesCover) {
