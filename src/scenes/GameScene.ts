@@ -77,7 +77,7 @@ import {
   type Mission,
 } from '../logic/mission';
 import { spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConfig, type RoundInfo } from '../logic/combat';
-import { hasLineOfSight, segmentCircle, segmentWallsT, toWorld } from '../logic/geometry';
+import { hasLineOfSight, pointInPolygon, segmentCircle, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
 import { stickAimPoint } from '../logic/input';
 import { KbMouse, PAD, PadReader, type PadButton, type PadKeyMap } from '../ui/controls';
@@ -93,7 +93,7 @@ import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
 import { SHEETS, WEAPON_ICON, WEAPON_SHEET } from '../data/art';
-import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings } from '../ui/look';
+import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings, type StaticLight } from '../ui/look';
 import { buildWorldArt, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
@@ -623,6 +623,15 @@ export class GameScene extends Phaser.Scene {
   protected seen = new Set<Character>(); // people you can see this frame
   protected revealAll = false; // the result screen shows everyone
   protected lightBrush!: Phaser.GameObjects.Graphics;
+  /** Blackout: guards' beams, clipped to what you could see if it were light (beam ∩ sight). */
+  protected beamBrush!: Phaser.GameObjects.Graphics;
+  protected sightBrush!: Phaser.GameObjects.Graphics;
+  protected beamRT!: Phaser.GameObjects.RenderTexture;
+  protected unseenRT!: Phaser.GameObjects.RenderTexture;
+  /** How lit each tile is for guards seeing you (0..1), from the room lights; null: no light map. */
+  protected lightGrid: Float32Array | null = null;
+  /** Muzzle flashes and blasts: they light whoever is in them for a moment. */
+  protected recentLights: { pos: Vec2; radius: number; until: number }[] = [];
   protected rainGfx: Phaser.GameObjects.Graphics | null = null;
   protected fxGfx!: Phaser.GameObjects.Graphics; // pulse outlines, thermal, decoys
   protected mapOpen = false;
@@ -717,6 +726,8 @@ export class GameScene extends Phaser.Scene {
     this.aborted = false;
     this.alarmSounded = false;
     this.darkRT = null;
+    this.lightGrid = null;
+    this.recentLights = [];
     this.seen = new Set();
     this.revealAll = false;
     this.rainGfx = null;
@@ -937,6 +948,11 @@ export class GameScene extends Phaser.Scene {
       }
       this.darkRT = this.add.renderTexture(0, 0, CONFIG.view.width, CONFIG.view.height).setOrigin(0).setScrollFactor(0).setDepth(980);
       this.lightBrush = this.make.graphics({}, false);
+      this.beamBrush = this.make.graphics({}, false);
+      this.sightBrush = this.make.graphics({}, false);
+      const { width: vw, height: vh } = CONFIG.view;
+      this.beamRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
+      this.unseenRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
     }
     if (params.includes('RAIN')) this.rainGfx = this.add.graphics().setScrollFactor(0).setDepth(979);
     setLoop('ambience', params.includes('RAIN') ? 'rain' : null);
@@ -1143,6 +1159,7 @@ export class GameScene extends Phaser.Scene {
         ),
       findPath: (from, to) => findPath(this.room, this.room.walls, ts, from, to, clearance),
       exitPoint: (from) => this.nearestExit(from),
+      lightAt: (p) => this.lightLevel(p),
       findCover: (from, threat, radius) =>
         findCover(from, threat, radius, {
           tileSize: ts,
@@ -2748,17 +2765,7 @@ export class GameScene extends Phaser.Scene {
       g.clear();
       g.fillStyle(0xffffff, 1);
       for (const p of this.inMission()) g.fillCircle(sx(p.char.pos.x), sy(p.char.pos.y), b.lightRadius * ts);
-      // Guards' flashlight beams: you see them sweep the rooms (light shows through the dark,
-      // so a beam behind a doorway warns you before the guard rounds the corner).
-      for (const e of this.enemies) {
-        const c = e.guard.char;
-        const fl = e.guard.flashlight;
-        if (!fl || !c.alive || c.downFor > 0 || e.guard.state === 'tied' || e.guard.escaped) continue;
-        const beam = this.beamFrom(c.pos, c.facing, fl.fov, fl.range);
-        g.fillStyle(0xffffff, 0.75);
-        g.fillPoints(beam.map((p) => ({ x: sx(p.x), y: sy(p.y) })), true);
-        g.fillStyle(0xffffff, 1);
-      }
+      this.revealGuardBeams(sx, sy, view);
       const heldBy = (p: PlayerSlot) => (p.char.armed ? (p.guns[p.hand] ?? null) : null);
       for (const p of this.inMission()) {
         if (!heldBy(p)?.stats.flashlight) continue;
@@ -2779,6 +2786,7 @@ export class GameScene extends Phaser.Scene {
       }
       this.darkFlashes = this.darkFlashes.filter((f) => (f.left -= dt * 1000) > 0);
       rt.erase(g);
+      if (this.beamsDrawn) rt.erase(this.beamRT);
       // Thermal sight shows everyone through the dark.
       if (this.inMission().some((p) => heldBy(p)?.stats.thermal)) {
         for (const c of this.allCharacters()) {
@@ -4259,7 +4267,7 @@ export class GameScene extends Phaser.Scene {
       for (const e of this.enemies) {
         const c = e.guard.char;
         if (!c.alive || e.guard.state === 'alert' || Math.hypot(c.pos.x - dot.x, c.pos.y - dot.y) > seen) continue;
-        if (!guardCanSee(e.guard, dot, this.world, CONFIG.ai)) continue;
+        if (!guardCanSee(e.guard, dot, this.world, CONFIG.ai, 1)) continue; // the dot is a light
         hearNoise(e.guard, { pos: { ...o }, radius: Infinity, source: 'player' }, CONFIG.ai);
       }
     }
@@ -4455,7 +4463,8 @@ export class GameScene extends Phaser.Scene {
       ? `${name} ${g.stats.caliber.name} ${AMMO_VARIANTS[g.stats.ammo].short}  ${g.gun.mag}${g.gun.spare ? `+${g.gun.spare}` : ''}/${g.gun.reserve}` +
         `  ${firingMode(g.gun, g.stats).toUpperCase()}${g.gun.reloading > 0 ? '  RELOADING' : g.gun.readyLeft > 0 ? '  raising' : ''}`
       : `${name}: DROPPED  [walk over it]`;
-    const move = this.sprinting ? 'sprint' : this.sneaking ? 'sneak' : 'walk';
+    const shadow = (this.lightGrid || this.darkRT) && this.lightLevel(this.player.pos) < CONFIG.look.lighting.seen.shadowBelow;
+    const move = `${this.sprinting ? 'sprint' : this.sneaking ? 'sneak' : 'walk'}${shadow ? ' (in shadow)' : ''}`;
     const armor = Object.entries(this.player.armor)
       .map(([zone, a]) => `${zone[0].toUpperCase()}${ARMOR_BY_ID[a!.id]?.tier ?? "?"}${a!.durability > 0 ? `(${a!.durability}/${a!.max})` : '(broken)'}`)
       .join(' ');
@@ -4663,6 +4672,7 @@ export class GameScene extends Phaser.Scene {
       });
       const occluders = this.room.walls.filter((w) => !owner(w.x + w.w / 2, w.y + w.h / 2));
       const lights = staticLights(building, this.seed.base, occluders, isFloor);
+      this.buildLightGrid(lights);
       this.lightMap = new LightMap(
         this,
         { width: this.room.widthPx, height: this.room.heightPx },
@@ -4681,6 +4691,92 @@ export class GameScene extends Phaser.Scene {
     split();
     this.events.on(Phaser.Scenes.Events.PRE_RENDER, split);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.PRE_RENDER, split));
+  }
+
+  protected beamsDrawn = false;
+
+  /**
+   * Guards' flashlight beams in a blackout: you see them sweep the rooms, but only the lit floor
+   * you have a line of sight to (within your normal view, as if the lights were on). A beam
+   * round a corner or behind a closed door stays hidden. Leaves the result in beamRT.
+   */
+  protected revealGuardBeams(sx: (x: number) => number, sy: (y: number) => number, view: Phaser.Geom.Rectangle): void {
+    const bg = this.beamBrush;
+    bg.clear();
+    bg.fillStyle(0xffffff, 0.75);
+    let any = false;
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      const fl = e.guard.flashlight;
+      if (!fl || !c.alive || c.downFor > 0 || e.guard.state === 'tied' || e.guard.escaped) continue;
+      // Skip beams that cannot reach the screen.
+      if (c.pos.x + fl.range < view.x || c.pos.x - fl.range > view.right || c.pos.y + fl.range < view.y || c.pos.y - fl.range > view.bottom) continue;
+      const beam = this.beamFrom(c.pos, c.facing, fl.fov, fl.range);
+      bg.fillPoints(beam.map((p) => ({ x: sx(p.x), y: sy(p.y) })), true);
+      any = true;
+    }
+    this.beamsDrawn = any;
+    if (!any) return;
+    // Where each of you could see if it were light: your cone and the ring around you, cut by walls.
+    const v = CONFIG.vision;
+    const ts = CONFIG.tileSize;
+    const sg = this.sightBrush;
+    sg.clear();
+    sg.fillStyle(0xffffff, 1);
+    for (const p of this.inMission()) {
+      const cfg: VisionConfig = { fov: (v.fov * Math.PI) / 180, range: v.range * ts, nearRadius: v.nearRadius * ts, rayStep: (v.rayStepDeg * Math.PI) / 180 };
+      const poly = visionPolygon(p.char.pos, p.char.facing, cfg, nearbyBlockers(p.char.pos, cfg.range + ts, this.blockers));
+      sg.fillPoints(poly.map((q) => ({ x: sx(q.x), y: sy(q.y) })), true);
+    }
+    // beams minus (everything minus sight) = beams within sight
+    this.unseenRT.clear().fill(0xffffff, 1).erase(sg);
+    this.beamRT.clear().draw(bg).erase(this.unseenRT);
+  }
+
+  /**
+   * How lit a spot is for guards trying to see you there, 0..1: the room lights (or moonlight
+   * outside), a blackout's gloom, a lit flashlight in your hands, a muzzle flash or blast.
+   */
+  protected lightLevel(p: Vec2): number {
+    const L = CONFIG.look.lighting.seen;
+    const ts = CONFIG.tileSize;
+    for (const pl of this.players) {
+      if (!pl.char.alive || !pl.char.armed || !pl.guns[pl.hand]?.stats.flashlight) continue;
+      if (Math.hypot(pl.char.pos.x - p.x, pl.char.pos.y - p.y) < ts) return L.flashlight;
+    }
+    let v: number;
+    if (this.darkRT) v = CONFIG.modifiers.blackout.ambientLight;
+    else if (this.lightGrid) {
+      const c = Math.floor(p.x / ts);
+      const r = Math.floor(p.y / ts);
+      v = c >= 0 && r >= 0 && c < this.room.cols && r < this.room.rows ? this.lightGrid[r * this.room.cols + c] : L.outdoor;
+    } else return 1;
+    if (this.recentLights.length) {
+      this.recentLights = this.recentLights.filter((f) => f.until > this.elapsed);
+      for (const f of this.recentLights) if (Math.hypot(f.pos.x - p.x, f.pos.y - p.y) <= f.radius) return 1;
+    }
+    return v;
+  }
+
+  /** The light grid: ambient indoors or outside, brightened under each working light (cut by walls). */
+  protected buildLightGrid(lights: StaticLight[]): void {
+    const L = CONFIG.look.lighting.seen;
+    const ts = CONFIG.tileSize;
+    const { cols, rows } = this.room;
+    const grid = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const p = { x: (c + 0.5) * ts, y: (r + 0.5) * ts };
+        let v: number = this.room.isOutdoors(c, r) ? L.outdoor : L.indoor;
+        for (const l of lights) {
+          const d = Math.hypot(l.pos.x - p.x, l.pos.y - p.y);
+          if (d >= l.radius || !pointInPolygon(p, l.poly)) continue;
+          v = Math.max(v, Math.min(L.lamp, 1.5 * (1 - d / l.radius)));
+        }
+        grid[r * cols + c] = v;
+      }
+    }
+    this.lightGrid = grid;
   }
 
   /** A flashlight cone from `o`, cut off by walls and closed doors: `o` first, then the far edge. */
@@ -4705,6 +4801,7 @@ export class GameScene extends Phaser.Scene {
   /** A short-lived light: into the light map, or through the blackout darkness. */
   protected flashLight(p: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
     this.rec(['li', r1(p.x), r1(p.y), r1(radius), alpha, ms, color]);
+    this.recentLights.push({ pos: { ...p }, radius, until: this.elapsed + ms / 1000 + 0.25 });
     if (this.lightMap) this.lightMap.flash(p, radius, alpha, ms, color);
     else if (this.darkRT) this.darkFlashes.push({ pos: { ...p }, radius: radius * 0.8, ms, left: ms });
   }

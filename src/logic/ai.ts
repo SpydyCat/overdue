@@ -18,6 +18,11 @@ export interface AiConfig {
   awarenessDecay: number;
   suspiciousThreshold: number;
   heightenedRateMul: number;
+  /**
+   * Seeing in the dark: at no light a guard sees `sightMin` of its range and notices you at
+   * `awarenessMin` of its rate; fully lit, both are whole. Unset: light makes no difference.
+   */
+  dark?: { sightMin: number; awarenessMin: number };
   walkSpeed: number;
   runSpeed: number;
   calmTurnSpeed: number;
@@ -62,6 +67,8 @@ export interface AiWorld {
   randomFloorNear(centre: Vec2, radius: number): Vec2 | null;
   /** Cover from `threat` near `from` (within `radius`), or null. Optional: no cover without it. */
   findCover?(from: Vec2, threat: Vec2, radius: number): CoverSpot | null;
+  /** How lit a spot is, 0 (pitch dark) to 1 (well lit). Unset: everywhere is lit. */
+  lightAt?(p: Vec2): number;
   rng: Rng;
 }
 
@@ -187,13 +194,34 @@ export function lineOfFireClear(from: Vec2, to: Vec2, others: readonly Vec2[], m
   return true;
 }
 
-/** Can this guard see `target` right now: in cone (or very close) and not behind a wall. */
-export function guardCanSee(g: Guard, target: Vec2, world: AiWorld, cfg: AiConfig): boolean {
+/**
+ * How lit `target` is to this guard, 0..1: its own flashlight beam, or standing right beside it,
+ * shows you whatever the room is like.
+ */
+export function targetLight(g: Guard, target: Vec2, world: AiWorld, cfg: AiConfig): number {
+  if (!world.lightAt || dist(g.char.pos, target) <= cfg.closeSenseRadius) return 1;
+  const fl = g.flashlight;
+  if (fl && inVisionCone(g.char.pos, g.char.facing, target, fl.fov, fl.range)) return 1;
+  return Math.max(0, Math.min(1, world.lightAt(target)));
+}
+
+/** A multiplier that runs from `min` in the dark to 1 in full light. */
+export const darkMul = (light: number, min: number) => min + (1 - min) * light;
+
+/**
+ * Can this guard see `target` right now: in cone (or very close) and not behind a wall. In the
+ * dark the cone reaches less far (`light` overrides how lit the target is, e.g. a laser dot is a light).
+ */
+export function guardCanSee(g: Guard, target: Vec2, world: AiWorld, cfg: AiConfig, light?: number): boolean {
   const d = dist(g.char.pos, target);
   const near = d <= cfg.closeSenseRadius;
-  const inSight = inVisionCone(g.char.pos, g.char.facing, target, g.type.fov, g.type.sightRange);
   const fl = g.flashlight;
   const inBeam = !!fl && inVisionCone(g.char.pos, g.char.facing, target, fl.fov, fl.range);
+  let inSight = !near && !inBeam && inVisionCone(g.char.pos, g.char.facing, target, g.type.fov, g.type.sightRange);
+  if (inSight && cfg.dark) {
+    const range = g.type.sightRange * darkMul(light ?? targetLight(g, target, world, cfg), cfg.dark.sightMin);
+    inSight = d <= range;
+  }
   if (!near && !inSight && !inBeam) return false;
   return world.los(g.char.pos, target);
 }
@@ -552,7 +580,9 @@ export function updateGuard(
       const d = dist(g.char.pos, target.pos);
       const near = 1 + cfg.awarenessNearBonus * Math.max(0, 1 - d / g.type.sightRange);
       const heightened = g.state === 'suspicious' || g.state === 'search' ? cfg.heightenedRateMul : 1;
-      g.awareness = Math.min(1, g.awareness + g.type.awarenessRate * near * heightened * dt);
+      // In the dark a shape takes longer to make out.
+      const dim = cfg.dark ? darkMul(targetLight(g, target.pos, world, cfg), cfg.dark.awarenessMin) : 1;
+      g.awareness = Math.min(1, g.awareness + g.type.awarenessRate * near * heightened * dim * dt);
       if (g.awareness >= 1) makeAlert(g, target.pos, true);
       else if (g.awareness >= cfg.suspiciousThreshold || g.state === 'suspicious') makeSuspicious(g, target.pos, cfg);
     }

@@ -99,3 +99,14 @@ export function turnToward(from: number, to: number, maxStep: number): number {
   if (Math.abs(d) <= maxStep) return to;
   return wrapAngle(from + Math.sign(d) * maxStep);
 }
+
+/** Is `p` inside the polygon (even-odd rule)? */
+export function pointInPolygon(p: Vec2, poly: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}

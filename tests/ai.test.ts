@@ -207,3 +207,35 @@ describe('patrol', () => {
     expect(g.char.pos.x).toBeLessThan(150); // heading back
   });
 });
+
+describe('seeing in the dark', () => {
+  const lit = (level: number): AiWorld => ({ ...openWorld(), lightAt: () => level });
+  const far = () => ({ x: type.sightRange * 0.8, y: 0 }); // in the cone, near the edge of sight
+
+  it('a guard sees less far into the dark', () => {
+    expect(guardCanSee(guardAt({ x: 0, y: 0 }), far(), lit(1), AI)).toBe(true);
+    expect(guardCanSee(guardAt({ x: 0, y: 0 }), far(), lit(0), AI)).toBe(false);
+    // close in, the dark does not hide you
+    expect(guardCanSee(guardAt({ x: 0, y: 0 }), { x: type.sightRange * 0.3, y: 0 }, lit(0), AI)).toBe(true);
+  });
+
+  it('a guard takes longer to notice you in the dark', () => {
+    const target = { pos: { x: type.sightRange * 0.3, y: 0 }, alive: true };
+    const bright = guardAt({ x: 0, y: 0 });
+    const dim = guardAt({ x: 0, y: 0 });
+    run(bright, target, 0.2, lit(1));
+    run(dim, target, 0.2, lit(0));
+    expect(dim.awareness).toBeGreaterThan(0);
+    expect(dim.awareness).toBeLessThan(bright.awareness * 0.6);
+  });
+
+  it("the guard's own flashlight beam lights you up", () => {
+    const g = guardAt({ x: 0, y: 0 });
+    g.flashlight = { fov: (40 * Math.PI) / 180, range: type.sightRange };
+    expect(guardCanSee(g, far(), lit(0), AI)).toBe(true);
+  });
+
+  it('a lit spot (a laser dot) can be passed in as fully lit', () => {
+    expect(guardCanSee(guardAt({ x: 0, y: 0 }), far(), lit(0), AI, 1)).toBe(true);
+  });
+});

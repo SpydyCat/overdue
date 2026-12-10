@@ -110,6 +110,14 @@ export const CONFIG = {
       flashlight: { range: 9, fov: 0.7, alpha: 0.8 }, // tiles, radians
       muzzle: { radius: 4, alpha: 0.9, ms: 70 }, // tiles: a shot lights the room for a moment
       blast: { radius: 9, alpha: 1, ms: 350 },
+      /** How lit a spot counts as for guards seeing you (0..1), see ai.dark. */
+      seen: {
+        indoor: 0.15, // a room with its lights off
+        outdoor: 0.55, // moonlight
+        lamp: 1.0, // under a light, fading to nothing at its edge
+        flashlight: 1.0, // holding a lit flashlight
+        shadowBelow: 0.4, // the HUD says you are in shadow below this
+      },
     },
   },
 
@@ -165,6 +173,9 @@ export const CONFIG = {
     awarenessDecay: 0.2, // per second when not seeing you
     suspiciousThreshold: 0.3, // awareness at which a calm guard comes to look
     heightenedRateMul: 1.6, // awareness builds faster while suspicious or searching
+    // Seeing in the dark (light comes from GameScene: lamps, moonlight, flashlights, muzzle flashes).
+    // Pitch dark: guards see this share of their range and notice you this much slower.
+    dark: { sightMin: 0.45, awarenessMin: 0.35 },
     walkSpeed: 75, // px/s calm and investigating
     runSpeed: 150, // px/s alert or searching
     calmTurnSpeed: 3.5, // rad/s
@@ -386,6 +397,7 @@ export const CONFIG = {
       flashlightSpot: 8, // tiles: guards spot you this far if your flashlight is on
       flashlightReach: 9, // tiles you see along your flashlight
       noNightSightSpread: 0.25, // spread penalty in the dark without night sights or a light
+      ambientLight: 0.6, // how lit you count as in a blackout, away from any light (guards' range is cut by sightMul too)
     },
     rain: { footstepMul: 1.5 },
     time: { base: 100, perRoom: 12 }, // seconds
