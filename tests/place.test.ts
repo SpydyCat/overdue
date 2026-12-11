@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { distToRect, parsePlace, stationInReach } from '../src/logic/place';
-import { FLAT_LAYOUT, FLAT_STATIONS, TOWN_LAYOUT, TOWN_STATIONS } from '../src/data/places';
+import { FLAT_LAYOUT, FLAT_STATIONS } from '../src/data/places';
 
 const T = 32;
 
@@ -35,8 +35,8 @@ describe('walkable places', () => {
     expect(distToRect({ x: 5, y: 5 }, { x: 0, y: 0, w: 10, h: 10 })).toBe(0);
   });
 
-  it('the flat and Redwell parse, every station is placed and reachable from the spawn', () => {
-    for (const [rows, defs] of [[FLAT_LAYOUT, FLAT_STATIONS], [TOWN_LAYOUT, TOWN_STATIONS]] as const) {
+  it('the flat parses, every station is placed and reachable from the spawn', () => {
+    for (const [rows, defs] of [[FLAT_LAYOUT, FLAT_STATIONS]] as const) {
       const m = parsePlace(rows, defs, T);
       expect(m.stations.map((s) => s.id).sort()).toEqual(defs.map((d) => d.id).sort());
       // Flood fill the walkable tiles from the spawn; each station must touch one of them.

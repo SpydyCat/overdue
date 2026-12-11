@@ -36,7 +36,7 @@ A gun's final stats are the baseline, plus the caliber and ammo variant, plus ev
 
 **The bare gun** is a 0.6 kg receiver: Spread 5.0 from a 4.5 in barrel (longer barrels tighten it), Recoil 2.0 and Sway 1.5 with a fixed stock (+20% each with no stock), Flash 10 tiles, Settle 0.15 s, and 280 RPM for semi-auto on select-fire actions. Weight is the receiver, the barrel (kg per inch from its profile) and every part; the chambering kit carries most of it, because a rifle round needs a bigger bolt and receiver than a pistol round.
 
-**One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with its standard barrel cut to 4.5 in, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`), and the desert trader sells it as "Gun" to be built up at the gunsmith.
+**One base gun.** Every gun in the game, yours, the enemies' and the trader's, is the same base gun with parts swapped: a plain semi-auto 9mm with its standard barrel cut to 4.5 in, no stock, a standard grip and a 15-round magazine. Enemy guns are written as recipes on it (`src/data/enemyLoadouts.ts`).
 
 **Starting gun.** A new run carries one gun: the pistol build below (the base gun) in the primary slot, with 100 rounds of 9mm FMJ. The secondary slot is locked. Buying it at the workbench ($500, `CONFIG.shop.secondarySlot`) puts a second pistol build in it, and nothing else. The three parts the rifle needs beyond the pistol's (the 5.56x45mm chamber $200, the fixed standard stock $100 and the Standard 30 magazine $40) are sold at the workbench like any other part, slot or not: $340 turns either gun into the rifle below, and 5.56 ammo is bought separately. Runs saved before the slot existed keep both guns and those parts. Single maps from the menu and the firing range still give a rifle primary and a pistol secondary.
 
@@ -335,7 +335,7 @@ Cosmetics change appearance only and never affect stats. Bought once, they can b
 | Wraps | Grip tape, handguard wrap in any color, magazine pull-tabs, coloured base plate | $5 to $15 |
 | Wear | Factory fresh or worn edges | $0 |
 
-**Old saves.** Runs, presets, range builds and extraction stashes from before the rifle and pistol became one gun load with the rifle as the primary and the pistol as the secondary; every old part becomes the shared part that replaced it (a pistol brace becomes the Brace stock, pistol sights become optics, the rifle's underbarrel laser and light move to the rail).
+**Old saves.** Runs, presets and range builds from before the rifle and pistol became one gun load with the rifle as the primary and the pistol as the secondary; every old part becomes the shared part that replaced it (a pistol brace becomes the Brace stock, pistol sights become optics, the rifle's underbarrel laser and light move to the rail).
 
 ## Armor rules
 

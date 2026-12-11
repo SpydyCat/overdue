@@ -221,8 +221,8 @@ export const STARTER_RECIPES: Record<StarterGun, GunRecipe> = {
 };
 
 /**
- * Starter parts a new run does not own: the rifle parts. They are sold at the workbench (and are
- * always on hand in a desert raid, like every starter part). A new run carries only the pistol.
+ * Starter parts a new run does not own: the rifle parts. They are sold at the workbench. A new run
+ * carries only the pistol.
  */
 export const NOT_STARTING_PARTS: readonly string[] = ['ch_556', 'stk_fixed', 'mag_30'];
 

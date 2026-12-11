@@ -1,4 +1,4 @@
-// Walkable places between missions (the flat in survival mode, Redwell in extraction mode), as pure
+// Walkable places between missions (the flat), as pure
 // data: an ASCII layout becomes wall rectangles, a spawn point and stations you can walk up to and
 // use. No Phaser here, so it can be tested without the canvas.
 import type { Rect } from './room';

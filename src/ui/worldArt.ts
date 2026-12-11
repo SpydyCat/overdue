@@ -71,7 +71,7 @@ export interface WorldArt {
   shadows: Phaser.GameObjects.Graphics;
 }
 
-/** Raids swap in their own desert sheet and sand tiles. */
+/** Optional swaps: another texture for the desert sheet, other ground tiles. */
 export interface ArtOptions {
   desertKey?: string;
   ground?: TileRef[];

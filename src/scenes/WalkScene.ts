@@ -1,4 +1,4 @@
-// The base for the walkable places between missions (your flat, Redwell): tiles from an ASCII layout
+// The base for the walkable places between missions (your flat): tiles from an ASCII layout
 // (logic/place.ts), you walking around with WASD, and stations that light up when you are next to
 // them. E (or a click on a lit station) uses it; the scene that extends this decides what that does.
 // Rendering only: the layout, reach and movement maths are pure functions.
@@ -25,7 +25,7 @@ export interface PlaceLook {
   /** '=' indoors and '~' outdoors. */
   furniture?: TileRef[];
   scenery?: TileRef[];
-  /** Use this texture for the desert sheet (Redwell keeps the raid's warm sand). */
+  /** Use this texture for the desert sheet instead of the graded one. */
   desertKey?: string;
   groundTint?: number;
   /** Flat colours if the art sheets did not load. */

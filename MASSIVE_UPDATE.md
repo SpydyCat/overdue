@@ -1,0 +1,123 @@
+# MASSIVE_UPDATE.md: what could be added to Overdue
+
+A full list of what could go into a big update, grouped by area. The milestones marked **U1 to U8** are being built in this update, in order; everything else is the backlog to choose from later. Placeholder art made along the way is logged in `ART_NEEDED.md`.
+
+Status: **Built** = in the game, **Planned** = being built in this update, **Backlog** = not started.
+
+## Milestones in this update
+
+| Milestone | Status | What it adds |
+| --- | --- | --- |
+| U1: Cut extraction mode | Built | The desert extraction mode (Redwell, raids, loot) is removed: menu entry, scenes, logic, data, tests and docs. Survival Mode is the game. |
+| U2: Rent-day reckoning | Planned | When the last job before rent leaves you short, you get one evening to find the money before eviction: borrow from the loan shark or pawn your gear (parts, armor, gadgets, ammo, upgrades), then pay or give up. |
+| U3: New enemies | Planned | Riot shield guards (a ballistic shield covers their front: flank them, flash them or hit what sticks out), heavies (full heavy armor, a machine gun, slow, never break), marksmen (long sight, a laser that shows where they aim) and security cameras (a sweeping cone that calls the alarm; shoot them out or loop them from the security room). |
+| U4: Breaching | Planned | Locked doors. Pick a lock (quiet, slow), kick it (the door-kick upgrade) or blow it with a new door charge gadget (loud, stuns everyone behind it). Keycards on some guards open a security door. |
+| U5: New maps | Planned | Three new building types: Hospital (wards, an operating theatre, a pharmacy and a morgue, full of patients), Casino (a gaming floor, a cashier cage, a vault and a camera room) and Docks (container stacks in a big yard, sheds and a harbour office, at night by the water). |
+| U6: PvP mode | Planned | Rivals: 2 to 4 players fight each other in a generated building, online or on one screen. Free-for-all or teams, rounds, a score to win, optional guards that shoot at everyone. |
+| U7: Economy rebalance | Planned | Prices, pay and rent re-tuned around everything above (new enemies, gadgets, the reckoning), checked with the economy simulator. |
+| U8: Art log | Planned | Every placeholder made for U1 to U7, and every existing asset that feels out of place, listed in `ART_NEEDED.md` with what to look for. |
+
+## New maps (building types)
+
+| Building | Rooms and features | Status |
+| --- | --- | --- |
+| Hospital | Wards of beds with patients, a nurses' station, an operating theatre, a pharmacy (stealable drugs), a morgue with drawers to hide bodies in | Planned (U5) |
+| Casino | A gaming floor (tables, slot rows), a cashier cage, a counting room, a vault, a camera room, lots of guests | Planned (U5) |
+| Docks | Container stacks in a large yard (a maze outside), sheds, a crane office, water on one side | Planned (U5) |
+| Bank | A public hall, offices, a vault behind a timed door; robbery jobs with a getaway window | Backlog |
+| Prison | Cell blocks, a yard, guard towers, an infirmary; break someone out | Backlog |
+| Parking garage | Several floors joined by ramps (the first multi-level map), cars as cover | Backlog |
+| Construction site | Scaffolding, half-built walls you can see through, cranes, open floors | Backlog |
+| Airfield hangar | A hangar with a plane, a control tower, a fuel depot; big open sight lines | Backlog |
+| Train yard | Rows of wagons to slip between, a signal box, a moving train that blocks lanes | Backlog |
+| Embassy | Gated grounds, strict security, diplomatic guards who must not be killed | Backlog |
+| Penthouse | A tall tower's top floor; arrive by the roof or the service lift | Backlog |
+| Underground fight club | A basement ring with a loud crowd that hides gunshots | Backlog |
+| Data centre | Server aisles, cold rooms, a security office; heavy camera coverage | Backlog |
+| Rooftops | Linked roofs between buildings; jump gaps, snipers | Backlog |
+| Sewers | Tight tunnels that link to several buildings' basements | Backlog |
+| Weather and time | Fog (short sight for everyone), snowstorm (slow, quiet), dawn jobs (light rises during the mission) | Backlog |
+
+## New enemies
+
+| Enemy | How it fights, how you beat it | Status |
+| --- | --- | --- |
+| Riot shield guard | A ballistic shield covers the front; pushes slowly and covers allies. Flank it, flash it, or hit what sticks out | Planned (U3) |
+| Heavy | Heavy armor everywhere, a machine gun, slow, never flees or surrenders. AP rounds, explosives or the head | Planned (U3) |
+| Marksman | Very long sight along a long room or the yard, a visible laser shows where it aims, slow to switch targets | Planned (U3) |
+| Security camera | A fixed, sweeping cone; seeing you for a moment calls the alarm. Shoot it out (noise, and guards check it) or loop the cameras at the security post | Planned (U3) |
+| Undercover guard | Looks like a civilian until alerted, then draws a pistol | Backlog |
+| Medic | Revives a downed colleague unless you get there first | Backlog |
+| Officer | Radios orders: while alive, alerted guards flank and coordinate better; kill or tie him and they fall apart | Backlog |
+| Breacher | Kicks in doors and throws flashbangs into the room you are in | Backlog |
+| K9 handler | Walks a dog on a lead; the dog finds you by scent trail | Backlog |
+| Drone | A small flying camera that patrols outside; shoot it down (loud) | Backlog |
+| Rival contractor | Another hired gun on the same job: fast, smart, takes the objective if you are slow | Backlog |
+| Bodyguard detail | Two or three guards who stay glued to the target and shield it | Backlog |
+| Police response | After a long loud alarm, police arrive at the yard edge; leave before they cordon it | Backlog |
+| Armed civilians | A modifier: some civilians carry and will shoot back | Backlog |
+
+## New mechanics
+
+| Mechanic | What it does | Status |
+| --- | --- | --- |
+| Rent-day reckoning | One last chance on rent day: borrow or pawn to cover the gap | Planned (U2) |
+| Locked doors and lockpicks | Pick (quiet, slow), kick or charge a locked door | Planned (U4) |
+| Door charge gadget | Blows a door off its hinges and stuns everyone just behind it | Planned (U4) |
+| Keycards | Some guards carry a card that opens a security door | Planned (U4) |
+| Security cameras and the camera room | Cameras call the alarm; loop them from the security post | Planned (U3) |
+| Kidnap objective | Subdue the target, tie him and drag him to the van | Backlog (was N3) |
+| Safe objective | Find the code on a guard or desk, or drill the safe (loud, slow) | Backlog (was N3) |
+| The Broker | From day 15, private jobs with strict terms and big pay (was N4) | Backlog |
+| Disguises | Take a guard's uniform: guards see you later unless they are close or you run | Backlog |
+| Vents and crawlspaces | Slow, quiet routes between rooms | Backlog |
+| Power box | Cut the lights yourself (a blackout on demand) at the fuse box | Backlog |
+| Alarm panel | Guards run to a panel to raise a full alarm; intercept them | Backlog |
+| Throwables you find | Bottles and bricks to throw as a noise lure | Backlog |
+| Leaning and peeking | Peek round a corner or under a door without stepping out | Backlog |
+| Suppressive fire | Sustained fire pins guards in cover and lowers their aim | Backlog |
+| Body armor damage | Plates crack visibly; armor can be patched in the field | Backlog |
+| Getaway driver | Pay extra for a closer extraction point that leaves after a timer | Backlog |
+| Intel phone | Read a guard's phone for patrol routes or the target's location | Backlog |
+| Hostage taking | Grab a guard as a human shield | Backlog |
+| Dynamic events | A delivery truck arrives, a shift change, a fire alarm, a power cut mid-mission | Backlog |
+| Tutorial job | A hand-made first job that teaches the systems (was N5) | Backlog |
+
+## PvP and multiplayer
+
+| Feature | What it does | Status |
+| --- | --- | --- |
+| Rivals: free-for-all | 2 to 4 players in a generated building, last one standing wins the round | Planned (U6) |
+| Rivals: teams | 2 v 2 (or 1 v 1 v ...), same rules, team colours | Planned (U6) |
+| Rivals: guards on or off | Guards that shoot at everyone, for a messier fight | Planned (U6) |
+| Rivals online and local | Works over the host relay (each player their own camera) and on one screen | Planned (U6) |
+| Contract race | Two teams, one contract: first to finish the objective and extract wins | Backlog |
+| Defend the building | One team guards an objective, the other breaks in; swap sides | Backlog |
+| Bounty | One player is the mark; the others are paid to hit them | Backlog |
+| Ranked rooms and a leaderboard | Rating per account on the server | Backlog |
+| Spectator mode | Dead players watch a living one until the round ends | Planned (U6, follows a living player) |
+| Saved co-op runs online | Shared hub and runs over the network (MULTIPLAYER.md MP5) | Backlog |
+| Authoritative server | The server runs the mission so the host can leave (MP0) | Backlog |
+
+## Economy and progression
+
+| Feature | What it does | Status |
+| --- | --- | --- |
+| Rebalance for this update | Re-tune pay, prices and rent around the new content | Planned (U7) |
+| Apartment upgrades | Better locks (fewer home hits), a training room, a safe for cash | Backlog |
+| Move house | A cheaper flat in a rough area (more home hits) or a better one (perks) | Backlog |
+| Side income | Sell intel, fence stolen goods from jobs | Backlog |
+| Insurance | Pay weekly; dying on a job pays a lump sum to continue a run once | Backlog |
+| Black market days | Rare stock with discounts on certain days | Backlog |
+| Contacts | Recurring characters who offer discounts or tips as reputation rises | Backlog |
+| Run modifiers | Hard mode (rent grows faster), Iron mode (no loans), Daily challenge rules | Backlog |
+
+## Presentation and quality of life
+
+| Feature | What it does | Status |
+| --- | --- | --- |
+| Final art | Replace every placeholder in `ART_NEEDED.md` | Backlog |
+| Music | A quiet stealth track that turns loud when the alarm goes | Backlog |
+| Mission replays | Watch the last mission from above with everyone's paths | Backlog |
+| Accessibility | Colour-blind palettes for tiers and teams, text size, hold-to-toggle | Backlog |
+| Steam Deck and controller-first menus | Every menu fully usable with a pad | Backlog |

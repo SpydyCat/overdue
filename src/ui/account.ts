@@ -10,7 +10,7 @@ import { CONFIG } from '../config';
 const ACCOUNT_KEY = 'overdue.account';
 const DIRTY_KEY = 'overdue.account.dirty';
 /** Local-storage keys that belong to the account: survival run, best score, desert run, sound. */
-export const SYNCED_KEYS = ['overdue.run', 'overdue.best', 'overdue.extraction', 'overdue.muted'] as const;
+export const SYNCED_KEYS = ['overdue.run', 'overdue.best', 'overdue.muted'] as const;
 
 export interface AccountInfo {
   name: string;

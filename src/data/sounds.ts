@@ -29,13 +29,7 @@ export type SoundId =
   | 'paper'
   | 'latch'
   | 'gear'
-  | 'pickup_gun'
-  // desert extraction (EXTRACTION.md): no verified CC0 recordings yet, so these log a warning
-  | 'heat_warning'
-  | 'wind'
-  | 'sandstorm'
-  | 'clinic'
-  | 'flare';
+  | 'pickup_gun';
 
 export interface SoundDef {
   volume: number; // 0..1 before distance and the master volume
@@ -70,18 +64,13 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
   latch: { volume: 0.55, pitch: 0.08 },
   gear: { volume: 0.5, pitch: 0.08 },
   pickup_gun: { volume: 0.55, pitch: 0.06 },
-  heat_warning: { volume: 0.5 },
-  wind: { volume: 0.35 },
-  sandstorm: { volume: 0.45 },
-  clinic: { volume: 0.5 },
-  flare: { volume: 0.6, pitch: 0.05 },
 };
 
 /**
- * Sound events that have no recording yet (EXTRACTION.md: no verified CC0 wind or sandstorm loop).
+ * Sound events that have no recording yet (logged in ART_NEEDED.md).
  * They log a warning when played. Remove an id from here once its recording is in the manifest.
  */
-export const PENDING_RECORDINGS: SoundId[] = ['heat_warning', 'wind', 'sandstorm', 'clinic', 'flare'];
+export const PENDING_RECORDINGS: SoundId[] = [];
 
 /** Which gunshot a gun makes: suppressed, less-lethal and darts pop, then by caliber. */
 export function shotSound(s: Pick<WeaponStats, 'shape' | 'caliber' | 'suppressor' | 'lessLethal' | 'tranq'>): SoundId {

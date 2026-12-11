@@ -22,7 +22,7 @@ export const ENEMY_WEAPONS: Record<string, EnemyWeaponPreset> = {
     barrelIn: 16,
     ammo: 'ap',
   },
-  // ---- desert extraction factions and bosses (data/extraction/world.ts)
+  // ---- special enemies and spare builds
   old_rifle: { name: 'Worn hunting rifle', parts: { ...RIFLE_PARTS, action: 'act_bolt', chambering: 'ch_762x51' }, barrelIn: 16, ammo: 'fmj' },
   sawnoff: { name: 'Cut-down raider carbine', parts: { ...RIFLE_PARTS, action: 'act_auto', stock: 'stk_none' }, barrelIn: 10, ammo: 'hp' },
   scattergun: { name: 'Raider scattergun', parts: { ...RIFLE_PARTS, action: 'act_semi', chambering: 'ch_12ga', stock: 'stk_none', magazine: 'mag_20' }, barrelIn: 12, ammo: 'buck' },

@@ -27,9 +27,6 @@ export const artReady = (scene: Phaser.Scene) => Object.values(SHEETS).every((s)
  * Make the graded copies of the sheets: most of the colour drained, darker, flatter. Done once with
  * a canvas so it costs nothing per frame. Also makes the soft light disc.
  */
-/** The desert sheet graded for raids: the sand keeps its colour (config extraction.look.sheet). */
-export const RAID_DESERT_KEY = 'art-desert-raid';
-
 function gradeImage(img: HTMLImageElement, g: { saturation: number; contrast: number; brightness: number }): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = img.width;
@@ -55,7 +52,6 @@ export function gradeSheets(scene: Phaser.Scene): void {
   for (const s of [...Object.values(SHEETS), WEAPON_SHEET]) {
     if (scene.textures.exists(s.key) || !scene.textures.exists(RAW(s.key))) continue;
     const img = scene.textures.get(RAW(s.key)).getSourceImage() as HTMLImageElement;
-    if (s === SHEETS.d && !scene.textures.exists(RAID_DESERT_KEY)) scene.textures.addCanvas(RAID_DESERT_KEY, gradeImage(img, CONFIG.extraction.look.sheet));
     const tex = scene.textures.addCanvas(s.key, gradeImage(img, g))!;
     scene.textures.remove(RAW(s.key));
     if (s === SHEETS.d) {

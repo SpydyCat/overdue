@@ -120,7 +120,7 @@ const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', stoma
 /** The firing range is not a contract: this seed only names it (and seeds its combat randomness). */
 const RANGE_SEED: SeedInfo = { base: 'RANGE', difficulty: 'ESY', mission: 'SSNT', params: [] };
 
-export type SceneMode = 'single' | 'run' | 'range' | 'raid';
+export type SceneMode = 'single' | 'run' | 'range';
 
 /**
  * Online co-op: the session, who is in the mission (in seat order, the host first) and which seat
@@ -903,22 +903,22 @@ export class GameScene extends Phaser.Scene {
     if (this.online) this.setupOnline();
   }
 
-  /** The map to play on. The raid scene builds a wasteland instead. */
+  /** The map to play on. */
   protected makeBuilding(): Building {
     return this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed, this.players.length);
   }
 
-  /** World art for the whole map. The raid scene builds it chunk by chunk instead. */
+  /** World art for the whole map. */
   protected buildArt(building: Building, wallMask: Phaser.Display.Masks.GeometryMask): void {
     buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6);
   }
 
-  /** Walls that get physics bodies up front (the raid scene streams its own). */
+  /** Walls that get physics bodies up front. */
   protected staticWalls(): Rect[] {
     return this.room.walls;
   }
 
-  /** The painted light map covers the whole map, so huge maps (raids) go without. */
+  /** The painted light map covers the whole map; the range goes without. */
   protected wantsLightMap(): boolean {
     return this.mode !== 'range';
   }
@@ -927,7 +927,7 @@ export class GameScene extends Phaser.Scene {
     return CONFIG.look.grade;
   }
 
-  /** Extra multipliers the raid scene applies (load, heat); 1 here. */
+  /** Extra multipliers a mode can apply on top of the usual ones; 1 here. */
   protected extraSpeedMul(): number {
     return 1;
   }
@@ -1675,7 +1675,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (did('back')) {
-      if (this.mode === 'run' || this.mode === 'raid') this.walkAway();
+      if (this.mode === 'run') this.walkAway();
       else if (this.online) this.backToLobby();
       else this.scene.start('Menu');
       return;
@@ -1899,9 +1899,7 @@ export class GameScene extends Phaser.Scene {
     const keysHelp =
       this.mode === 'run'
         ? `${esc} x2 walk away`
-        : this.mode === 'raid'
-          ? `H drink  U bandage  F fast pickup | arrows + Space loot | ${k('map')} map | ${esc} x2 abandon`
-          : this.mode === 'range'
+        : this.mode === 'range'
             ? `Tab workbench | T target armor  Y turn targets | Bksp reset | ${esc} menu`
             : this.isGuest
               ? `${esc} leave the room (the host picks the map)`
@@ -1925,7 +1923,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         CONFIG.view.height - 8,
-        this.mode === 'range' ? 'FIRING RANGE\nunlimited ammo' : this.mode === 'raid' ? 'DESERT RAID\nRedwell wasteland' :
+        this.mode === 'range' ? 'FIRING RANGE\nunlimited ammo' :
         `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}` +
           (s.params.length ? `\n${s.params.map((p) => MISSION_PARAMS[p]).join(' · ')}` : '') +
           (this.mode === 'run' ? `  |  Day ${loadRun()?.day ?? '?'}` : '  |  Enter: type seed  N: new'),
@@ -2395,7 +2393,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- objectives
 
   /** What holding E would do right now, if anything. */
-  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'raid' | 'revive' | 'drag' | 'stash'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
+  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
     if (!this.player.alive || this.mission.status !== 'active' || !isStanding(this.me.down)) return null;
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     // Co-op: a downed teammate within reach comes first.

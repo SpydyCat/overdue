@@ -11,8 +11,6 @@ import { stopAllLoops, toggleMute } from '../ui/sfx';
 import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
 import { UI_CURSOR, UI_FONT } from '../data/art';
-import { finishRaid } from '../logic/extraction/run';
-import { loadXRun, saveXRun } from '../ui/extractionStore';
 import { openControlsScreen } from '../ui/controlsScreen';
 import { openCoopJoin } from '../ui/coopJoin';
 import { coopSession, setCoopSession } from '../ui/coopSession';
@@ -25,7 +23,7 @@ interface MenuItem {
   action: () => void;
 }
 
-/** Title screen: survival mode (new, continue, daily), extraction mode, a single map, the range. */
+/** Title screen: survival mode (new, continue, daily), a single map, co-op, the range. */
 export class MenuScene extends Phaser.Scene {
   private items: MenuItem[] = [];
   private rows: { box: Phaser.GameObjects.NineSlice; text: Phaser.GameObjects.Text; detail: Phaser.GameObjects.Text }[] = [];
@@ -93,15 +91,6 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.newGame(),
       },
       { label: 'Daily survival', detail: `${today()}  ·  the same survival run for everyone today`, action: () => this.dailyRun() },
-      {
-        label: 'Extraction Mode',
-        detail: (() => {
-          const x = loadXRun();
-          if (x) return `Continue: day ${x.day} in Redwell  ·  $${Math.floor(x.cash).toLocaleString('en-US')}  ·  ${x.deaths} deaths`;
-          return 'Raid the desert, bring loot back to Redwell, gear up';
-        })(),
-        action: () => this.extraction(),
-      },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
       { label: 'Co-op', detail: 'Two players, one screen: keyboard or controllers', action: () => this.scene.restart({ sub: 'coop' }) },
       {
@@ -255,26 +244,6 @@ export class MenuScene extends Phaser.Scene {
     }
     startDailyRun();
     this.scene.start('Hub');
-  }
-
-  /** Desert extraction: continue in Redwell, or start a new run there. */
-  private extraction(): void {
-    const run = loadXRun();
-    // Quit in the middle of a raid last time: that raid counts as dying in it.
-    if (run?.raidActive) {
-      finishRaid(run, {
-        extracted: false,
-        cause: 'Walked out of a raid',
-        loadout: run.loadout,
-        wounds: run.wounds,
-        banked: 0,
-        kills: 0,
-        poisCleared: 0,
-        seconds: 0,
-      });
-      saveXRun(run);
-    }
-    this.scene.start('XHub');
   }
 
   private newGame(coop = false): void {
