@@ -1,5 +1,6 @@
 // Co-op join screen: each player presses something on the device they will play with. A key or a
 // click joins the keyboard and mouse; A joins a controller. The first to join is player 1.
+import { CONFIG } from '../config';
 import { UI_CURSOR } from '../data/art';
 import type { CoopPlayer } from '../scenes/playerSlot';
 import { PAD, PadReader, suspendPadBridge } from './controls';
@@ -11,20 +12,29 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = '', text = ''):
   return e;
 }
 
-const SEATS = 2;
-const COLORS = ['#7fd3ff', '#ffb74d'];
+const COLORS = CONFIG.coop.hudColors;
+
+export interface JoinOptions {
+  title?: string;
+  hint?: string;
+  min?: number; // players needed to start (default: all the seats)
+  max?: number; // seats (default 2)
+  ready?: string; // footer once enough have joined
+}
 
 /** Calls `done` with the players in order, or null if they backed out. */
-export function openCoopJoin(done: (players: CoopPlayer[] | null) => void): void {
+export function openCoopJoin(done: (players: CoopPlayer[] | null) => void, opts: JoinOptions = {}): void {
+  const SEATS = opts.max ?? 2;
+  const MIN = Math.min(SEATS, opts.min ?? SEATS);
   const joined: CoopPlayer[] = [];
   const readers = [0, 1, 2, 3].map((i) => new PadReader(i));
   for (const r of readers) r.poll(); // a button held right now (the A that opened this) does not count
   suspendPadBridge(true);
 
   const overlay = el('div', `position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;z-index:10;font-family:monospace;cursor:${UI_CURSOR}`);
-  const box = el('div', 'background:#1b1d22;border:1px solid #5a5f6b;padding:18px 20px;color:#d8dde6;width:560px;max-width:calc(100vw - 32px);box-sizing:border-box');
-  box.append(el('div', 'font-size:18px;margin-bottom:4px;color:#fff', 'Co-op: two players, one screen'));
-  box.append(el('div', 'font-size:12px;color:#8b93a1;margin-bottom:14px', 'Each player presses something on the device they will play with.'));
+  const box = el('div', `background:#1b1d22;border:1px solid #5a5f6b;padding:18px 20px;color:#d8dde6;width:${SEATS > 2 ? 780 : 560}px;max-width:calc(100vw - 32px);box-sizing:border-box`);
+  box.append(el('div', 'font-size:18px;margin-bottom:4px;color:#fff', opts.title ?? 'Co-op: two players, one screen'));
+  box.append(el('div', 'font-size:12px;color:#8b93a1;margin-bottom:14px', opts.hint ?? 'Each player presses something on the device they will play with.'));
   const seats = el('div', 'display:flex;gap:12px');
   const cards = Array.from({ length: SEATS }, (_, i) => {
     const card = el('div', `flex:1;border:2px dashed #5a5f6b;padding:14px;min-height:84px`);
@@ -58,8 +68,9 @@ export function openCoopJoin(done: (players: CoopPlayer[] | null) => void): void
         body.append(el('div', '', 'Press A: controller'));
       }
     });
-    footer.style.color = joined.length === SEATS ? '#8fe388' : '#8b93a1';
-    footer.textContent = joined.length === SEATS ? 'Ready. Enter or Start: choose a map  ·  Esc: back' : 'Esc (or B on a controller that has not joined): back';
+    const ready = joined.length >= MIN;
+    footer.style.color = ready ? '#8fe388' : '#8b93a1';
+    footer.textContent = ready ? (opts.ready ?? 'Ready. Enter or Start: choose a map  ·  Esc: back') : 'Esc (or B on a controller that has not joined): back';
   }
 
   const hasKeyboard = () => joined.some((p) => p.keyboard);
@@ -85,7 +96,7 @@ export function openCoopJoin(done: (players: CoopPlayer[] | null) => void): void
     done(players);
   }
   const start = (): void => {
-    if (joined.length === SEATS) finish(joined.map((p) => ({ ...p })));
+    if (joined.length >= MIN) finish(joined.map((p) => ({ ...p })));
   };
 
   const stop = (e: Event) => e.stopPropagation();
@@ -94,7 +105,7 @@ export function openCoopJoin(done: (players: CoopPlayer[] | null) => void): void
     e.preventDefault();
     if (e.repeat) return;
     if (e.key === 'Escape') return finish(null);
-    if (e.key === 'Enter' && joined.length === SEATS) return start();
+    if (e.key === 'Enter' && joined.length >= MIN) return start();
     if (e.key === 'Backspace') return leave((p) => p.keyboard);
     if (!hasKeyboard()) join({ keyboard: true, pad: null });
   }

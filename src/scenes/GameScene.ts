@@ -62,6 +62,7 @@ import {
   type StartMsg,
 } from '../net/game';
 import { anyoneStanding, bleed, coopPayMul, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
+import type { RivalsMatch } from '../logic/pvp';
 import { newEscort, updateEscort, type Escort } from '../logic/escort';
 import {
   brief,
@@ -271,6 +272,7 @@ export class GameScene extends Phaser.Scene {
   protected equipment: EquipmentView | null = null;
   protected holdGfx!: Phaser.GameObjects.Graphics;
   protected exitPad: Phaser.GameObjects.Rectangle | null = null;
+  protected exitLabel: Phaser.GameObjects.Text | null = null;
   protected exitArmed = false;
   protected resultShown = false;
   protected promptOpen = false;
@@ -363,6 +365,25 @@ export class GameScene extends Phaser.Scene {
   }
   protected standing(): PlayerSlot[] {
     return this.players.filter((p) => isStanding(p.down) && p.char.alive);
+  }
+  /** Whose eyes lift the fog: everyone still in the mission (Rivals: your own side). */
+  protected visionViewers(): PlayerSlot[] {
+    return this.inMission();
+  }
+  /** After the fog is worked out: show or hide players by it (Rivals hides the other sides). */
+  protected showPlayersSeen(_see: (c: Character) => boolean, _all: boolean): void {}
+  /** The player this screen's camera follows (Rivals: someone still in, once you are out). */
+  protected cameraFocus(): PlayerSlot {
+    return this.local;
+  }
+  /** Can `me` get this downed player up? (Rivals: only your own side.) */
+  protected canRevive(_slot: PlayerSlot): boolean {
+    return true;
+  }
+  /** Where a player's HUD panel sits on a shared screen: P1 bottom left, P2 bottom right. */
+  protected hudAnchor(slot: PlayerSlot): { x: number; right: boolean } {
+    const right = !this.online && slot.index % 2 === 1;
+    return { x: right ? CONFIG.view.width - 8 : 8, right };
   }
   /** Do `fn` as `slot` (sets `me`, then puts it back). */
   protected as<T>(slot: PlayerSlot, fn: () => T): T {
@@ -693,7 +714,7 @@ export class GameScene extends Phaser.Scene {
     super(key);
   }
 
-  init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[]; coop?: CoopPlayer[]; online?: OnlineGame }): void {
+  init(data: { seed?: SeedInfo; mode?: SceneMode; recon?: string[]; coop?: CoopPlayer[]; online?: OnlineGame; rivals?: RivalsMatch }): void {
     // Fresh slots each mission: the scene object itself is reused on restart. Co-op is for
     // single maps and co-op runs; the keyboard player in co-op reads no pad (the pads belong to others).
     const coopMode = (data.mode ?? 'single') === 'single' || (data.mode === 'run' && !!loadRun()?.coop);
@@ -2170,10 +2191,10 @@ export class GameScene extends Phaser.Scene {
       const small = { ...style, fontSize: '11px' };
       this.forEachPlayer((p) => {
         // Online everyone has their own screen: only your panel, bottom left.
-        const right = !this.online && p.index % 2 === 1;
+        const { x: hx, right } = this.hudAnchor(p);
         const mine = !this.online || p === this.local;
         p.hud = this.add
-          .text(right ? CONFIG.view.width - 8 : 8, CONFIG.view.height - 8, '', { ...small, align: right ? 'right' : 'left' })
+          .text(hx, CONFIG.view.height - 8, '', { ...small, align: right ? 'right' : 'left' })
           .setPadding(6, 4, 6, 4)
           .setOrigin(right ? 1 : 0, 1)
           .setScrollFactor(0)
@@ -2367,6 +2388,10 @@ export class GameScene extends Phaser.Scene {
       const here = this.inMission().map((p) => p.char.pos);
       const at = framePoint(here.length ? here : this.players.map((p) => p.char.pos));
       this.camTarget.setPosition(at.x, at.y);
+    } else if (this.cameraFocus() !== this.local) {
+      // Out of the round: watch someone still in it.
+      const f = this.cameraFocus().char.pos;
+      this.camTarget.setPosition(f.x, f.y);
     } else {
       const held = this.held;
       const look = this.aimT > 0 && held ? CONFIG.camera.aimLookAhead + (CONFIG.firearms.aimLook * (1 + held.stats.zoom) - CONFIG.camera.aimLookAhead) * this.aimT : CONFIG.camera.aimLookAhead;
@@ -2425,7 +2450,7 @@ export class GameScene extends Phaser.Scene {
    * you sees). F1, the result screen and a mission with nobody left in it show all.
    */
   protected updateVision(): void {
-    const viewers = this.inMission();
+    const viewers = this.visionViewers();
     const all = this.debugVisible || this.revealAll || !viewers.length;
     const ts = CONFIG.tileSize;
     for (const p of this.players) p.visionPoly = null;
@@ -2468,6 +2493,7 @@ export class GameScene extends Phaser.Scene {
       this.hostage.view.setVisible(v);
     }
     for (const d of this.drops) d.view.setVisible(seeAt(d.pos, 4));
+    this.showPlayersSeen(see, all);
     this.fogRect.setVisible(!all);
     const g = this.fogMaskGfx;
     const wg = this.wallMaskGfx;
@@ -2711,7 +2737,7 @@ export class GameScene extends Phaser.Scene {
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     // Co-op: a downed teammate within reach comes first.
     const mate = this.players.find(
-      (p) => p !== this.me && p.down.downed && Math.hypot(p.char.pos.x - this.player.pos.x, p.char.pos.y - this.player.pos.y) <= CONFIG.coop.reviveRadius * CONFIG.tileSize,
+      (p) => p !== this.me && p.down.downed && this.canRevive(p) && Math.hypot(p.char.pos.x - this.player.pos.x, p.char.pos.y - this.player.pos.y) <= CONFIG.coop.reviveRadius * CONFIG.tileSize,
     );
     if (mate) return { kind: 'revive', at: mate.char.pos, seconds: CONFIG.coop.reviveSeconds, mate };
     // Dragging a body: the only thing to do is stash it in a closet (a tap of E drops it).
@@ -4095,12 +4121,17 @@ export class GameScene extends Phaser.Scene {
     } else if (k === 'start') {
       const r = fromStart(this.online!.session, data as StartMsg);
       if (!r.ok) this.guestExit(r.reason);
-      else this.scene.restart({ seed: r.seed, online: r.online });
+      else this.scene.start(r.rivals ? 'Rivals' : 'Game', { seed: r.seed, online: r.online, rivals: r.rivals ?? undefined });
     } else if (k === 'result') {
       this.guestResult(data as ResultMsg);
     } else if (k === 'lobby') {
       this.guestExit('');
     }
+  }
+
+  /** The guest's line under the host's result. */
+  protected guestWaitLine(): string {
+    return `Waiting for the host to pick the next map  |  ${kbName(this.binds.kb.back)}: leave the room`;
   }
 
   /** Guest: the host's result screen, and how to get out. */
@@ -4117,7 +4148,7 @@ export class GameScene extends Phaser.Scene {
     this.holdGfx.clear();
     setLoop('heart', null);
     this.banner
-      .setText(`${String(m.text ?? '')}\n\nWaiting for the host to pick the next map  |  ${kbName(this.binds.kb.back)}: leave the room`)
+      .setText(`${String(m.text ?? '')}\n\n${this.guestWaitLine()}`)
       .setAlign('left')
       .setFontSize(18)
       .setColor(/^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#ffffff')
@@ -4867,8 +4898,9 @@ export class GameScene extends Phaser.Scene {
     const g = this.bodyGfx;
     g.clear();
     // Solo: bottom left above the HUD. Co-op: above each player's own panel.
-    const right = this.coop && !this.online && this.me.index % 2 === 1;
-    const x = right ? CONFIG.view.width - 30 : 30;
+    const anchor = this.coop ? this.hudAnchor(this.me) : { x: 8, right: false };
+    const right = anchor.right;
+    const x = right ? anchor.x - 22 : anchor.x + 22;
     const y = this.coop ? this.hud.y - this.hud.height - 38 : CONFIG.view.height - 92;
     const w = this.player.wounds;
     const hurt = (pts: number) => (pts <= 0 ? 0x4caf50 : pts < 3 ? 0xffd34d : 0xff4d4d);
@@ -5321,7 +5353,7 @@ export class GameScene extends Phaser.Scene {
         .setStrokeStyle(2, CONFIG.exit.color)
         .setDepth(1)
         .setAlpha(0.3);
-      this.add
+      this.exitLabel = this.add
         .text(exit.x + exit.w / 2, exit.y - 4, 'EXTRACT', {
           fontFamily: 'monospace',
           fontSize: '11px',

@@ -12,7 +12,9 @@ import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { openControlsScreen } from '../ui/controlsScreen';
-import { openCoopJoin } from '../ui/coopJoin';
+import { openCoopJoin, type JoinOptions } from '../ui/coopJoin';
+import { openRivalsSetup } from '../ui/rivalsSetup';
+import { newMatch, newMatchCode } from '../logic/pvp';
 import { coopSession, setCoopSession } from '../ui/coopSession';
 import type { CoopPlayer } from './playerSlot';
 import { openOnlineLobby } from '../ui/onlineLobby';
@@ -78,7 +80,8 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.newGame(true),
       },
       { label: 'Co-op map', detail: 'One mission from a seed, for two', action: () => this.coopMap() },
-      { label: 'Online co-op', detail: 'Two to four players over the network: host a room or join with a code', action: () => this.onlineLobby() },
+      { label: 'Rivals', detail: 'PvP on one screen: two to four players, free-for-all or teams', action: () => this.rivalsLocal() },
+      { label: 'Online', detail: 'Co-op or Rivals for two to four over the network: host a room or join with a code', action: () => this.onlineLobby() },
       { label: 'Back', detail: '', action: () => this.scene.restart({}) },
     ];
     this.items = this.sub === 'coop' ? coopItems : [
@@ -92,7 +95,7 @@ export class MenuScene extends Phaser.Scene {
       },
       { label: 'Daily survival', detail: `${today()}  ·  the same survival run for everyone today`, action: () => this.dailyRun() },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
-      { label: 'Co-op', detail: 'Two players, one screen: keyboard or controllers', action: () => this.scene.restart({ sub: 'coop' }) },
+      { label: 'Multiplayer', detail: 'Co-op and Rivals (PvP), on one screen or online', action: () => this.scene.restart({ sub: 'coop' }) },
       {
         label: 'Firing range',
         detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
@@ -286,7 +289,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /** The co-op join screen over the menu. `done` runs only if two players joined. */
-  private join(done: (players: CoopPlayer[]) => void): void {
+  private join(done: (players: CoopPlayer[]) => void, opts?: JoinOptions): void {
     if (this.promptOpen) return;
     this.promptOpen = true;
     const kb = this.input.keyboard!;
@@ -299,7 +302,7 @@ export class MenuScene extends Phaser.Scene {
       kb.enabled = true;
       kb.resetKeys();
       this.time.delayedCall(0, () => (this.input.enabled = true));
-    });
+    }, opts);
   }
 
   /** Two players join (each on their own device), then pick a map as for Play a map. */
@@ -323,11 +326,34 @@ export class MenuScene extends Phaser.Scene {
     };
     openOnlineLobby({
       notice,
-      start: (seed, online) => {
+      start: (seed, online, rivals) => {
         reopen();
-        this.scene.start('Game', { seed, online });
+        this.scene.start(rivals ? 'Rivals' : 'Game', { seed, online, rivals: rivals ?? undefined });
       },
       close: reopen,
+    });
+  }
+
+  /** Rivals on one screen: the rules, then two to four players join, then the first round. */
+  private rivalsLocal(): void {
+    if (this.promptOpen) return;
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    this.input.enabled = false;
+    openRivalsSetup((settings) => {
+      this.promptOpen = false;
+      if (!settings) {
+        kb.enabled = true;
+        kb.resetKeys();
+        this.time.delayedCall(0, () => (this.input.enabled = true));
+        return;
+      }
+      this.join(
+        (players) => this.scene.start('Rivals', { coop: players, rivals: newMatch(settings, players.length, newMatchCode(Date.now())) }),
+        { title: 'Rivals: two to four players, one screen', min: 2, max: 4, ready: 'Enter or Start: fight  ·  more can still join  ·  Esc: back' },
+      );
     });
   }
 

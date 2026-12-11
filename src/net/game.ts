@@ -47,6 +47,8 @@ export interface StartMsg {
   k: 'start';
   seed: string;
   slots: { id: string; name: string }[];
+  /** Rivals (PvP): the match so far (see logic/pvp.ts). Absent for a co-op mission. */
+  rv?: unknown;
 }
 
 /** Host -> guests: the mission is over; the result text as the host shows it. */

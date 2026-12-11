@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from './config';
 import { GameScene } from './scenes/GameScene';
+import { RivalsScene } from './scenes/RivalsScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { HubScene } from './scenes/HubScene';
 import { MenuScene } from './scenes/MenuScene';
@@ -20,7 +21,7 @@ function start(): void {
     pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     physics: { default: 'arcade', arcade: { debug: false } },
-    scene: [MenuScene, HubScene, GameScene, GameOverScene], // the first one starts
+    scene: [MenuScene, HubScene, GameScene, RivalsScene, GameOverScene], // the first one starts
   });
   startPadMenuBridge(game);
   // Dev-only handle for poking at the running game from the console.

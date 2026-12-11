@@ -10,6 +10,8 @@ import { netSession, saveName, savedName, type RoomInfo } from '../net/session';
 import type { OnlineGame } from '../scenes/GameScene';
 import type { SeedInfo } from '../logic/seed';
 import { suspendPadBridge } from './controls';
+import { loadRivalsSettings, renderRivalsRows, saveRivalsSettings } from './rivalsSetup';
+import { newMatch, newMatchCode, roundSeed, type RivalsMatch } from '../logic/pvp';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -24,8 +26,8 @@ const COLORS = CONFIG.coop.hudColors;
 
 export interface LobbyOptions {
   notice?: string;
-  /** Into the mission (host: after Start; guest: when the host starts). */
-  start: (seed: SeedInfo, online: OnlineGame) => void;
+  /** Into the mission (host: after Start; guest: when the host starts). `rivals`: a Rivals match. */
+  start: (seed: SeedInfo, online: OnlineGame, rivals: RivalsMatch | null) => void;
   /** Back to the menu. */
   close: () => void;
 }
@@ -34,6 +36,8 @@ export function openOnlineLobby(opts: LobbyOptions): void {
   const net = netSession();
   suspendPadBridge(true);
   let seed = randomSeedInfo();
+  let mode: 'coop' | 'rivals' = 'coop';
+  let rivals = loadRivalsSettings();
   let notice = opts.notice ?? '';
   let busy = false;
 
@@ -58,7 +62,7 @@ export function openOnlineLobby(opts: LobbyOptions): void {
         return render();
       }
       finish();
-      opts.start(r.seed, r.online);
+      opts.start(r.seed, r.online, r.rivals);
     }),
   ];
   const ticker = window.setInterval(() => net.room && renderStatus(), 1000);
@@ -116,7 +120,7 @@ export function openOnlineLobby(opts: LobbyOptions): void {
 
   function render(): void {
     box.innerHTML = '';
-    box.append(el('div', 'font-size:18px;margin-bottom:4px;color:#fff', 'Online co-op'));
+    box.append(el('div', 'font-size:18px;margin-bottom:4px;color:#fff', 'Online: co-op or Rivals'));
     renderStatus();
     box.append(statusLine);
     if (net.room) renderRoom(net.room);
@@ -178,7 +182,7 @@ export function openOnlineLobby(opts: LobbyOptions): void {
         'div',
         'font-size:11px;color:#6f7785;margin-top:14px;line-height:1.5',
         'Friends on other devices open this game at this computer\'s network address (the server window lists it, ' +
-          'for example http://192.168.1.20:5173 while developing), then choose Online co-op and Join.',
+          'for example http://192.168.1.20:5173 while developing), then choose Multiplayer, Online and Join.',
       ),
     );
   }
@@ -201,6 +205,46 @@ export function openOnlineLobby(opts: LobbyOptions): void {
       box.append(el('div', 'font-size:13px;color:#8b93a1', 'Waiting for the host to start the mission...'));
       return;
     }
+    const modeRow = el('div', 'display:flex;gap:10px;align-items:center;margin-bottom:10px');
+    modeRow.append(el('span', 'width:50px', 'Mode'));
+    for (const [m, label] of [['coop', 'Co-op mission'], ['rivals', 'Rivals (PvP)']] as const) {
+      const b = el('button', `${BUTTON}${mode === m ? ';background:#2f5a3a;border-color:#8fe388' : ''}`, label);
+      b.onclick = () => {
+        mode = m;
+        render();
+      };
+      modeRow.append(b);
+    }
+    box.append(modeRow);
+    const roomSlots = () => {
+      const me = room.players.find((p) => p.id === net.id);
+      const others = room.players.filter((p) => p.id !== net.id && p.connected);
+      return [...(me ? [me] : []), ...others].map((p) => ({ id: p.id, name: p.name }));
+    };
+    if (mode === 'rivals') {
+      // Rivals: the rules; the match picks its own buildings.
+      const rows = el('div', 'margin-bottom:10px');
+      renderRivalsRows(rows, rivals, (n) => {
+        rivals = n;
+        saveRivalsSettings(n);
+        render();
+      });
+      box.append(rows);
+      const go = el('button', `${BUTTON};background:#2f5a3a;border-color:#4f8a5a`, 'Start Rivals');
+      go.onclick = () => {
+        const slots = roomSlots();
+        if (slots.length < 2) {
+          notice = 'Rivals needs at least two players in the room.';
+          return render();
+        }
+        const match = newMatch(rivals, slots.length, newMatchCode(Date.now()));
+        finish();
+        opts.start(roundSeed(match), { session: net, slots, localIndex: 0 }, match);
+      };
+      box.append(go);
+      box.append(el('span', 'font-size:12px;color:#8b93a1;margin-left:10px', 'Esc in the match brings everyone back here.'));
+      return;
+    }
     const seedRow = el('div', 'display:flex;gap:10px;align-items:center;margin-bottom:10px');
     const seedIn = el('input', `${INPUT};width:260px`);
     seedIn.value = formatSeed(seed);
@@ -219,11 +263,9 @@ export function openOnlineLobby(opts: LobbyOptions): void {
         return render();
       }
       seed = parsed.seed;
-      const me = room.players.find((p) => p.id === net.id);
-      const others = room.players.filter((p) => p.id !== net.id && p.connected);
-      const slots = [...(me ? [me] : []), ...others].map((p) => ({ id: p.id, name: p.name }));
+      const slots = roomSlots();
       finish();
-      opts.start(seed, { session: net, slots, localIndex: 0 });
+      opts.start(seed, { session: net, slots, localIndex: 0 }, null);
     };
     box.append(startBtn);
     box.append(el('span', 'font-size:12px;color:#8b93a1;margin-left:10px', 'Esc in the mission brings everyone back here.'));

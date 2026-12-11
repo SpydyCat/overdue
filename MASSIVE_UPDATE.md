@@ -13,7 +13,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | U3: New enemies | Built | Riot shield guards (a ballistic shield stops every round and taser dart from the front: flank them, or knock them down and the shield drops), heavies (plate everywhere, a belt-fed gun, slow, never break), marksmen (long sight down a narrow cone, a laser that shows where they aim) and security cameras (a sweeping cone that calls nearby guards; shoot them out, loop them all from the camera console, and a blackout kills them). Recon lists specialists and cameras. |
 | U4: Breaching | Built | Locked doors (more on harder jobs, never every way in): hold E to pick the lock (quiet, 4.5 s), kick it (the door-kick upgrade) or shoot it with breaching rounds. From Medium up, the objective room may sit behind security doors: one guard you can reach carries the keycard (a cyan badge) and drops it when he goes down or gives up. A new door charge gadget ($70) blows any door off its hinges, security doors too, and stuns everyone just behind it. Guards have keys. |
 | U5: New maps | Built | Three new building types with 17 rooms of their own. Hospital: wards, an operating theatre, a pharmacy, a morgue, a waiting room, a nurses' station and long corridors, crowded with patients and staff. Casino: two gaming floors, slot rows, cashier cages, a vault and a camera room, packed with gamblers and twice the cameras. Docks: a container yard you weave through, boat sheds, a harbour office, a net store and a customs cage, with guard dogs. The camera console sits in the camera room, nurses' station or harbour office. Recon notes say which you are walking into. |
-| U6: PvP mode | Planned | Rivals: 2 to 4 players fight each other in a generated building, online or on one screen. Free-for-all or teams, rounds, a score to win, optional guards that shoot at everyone. |
+| U6: PvP mode | Built | Rivals (Multiplayer > Rivals on one screen, or Multiplayer > Online and pick Rivals in the lobby): 2 to 4 players. Free-for-all (a lethal hit kills) or teams (P1 and P3 blue, P2 and P4 orange; you go down and a teammate can get you up). Each side starts outside its own entrance, as far apart as the map allows (on one screen, as far as the screen allows). Last side standing takes the round; after 3 minutes the side with more players up does. First to 2, 3 or 5 rounds; every round is a new building from the match code. Guards optional (Easy to Veteran), shooting at everyone, with a 5 s grace at the start. Online, you only see the other side when your side can; once you are out you watch a teammate. |
 | U7: Economy rebalance | Planned | Prices, pay and rent re-tuned around everything above (new enemies, gadgets, the reckoning), checked with the economy simulator. |
 | U8: Art log | Planned | Every placeholder made for U1 to U7, and every existing asset that feels out of place, listed in `ART_NEEDED.md` with what to look for. |
 
@@ -90,15 +90,17 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 
 | Feature | What it does | Status |
 | --- | --- | --- |
-| Rivals: free-for-all | 2 to 4 players in a generated building, last one standing wins the round | Planned (U6) |
-| Rivals: teams | 2 v 2 (or 1 v 1 v ...), same rules, team colours | Planned (U6) |
-| Rivals: guards on or off | Guards that shoot at everyone, for a messier fight | Planned (U6) |
-| Rivals online and local | Works over the host relay (each player their own camera) and on one screen | Planned (U6) |
+| Rivals: free-for-all | 2 to 4 players in a generated building, last one standing wins the round | Built (U6) |
+| Rivals: teams | 2 v 2 (P1 and P3 against P2 and P4), team-coloured name tags, revive your own side only | Built (U6) |
+| Rivals: guards on or off | Guards that shoot at everyone, for a messier fight | Built (U6) |
+| Rivals online and local | Works over the host relay (each player their own camera) and on one screen | Built (U6) |
+| Rivals loadouts | Pick a gun and armor before each round (today everyone gets the starter kit) | Backlog |
+| Rivals kill feed and stats | Who killed whom, kills per player over the match | Backlog |
 | Contract race | Two teams, one contract: first to finish the objective and extract wins | Backlog |
 | Defend the building | One team guards an objective, the other breaks in; swap sides | Backlog |
 | Bounty | One player is the mark; the others are paid to hit them | Backlog |
 | Ranked rooms and a leaderboard | Rating per account on the server | Backlog |
-| Spectator mode | Dead players watch a living one until the round ends | Planned (U6, follows a living player) |
+| Spectator mode | Dead players watch a living one until the round ends | Built (U6: online, follows a teammate first) |
 | Saved co-op runs online | Shared hub and runs over the network (MULTIPLAYER.md MP5) | Backlog |
 | Authoritative server | The server runs the mission so the host can leave (MP0) | Backlog |
 

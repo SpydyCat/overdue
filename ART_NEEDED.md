@@ -59,6 +59,15 @@ The hospital, casino and docks reuse the office and warehouse tile sheet. The fl
 | Dock floors | Container yard, net store, customs cage | Plain concrete | Weathered tarmac with painted bay lines; wet wooden planks for the boat shed |
 | Harbour office | Harbour office | Office desks on wood | Desks with charts and radios; fine to keep the office desks if the rest is replaced |
 
+## Rivals (U6)
+
+| What | Where it shows | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Team colours on the players | Rivals, teams | Players keep their own palette (P1 blue, P2 tan, P3 green, P4 purple); only the name tag shows the team, so P3 is green on the blue team | Team variants of the four player sprites: a blue and an orange armband, vest or helmet stripe that reads at 32 px |
+| Name tags | Over each player | Plain text "P1" (with the online name) in the side's colour, drawn by `RivalsScene.create` | Fine as text; optionally a small team chevron or badge |
+| Round and match result | Middle of the screen between rounds | The glass panel with text | A short stinger card or banner art for "round won", "round lost" and "match won" |
+| Rivals menu and lobby rows | Multiplayer menu, the setup screen, the online lobby | Plain DOM buttons | Icons for free-for-all, teams and guards on/off |
+
 ## Sounds
 
 | What | Placeholder today | What to look for |
@@ -71,3 +80,6 @@ The hospital, casino and docks reuse the office and warehouse tile sheet. The fl
 | A door charge counting down | Silence | Fast beeps for the 2 s fuse |
 | A door charge going off | The grenade explosion | A sharp, shorter breaching bang with wood splintering |
 | A keycard opening a door | The door opening | A short beep and a lock clunk |
+| A round of Rivals starting | Nothing | A short countdown beep or a radio click |
+| Winning a round of Rivals | The cash register (the mission payout sound) | A short win sting that is not about money |
+| Losing a round, or the match | Nothing | A low, short lose sting |

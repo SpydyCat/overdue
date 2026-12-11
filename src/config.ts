@@ -626,6 +626,18 @@ export const CONFIG = {
   },
 
   /** Local co-op: two players on one screen. */
+  /** Rivals (PvP, see logic/pvp.ts and scenes/RivalsScene.ts). */
+  rivals: {
+    roundSeconds: 180, // then the side with more players up takes it
+    roundPauseMs: 4500, // the round result stays up this long before the next building
+    teamColors: ['#7fd3ff', '#ffb74d'], // name tags in teams: blue, orange
+    spawnOut: 3, // tiles out from an entrance where a side starts
+    spawnGrid: 2, // tiles between the other starting points tried on one screen
+    screenShare: 0.85, // of the co-op leash: how far apart sides start on one screen
+    hudColumn: 240, // px per player panel when three or four share a screen
+    guardGrace: 5, // s at the start of a round when guards cannot spot anyone (gunfire still brings them)
+    guardClear: 7, // tiles from any guard's post where no side starts
+  },
   coop: {
     bleedOutSeconds: 20, // a downed player dies after this long without help
     reviveSeconds: 3, // a teammate holds use this long to get them up

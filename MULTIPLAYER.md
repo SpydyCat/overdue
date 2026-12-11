@@ -6,6 +6,7 @@ Handoff file for Claude Code. Read `CLAUDE.md` and `GAME_DESIGN.md` first. This 
 
 - **MP1 (local co-op): done.** Built before MP0, by choice: shared screen, any input mix, downed / revive / bleed-out, shared money, co-op survival runs.
 - **Online co-op, stage one (host relay): done.** The user chose this stepping stone over doing MP0 first. The host's browser runs the mission. The server keeps rooms and relays messages: guests send inputs, the host sends full-state snapshots (about 20 a second) with the effects since the last one. Guests draw from the snapshots with their own camera and HUD. This covers most of MP2 (rooms, codes, handshake, version check, tokens, keep-alive, timeouts, bots, fake network) and part of MP6 (reconnect within the grace window, caps, rate limits, `/health`, JSON logs). Online play is single maps for 2 to 4 players; co-op survival runs stay local for now.
+- **Rivals (PvP), MASSIVE_UPDATE U6: done.** 2 to 4 players against each other, free-for-all or teams, on one screen or over the same host relay. The start message carries the match (`rv`, read back by `readMatch` in `src/logic/pvp.ts`); round results go out as the usual result message; each new round is a fresh start message. Online, the fog lifts only for your own side. Code: `src/logic/pvp.ts`, `src/scenes/RivalsScene.ts`, `src/ui/rivalsSetup.ts`.
 - **Not done yet:** MP0 (sim out of `GameScene` so the server can run it), the authoritative server (the host leaving ends the mission), client prediction (a guest's own movement lags by about the round trip plus 100 ms), lag compensation, a shared hub and saved runs online (MP5), and a long soak on the NAS itself (MP6).
 - **Deploy files: written.** `Dockerfile`, `docker-compose.yml` and `docs/DEPLOY.md` (QNAP Container Station, Tailscale, later Cloudflare Tunnel). The production build was tested served by the Node server; the image itself has not been built yet (Docker Desktop was not running on the PC).
 
@@ -14,9 +15,9 @@ Code: `server/rooms.ts` (rooms, no sockets), `server/net.ts` (WebSockets, limits
 ### Testing on one PC and the local network
 
 1. `npm run dev` on the host PC. It starts the game server (port 8787) and Vite (port 5173). The server window prints this PC's network address.
-2. On the host PC: open http://localhost:5173, choose **Co-op > Online co-op**, enter a name, then **Host a room**. Note the four-letter code.
-3. On another device on the same network: open `http://<host PC address>:5173`, choose **Co-op > Online co-op**, enter the code and **Join**. The other device needs only a browser. (A device running its own copy of the code can use `?server=<host PC address>:8787` to talk to this server.)
-4. The host presses **Start mission**. Esc on the host brings everyone back to the lobby; Esc on a guest leaves the room.
+2. On the host PC: open http://localhost:5173, choose **Multiplayer > Online**, enter a name, then **Host a room**. Note the four-letter code.
+3. On another device on the same network: open `http://<host PC address>:5173`, choose **Multiplayer > Online**, enter the code and **Join**. The other device needs only a browser. (A device running its own copy of the code can use `?server=<host PC address>:8787` to talk to this server.)
+4. The host picks **Co-op mission** (then **Start mission**) or **Rivals (PvP)** (then **Start Rivals**). Esc on the host brings everyone back to the lobby; Esc on a guest leaves the room.
 5. Two tabs on one PC also work, but each tab needs its own browser profile (or a private window), because the player token lives in local storage.
 
 Other tools: `npm run bots -- --bots 4 --minutes 10` (headless clients against the server), `?lag=120&jitter=20&loss=3` on the page URL (fake network), and F1 in a mission (shows the role, ping and snapshot size).
@@ -32,7 +33,7 @@ Other tools: `npm run bots -- --bots 4 --minutes 10` (headless clients against t
 
 ## Decisions (already made)
 
-- **Mode:** co-op, 2 to 4 players. No PvP for now.
+- **Mode:** co-op, 2 to 4 players. PvP came later as Rivals (MASSIVE_UPDATE.md U6), a separate mode on the same relay.
 - **Architecture:** authoritative server. Clients send inputs, the server runs the real game and sends back snapshots and events.
 - **Transport:** WebSocket (`wss://` in production), JSON messages first.
 - **Hosting:** the user's home server, running in Docker. Access via Tailscale first, a Cloudflare Tunnel later for public players.
