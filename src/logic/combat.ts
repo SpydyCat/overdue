@@ -2,6 +2,7 @@
 import { armorHit } from './armor';
 import { resolveHit, type HitResolution, type ZoneDef } from './body';
 import type { Character } from './character';
+import { shieldStops } from './specialists';
 import { segmentCircle, segmentWallsT, toLocal } from './geometry';
 import type { Vec2 } from './movement';
 import type { Rect } from './room';
@@ -77,6 +78,7 @@ export interface CombatConfig {
 export type BulletEvent =
   | { type: 'wall'; point: Vec2 }
   | { type: 'graze'; point: Vec2; target: Character }
+  | { type: 'shield'; point: Vec2; target: Character } // a riot shield stopped it
   | { type: 'blocked'; point: Vec2; target: Character; zone: ZoneDef; broke: boolean; damage: number }
   | {
       type: 'hit';
@@ -131,6 +133,12 @@ export function stepBullet(
     .sort((p, q) => p.hit.tEnter - q.hit.tEnter);
 
   for (const { c, hit } of crossings) {
+    if (shieldStops(c, b.vel)) {
+      b.alive = false;
+      b.pos = { ...hit.closest };
+      events.push({ type: 'shield', point: { ...hit.closest }, target: c });
+      return events;
+    }
     const impact = {
       x: hit.closest.x + rng.range(-cfg.impactScatter, cfg.impactScatter),
       y: hit.closest.y + rng.range(-cfg.impactScatter, cfg.impactScatter),

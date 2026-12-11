@@ -52,6 +52,19 @@ export const CONFIG = {
       merc: { chest: 0x3d4a3a, stomach: 0x323d30, arm: 0x4c5a48, leg: 0x1f251e, head: 0x2b2b2b }, // dark gear, helmet
       dog: { chest: 0x6b4a2f, stomach: 0x5e4029, arm: 0x6b4a2f, leg: 0x3e2a1a, head: 0x4a3320 }, // brown coat
     } as Record<string, { chest: number; stomach: number; arm: number; leg: number; head: number }>,
+    /** Specialists (data/specialists.ts) wear their own colours over their tier's. */
+    enemyRoles: {
+      shield: { chest: 0x2c3a56, stomach: 0x243049, arm: 0x34466a, leg: 0x1b2333, head: 0x1f2633 }, // navy riot gear, helmet
+      heavy: { chest: 0x4d5136, stomach: 0x41442d, arm: 0x5a5e40, leg: 0x2c2e1f, head: 0x33352a }, // olive plate, full helmet
+      marksman: { chest: 0x7a7350, stomach: 0x666042, arm: 0x8a8360, leg: 0x3f3b29, head: 0x5f5a3e }, // khaki, boonie hat
+    } as Record<string, { chest: number; stomach: number; arm: number; leg: number; head: number }>,
+    riotShield: 0xc4d6e6, // the shield's face
+    riotShieldEdge: 0x3c4a58,
+    laser: 0xff3030,
+    camera: 0x30343a,
+    cameraCone: 0x6fb7ff, // a camera's sight cone while it is watching
+    cameraAlarm: 0xff4040,
+    cameraConsole: 0x2f5f8f,
     wounded: 0xff2a2a,
     dead: 0x55433f,
     bullet: 0xfff3b0,
@@ -270,12 +283,14 @@ export const CONFIG = {
    */
   difficulty: {
     // tiers: how often each enemy tier (data/enemyTiers.ts) turns up.
-    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6, tiers: { tweaker: 8, wage: 2 } },
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75, tiers: { tweaker: 4, wage: 6 } },
-    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0, tiers: { tweaker: 1, wage: 6, grunt: 3 } },
-    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35, tiers: { wage: 3, grunt: 6, merc: 1 } },
-    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6, tiers: { grunt: 6, merc: 4 } },
-    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9, tiers: { grunt: 3, merc: 7 } },
+    // roles: chance each guard who is tough enough is a specialist (data/specialists.ts).
+    // cameras: how many security cameras the building has (logic/cameras.ts), min and max.
+    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6, tiers: { tweaker: 8, wage: 2 }, roles: {}, cameras: [0, 0] as [number, number] },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75, tiers: { tweaker: 4, wage: 6 }, roles: { shield: 0.06 }, cameras: [0, 1] as [number, number] },
+    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0, tiers: { tweaker: 1, wage: 6, grunt: 3 }, roles: { shield: 0.08, marksman: 0.12, heavy: 0.05 }, cameras: [1, 2] as [number, number] },
+    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35, tiers: { wage: 3, grunt: 6, merc: 1 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.08 }, cameras: [1, 3] as [number, number] },
+    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6, tiers: { grunt: 6, merc: 4 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.1 }, cameras: [2, 4] as [number, number] },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9, tiers: { grunt: 3, merc: 7 }, roles: { shield: 0.12, marksman: 0.15, heavy: 0.12 }, cameras: [3, 5] as [number, number] },
   },
 
   doors: {
@@ -329,6 +344,25 @@ export const CONFIG = {
     cleanSuccess: 5, // job done without killing anyone
     min: -100,
     max: 100,
+  },
+
+  /** Security cameras (logic/cameras.ts). How many a building has is per difficulty (difficulty.*.cameras). */
+  cameras: {
+    fov: (40 * Math.PI) / 180,
+    range: 330, // px
+    sweep: (50 * Math.PI) / 180, // either side of where it is mounted to point
+    period: 7, // s for a full sweep there and back
+    noticeTime: 1.4, // s of seeing you at the edge of its range before it calls the alarm
+    nearMul: 2.5, // how much faster it notices you right under it
+    decay: 0.5, // awareness lost per second out of sight
+    alarmCooldown: 6, // s before it can call again
+    trackSpeed: 1.6, // rad/s
+    alarmRadius: 16, // tiles: guards this close come to where it saw you
+    hitRadius: 7, // px: how big a target it is
+    noise: 6, // tiles: how far a camera being shot out is heard
+    consoleSeconds: 3, // hold E at the camera console to loop every camera in the building (a blackout kills them all)
+    /** Rooms the camera console prefers (any room will do if none of these is there). */
+    consoleRooms: ['security-post', 'motel-office', 'loading-office', 'shop-counter', 'locker-room', 'counting-room', 'dj-booth', 'backstage', 'office', 'coat-check'],
   },
 
   /** Guard dogs (data/enemies.ts dog, logic/dog.ts): bites, barking, and how many a site keeps. */

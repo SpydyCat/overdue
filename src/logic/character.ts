@@ -21,6 +21,8 @@ export interface Character {
   stomachHits?: number; // gut shots that kill this one (default: config wounds.stomach.lethalHits)
   /** A body other than the usual human one (a dog): its zones and their visible areas. */
   zones?: { defs: readonly ZoneDef[]; areas: ReadonlyMap<string, number> };
+  /** A riot shield over the front (logic/specialists.ts): stops rounds from inside `arc` while up. */
+  shield?: { arc: number; up: boolean };
 }
 
 export function makeCharacter(

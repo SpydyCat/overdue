@@ -32,6 +32,7 @@ export const ENEMY_WEAPONS: Record<string, EnemyWeaponPreset> = {
     barrelIn: 20,
     ammo: 'fmj',
   },
+  heavy_mg: { name: 'Bulwark belt-fed gun', parts: { ...RIFLE_PARTS, action: 'act_auto', magazine: 'mag_belt', barrel: 'bar_heavy', underbarrel: 'ub_bipod' }, barrelIn: 18, ammo: 'fmj' },
   sbr: { name: 'Syndicate short rifle', parts: { ...RIFLE_PARTS, action: 'act_auto', barrel: 'bar_heavy', optic: 'op_dot', underbarrel: 'ub_angled' }, barrelIn: 10, ammo: 'ap' },
   warlord_rifle: {
     name: "Warlord's Guard rifle",

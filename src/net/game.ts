@@ -165,6 +165,7 @@ export interface SnapMsg {
   civs: SnapCiv[];
   hostage: SnapHostage | null;
   doors: string; // '1' open, '0' closed, one per door
+  cams?: [number, number, number][]; // security cameras: facing, state (CAM_STATES index), awareness
   bullets: [number, number, number, number, number, 0 | 1][]; // x, y, vx, vy, traveled, a player's
   drops: [number, number, number, number, string][]; // id, x, y, angle, shape
   grenades: [number, string, number, number, number, number][]; // id, kind, from x, y, to x, y

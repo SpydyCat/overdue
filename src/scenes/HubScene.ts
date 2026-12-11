@@ -23,6 +23,9 @@ import { GADGET } from '../data/gadgets';
 import { ENEMY_KITS, ENEMY_WEAPONS, isSidearmPreset } from '../data/enemyLoadouts';
 import { ENEMY_TIERS } from '../data/enemyTiers';
 import { isTier, tierArmor, tierSummary, tierWeapons } from '../logic/enemyTier';
+import type { EnemyTierId } from '../data/enemyTiers';
+import { ROLES, ROLE_ORDER, type RoleId } from '../data/specialists';
+import { isRole, roleArmor } from '../logic/specialists';
 import type { SeedInfo } from '../logic/seed';
 import { UI_FONT, type UiPiece } from '../data/art';
 import { uiBar, uiBox } from '../ui/uiKit';
@@ -157,6 +160,19 @@ export class HubScene extends WalkScene {
     return this.add.text(x, y, s, { fontFamily: 'monospace', fontSize: `${size}px`, color });
   }
 
+  /** Shrink a line a little to fit `maxW`, and cut what still does not fit. */
+  private fitText(t: Phaser.GameObjects.Text, maxW: number): Phaser.GameObjects.Text {
+    if (t.width <= maxW) return t;
+    const scale = Math.max(0.8, maxW / t.width);
+    t.setScale(scale);
+    let s = t.text;
+    while (s.length > 1 && t.width * scale > maxW) {
+      s = s.slice(0, -1);
+      t.setText(`${s.trimEnd().replace(/,$/, '')}…`);
+    }
+    return t;
+  }
+
   private heading(x: number, y: number, s: string, size = 13, color = '#8b93a1'): Phaser.GameObjects.Text {
     return this.add.text(x, y, s, { fontFamily: UI_FONT, fontSize: `${size}px`, color });
   }
@@ -284,7 +300,8 @@ export class HubScene extends WalkScene {
       const bought = run.recon[i] ?? [];
       if (bought.includes('guards')) {
         const intel = this.guardIntel(c.seed);
-        intel.forEach((line, k) => text(x + 140, y + 86 + k * 16, line, 11, k ? '#8b93a1' : '#d8dde6'));
+        const step = intel.length > 4 ? 13 : 16;
+        intel.forEach((line, k) => this.fitText(text(x + 140, y + 86 + k * step, line, 11, k ? '#8b93a1' : '#d8dde6'), cw - 150));
       }
       RECON.forEach((r, k) => {
         const have = bought.includes(r.id);
@@ -506,20 +523,38 @@ export class HubScene extends WalkScene {
     const b = buildingFor(seed, runPlayers(this.run));
     const kit = ENEMY_KITS[seed.difficulty];
     const tiers = [...new Set(b.data.guards.map((g) => g.tier).filter(isTier))];
-    const weaponIds = tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isSidearmPreset)) : kit.weapons;
+    const roles = b.data.guards.filter((g) => isTier(g.tier) && isRole(g.role));
+    const weaponIds = [
+      ...(tiers.length ? tiers.flatMap((t) => tierWeapons(kit, ENEMY_TIERS[t], isSidearmPreset)) : kit.weapons),
+      ...roles.flatMap((g) => ROLES[g.role as RoleId].weapons),
+    ];
     const guns = weaponIds.map(([id]) => {
       const s = computeStats(recipeBuild(ENEMY_WEAPONS[id]));
       if (s.caliber.family === 'shotgun') return 'shotguns';
       if (s.shape === 'rifle') return s.caliber.family === 'pistol' ? 'SMGs' : 'rifles';
       return s.mode === 'auto' ? 'SMGs' : 'pistols';
     });
-    const armorIds = tiers.length ? tiers.flatMap((t) => tierArmor(kit, ENEMY_TIERS[t])) : kit.armor;
+    const armorIds = [
+      ...(tiers.length ? tiers.flatMap((t) => tierArmor(kit, ENEMY_TIERS[t])) : kit.armor),
+      ...roles.flatMap((g) => roleArmor(tierArmor(kit, ENEMY_TIERS[g.tier as EnemyTierId]), ROLES[g.role as RoleId])),
+    ];
     const best = armorIds.reduce((m, id) => Math.max(m, ARMOR_BY_ID[id].tier), 0);
+    const cams = b.data.cameras?.length ?? 0;
     const civs = b.data.civilians?.length ? `, ${b.data.civilians.length} civs` : '';
     const dogs = b.data.guards.filter((g) => g.tier === 'dog').length;
     const men = b.data.guards.length - dogs;
     const who = tiers.length ? tierSummary(b.data.guards.map((g) => g.tier)) : [...new Set(guns)].join(', ');
-    return [`${men} guards${dogs ? `, ${dogs} dogs` : ''}${civs}`, who, [...new Set(guns)].join(', '), best ? `armor up to T${best}` : 'no armor'];
+    const special = ROLE_ORDER.map((r) => [r, roles.filter((g) => g.role === r).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([r, n]) => `${n} ${ROLES[r].short}`)
+      .join(', ');
+    return [
+      `${men} guards${dogs ? `, ${dogs} dogs` : ''}${civs}`,
+      who,
+      ...(special ? [special] : []),
+      [...new Set(guns)].join(', '),
+      `${best ? `armor T${best}` : 'no armor'}${cams ? `, ${cams} camera${cams > 1 ? 's' : ''}` : ''}`,
+    ];
   }
 
   private select(i: number): void {

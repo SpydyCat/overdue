@@ -48,6 +48,8 @@ export interface BuildingTypeData {
   civilianCount?: [number, number];
   /** Guard dogs kept on the site (data/enemies.ts dog), some inside and some in the yard. */
   dogs?: [number, number];
+  /** Multiplies the difficulty's security camera count (0: none). */
+  cameraMul?: number;
   /** A line for the recon card about what makes this place different. */
   note?: string;
 }
@@ -193,6 +195,7 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     civilianCount: [2, 4],
     tiers: { tweaker: 1 },
     guardMul: 1.7,
+    cameraMul: 0, // nobody here pays for cameras
     note: 'Crawling with tweakers',
     site: { settings: { lot: 3, desert: 2 }, road: 0.4 },
   },
@@ -236,6 +239,7 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     civilianChance: 0.3,
     tierShift: 1,
     guardMul: 1.35,
+    cameraMul: 1.5,
     dogs: [3, 5],
     note: 'Hardened guards and dogs',
     prefabTypes: ['mansion'],

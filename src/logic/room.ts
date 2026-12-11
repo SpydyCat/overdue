@@ -28,9 +28,12 @@ export interface Room {
   doors: Door[];
   spawn: Vec2; // pixel centre of spawn tile
   exit: Rect | null; // extraction tile
-  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string }[]; // pixels and radians
+  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string; role?: string }[]; // pixels and radians
   objective: Vec2 | null;
   civilians: Vec2[];
+  /** Security cameras, pushed against the walls of their corner (pixels and radians). */
+  cameras: { pos: Vec2; facing: number }[];
+  console: Vec2 | null;
   /** Points on the edge of the map, where anyone fleeing leaves. */
   exits: Vec2[];
   /** Outdoor cover tiles, which block like walls but are drawn differently. */
@@ -89,9 +92,19 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     facing: (g.facing * Math.PI) / 180,
     route: (g.route ?? []).map((t) => floor(t, 'route')),
     ...(g.tier ? { tier: g.tier } : {}),
+    ...(g.role ? { role: g.role } : {}),
   }));
   const objective = data.objective ? floor(data.objective, 'objective') : null;
   const civilians = (data.civilians ?? []).map((t) => floor(t, 'civilian'));
+  const cameras = (data.cameras ?? []).map(({ tile: [c, r], facing }) => {
+    const p = floor([c, r], 'camera');
+    const push = tileSize * 0.38;
+    return {
+      pos: { x: p.x + (isWall(c - 1, r) ? -push : isWall(c + 1, r) ? push : 0), y: p.y + (isWall(c, r - 1) ? -push : isWall(c, r + 1) ? push : 0) },
+      facing: (facing * Math.PI) / 180,
+    };
+  });
+  const consoleAt = data.console ? floor(data.console, 'console') : null;
   const exits: Vec2[] = [];
   for (let c = 0; c < cols; c++) for (const r of [0, rows - 1]) if (!isWall(c, r)) exits.push(tileCentre(c, r));
   for (let r = 1; r < rows - 1; r++) for (const c of [0, cols - 1]) if (!isWall(c, r)) exits.push(tileCentre(c, r));
@@ -114,6 +127,8 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     guards,
     objective,
     civilians,
+    cameras,
+    console: consoleAt,
     exits,
     cover,
     isWall,

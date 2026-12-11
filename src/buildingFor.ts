@@ -14,6 +14,7 @@ export function buildingFor(seed: SeedInfo, players = 1): Building {
     civ: CONFIG.civilians,
     types: BUILDING_TYPES,
     extraGuards: CONFIG.modifiers.extraGuards,
+    consoleRooms: CONFIG.cameras.consoleRooms,
     ...(players > 1 ? { coop: { guardMul: coopGuardMul(players, s), tierUp: coopTierUpChance(players, s) } } : {}),
   });
 }

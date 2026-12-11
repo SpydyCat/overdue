@@ -36,6 +36,10 @@ export interface EnemyTypeData {
    * when within `range` px, every `interval` s. Bite wounds are in config.ts (dogs).
    */
   melee?: { range: number; interval: number; speedMul: number };
+  /** Multiplies walking and running speed (specialists). */
+  speedMul?: number;
+  role?: string; // a specialist role id (data/specialists.ts), for display
+  roleName?: string;
 }
 
 export const ENEMY_TYPES: Record<string, EnemyTypeData> = {

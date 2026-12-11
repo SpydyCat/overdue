@@ -14,6 +14,13 @@ export interface GuardSpawn {
   facing: number;
   route?: [number, number][];
   tier?: string; // enemy tier id (data/enemyTiers.ts); unset = the plain guard
+  role?: string; // specialist role id (data/specialists.ts); unset = none
+}
+
+/** A security camera on a wall (logic/cameras.ts): its tile and where it points (degrees). */
+export interface CameraSpawn {
+  tile: [number, number];
+  facing: number;
 }
 
 export interface RoomData {
@@ -24,4 +31,7 @@ export interface RoomData {
   objective?: [number, number];
   /** Civilians standing about (tile coordinates). */
   civilians?: [number, number][];
+  /** Security cameras, and the console that loops them. */
+  cameras?: CameraSpawn[];
+  console?: [number, number];
 }

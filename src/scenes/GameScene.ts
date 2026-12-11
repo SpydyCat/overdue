@@ -25,6 +25,7 @@ import {
   isBroken,
   lineOfFireClear,
   hearNoise,
+  makeAlert,
   makeGuard,
   onAttacked,
   propagateAlerts,
@@ -89,6 +90,9 @@ import { dragPosition, nearestHideSpot, newEvidence, scanEvidence, type Evidence
 import { Rng } from '../logic/rng';
 import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
 import { bite } from '../logic/dog';
+import { breakCamera, CAM_STATES, cameraWorks, inCameraCone, loopCamera, makeCamera, updateCamera, type SecurityCamera } from '../logic/cameras';
+import { isRole, roleArmor, roleType, shieldCovers } from '../logic/specialists';
+import { ROLES } from '../data/specialists';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
@@ -639,6 +643,10 @@ export class GameScene extends Phaser.Scene {
   protected recentLights: { pos: Vec2; radius: number; until: number }[] = [];
   protected rainGfx: Phaser.GameObjects.Graphics | null = null;
   protected fxGfx!: Phaser.GameObjects.Graphics; // pulse outlines, thermal, decoys
+  protected laserGfx!: Phaser.GameObjects.Graphics; // marksmen's lasers, over the fog
+  protected camGfx!: Phaser.GameObjects.Graphics; // security cameras and their cones
+  protected cams: SecurityCamera[] = [];
+  protected consoleView: Phaser.GameObjects.Container | null = null;
   protected mapOpen = false;
   protected mapGfx!: Phaser.GameObjects.Graphics;
   protected objectiveRoomRect: Rect | null = null;
@@ -773,6 +781,8 @@ export class GameScene extends Phaser.Scene {
     this.shotBuffer = 0;
     this.enemies = [];
     this.civilians = [];
+    this.cams = [];
+    this.consoleView = null;
     this.reputation = this.mode === 'run' ? (loadRun()?.morality ?? 0) : 0;
     this.conduct = noConduct();
     this.knockedDown = new Set();
@@ -873,9 +883,12 @@ export class GameScene extends Phaser.Scene {
       this.createEnemies(walls, doorBlocks);
       this.createObjective(walls, doorBlocks);
       this.createCivilians(walls, doorBlocks);
+      this.createCameras();
     }
 
     this.bulletGfx = this.add.graphics().setDepth(6);
+    this.camGfx = this.add.graphics().setDepth(7.4); // under the fog: dimmed where you cannot see
+    this.laserGfx = this.add.graphics().setDepth(7.7); // over the fog: you see where a marksman watches
     this.lightGfx = this.add.graphics().setDepth(3);
     this.indicatorGfx = this.add.graphics().setDepth(8);
     this.holdGfx = this.add.graphics().setDepth(9);
@@ -944,6 +957,9 @@ export class GameScene extends Phaser.Scene {
     this.fxGfx = this.add.graphics().setDepth(985);
     if (params.includes('TIME')) this.timeLeft = CONFIG.modifiers.time.base + CONFIG.modifiers.time.perRoom * rooms;
     if (params.includes('BLKT')) {
+      // The power is out: the cameras are dead, and a marksman's laser shows in the dark.
+      for (const c of this.cams) breakCamera(c);
+      this.laserGfx.setDepth(981);
       // Guards see less far in the dark; each gets its own copy of their type to change.
       // Guards carry flashlights: far sight along the beam, very little outside it.
       const fl = CONFIG.modifiers.blackout.guardFlashlight;
@@ -1325,13 +1341,141 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       const tier = ENEMY_TIERS[spawn.tier];
-      const armor = armorSet(tierArmor(kit, tier).map((id) => ({ id })));
-      const weapon = this.enemyWeapon(tierWeapons(kit, tier, isSidearmPreset));
-      const palette = CONFIG.colors.enemyTiers[tier.id] ?? CONFIG.colors.enemy;
-      const e = this.spawnEnemy(spawn, tierType(base, tier), `${tier.name} ${i + 1}`, palette, false, walls, doorBlocks, { armor, weapon });
-      e.guard.char.stomachHits = tier.stomachHits;
+      // A specialist (riot shield, heavy, marksman) wears and carries the role's kit over the tier's.
+      const role = isRole(spawn.role) ? ROLES[spawn.role] : null;
+      const worn = tierArmor(kit, tier);
+      const armor = armorSet((role ? roleArmor(worn, role) : worn).map((id) => ({ id })));
+      const weapon = this.enemyWeapon(role ? role.weapons : tierWeapons(kit, tier, isSidearmPreset));
+      const palette = (role && CONFIG.colors.enemyRoles[role.id]) || CONFIG.colors.enemyTiers[tier.id] || CONFIG.colors.enemy;
+      const type = role ? roleType(tierType(base, tier), role) : tierType(base, tier);
+      const e = this.spawnEnemy(spawn, type, `${role ? role.name : tier.name} ${i + 1}`, palette, false, walls, doorBlocks, { armor, weapon });
+      e.guard.char.stomachHits = role?.stomachHits ?? tier.stomachHits;
       e.guard.morale = tierMorale(tier, this.rng);
+      if (role?.shield) {
+        e.guard.char.shield = { arc: role.shield.arc, up: true };
+        this.redraw(e.guard.char, e.gfx, e.palette);
+      }
+      if (role?.scale) e.view.setScale(role.scale);
     });
+  }
+
+  // ---------------------------------------------------------------- security cameras
+
+  /** Cameras from the building (each starts somewhere along its sweep), and the console that loops them. */
+  protected createCameras(): void {
+    const cc = CONFIG.cameras;
+    const phase = new Rng(deriveSeed(formatSeed(this.seed), 'camera-phase'));
+    this.cams = this.room.cameras.map((c, i) => makeCamera(`cam${i}`, c.pos, c.facing, phase.range(0, cc.period)));
+    const at = this.room.console;
+    if (!at || !this.cams.length) return;
+    const ts = CONFIG.tileSize;
+    const desk = this.add.rectangle(0, 0, ts * 0.8, ts * 0.5, CONFIG.colors.cameraConsole).setStrokeStyle(1, 0x000000, 0.8);
+    const screens = [-1, 1].map((s) => this.add.rectangle(s * ts * 0.18, -1, ts * 0.28, ts * 0.2, 0x9fe0ff).setStrokeStyle(1, 0x000000, 0.6));
+    this.consoleView = this.add.container(at.x, at.y, [desk, ...screens]).setDepth(4.5);
+  }
+
+  /** Host: cameras sweep and watch. One that sees you long enough brings every guard nearby. */
+  protected updateCameras(dt: number): void {
+    if (this.mode === 'range' || !this.cams.length) return;
+    const cc = CONFIG.cameras;
+    for (const cam of this.cams) {
+      if (!cameraWorks(cam)) continue;
+      const seen = this.inMission()
+        .filter((p) => p.char.alive && inCameraCone(cam, p.char.pos, cc) && hasLineOfSight(cam.pos, p.char.pos, this.blockers))
+        .map((p) => p.char.pos);
+      const alarm = updateCamera(cam, dt, seen, cc);
+      if (!alarm) continue;
+      this.floatText({ x: cam.pos.x, y: cam.pos.y - 14 }, 'CAMERA ALARM', '#ff6b6b');
+      for (const e of this.enemies) {
+        const g = e.guard.char;
+        if (Math.hypot(g.pos.x - alarm.x, g.pos.y - alarm.y) <= cc.alarmRadius * CONFIG.tileSize) makeAlert(e.guard, alarm, false);
+      }
+    }
+  }
+
+  /** A round that went through a camera this frame breaks it, loudly. */
+  protected bulletVsCameras(b: Bullet, from: Vec2): void {
+    const cc = CONFIG.cameras;
+    for (const cam of this.cams) {
+      if (cam.state === 'dead' || !segmentCircle(from, b.pos, cam.pos, cc.hitRadius)) continue;
+      breakCamera(cam);
+      b.alive = false;
+      this.snd.blocked(this.heard(cam.pos));
+      this.fadeCircle(cam.pos.x, cam.pos.y, 5, 0xffe08a, 0.9, 3, 260);
+      this.floatText({ x: cam.pos.x, y: cam.pos.y - 12 }, 'CAMERA DOWN', '#ffe08a');
+      this.emitNoise({ pos: { ...cam.pos }, radius: cc.noise * CONFIG.tileSize, source: 'impact' });
+      return;
+    }
+  }
+
+  /** The console: every camera shows an empty corridor for the rest of the job. */
+  protected loopCameras(at: Vec2): void {
+    for (const c of this.cams) loopCamera(c);
+    this.floatText({ x: at.x, y: at.y - 20 }, 'CAMERAS LOOPED', '#5dff7a');
+  }
+
+  /** Cameras on the walls, their cones (red while they are noticing you), and their status light. */
+  protected drawCameras(): void {
+    const g = this.camGfx;
+    g.clear();
+    if (!this.cams.length) return;
+    const cc = CONFIG.cameras;
+    const vision = { fov: cc.fov, range: cc.range, nearRadius: 0, rayStep: 0.05 };
+    for (const cam of this.cams) {
+      if (cameraWorks(cam)) {
+        const poly = visionPolygon(cam.pos, cam.facing, vision, nearbyBlockers(cam.pos, cc.range, this.blockers));
+        const alarm = cam.state === 'alarm';
+        g.fillStyle(alarm || cam.awareness > 0 ? CONFIG.colors.cameraAlarm : CONFIG.colors.cameraCone, alarm ? 0.25 : 0.14 + cam.awareness * 0.12);
+        g.fillPoints(poly, true);
+      }
+      const { x, y } = cam.pos;
+      g.lineStyle(5, CONFIG.colors.camera, 1);
+      g.lineBetween(x, y, x + Math.cos(cam.facing) * 8, y + Math.sin(cam.facing) * 8);
+      g.fillStyle(CONFIG.colors.camera, 1);
+      g.lineStyle(1, 0x000000, 0.8);
+      g.fillCircle(x, y, 5);
+      g.strokeCircle(x, y, 5);
+      if (cam.state === 'dead') {
+        g.lineStyle(1.5, 0x9a9a9a, 1);
+        g.lineBetween(x - 3, y - 3, x + 3, y + 3);
+        g.lineBetween(x - 3, y + 3, x + 3, y - 3);
+      } else {
+        g.fillStyle(cam.state === 'looped' ? 0x5dff7a : 0xff3030, 1);
+        g.fillCircle(x, y, 1.8);
+      }
+    }
+  }
+
+  /** A marksman's laser along his aim, to the first wall. */
+  protected drawLasers(): void {
+    const g = this.laserGfx;
+    g.clear();
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      if (e.guard.type.role !== 'marksman' || !c.alive || !c.armed || c.downFor > 0 || isBroken(e.guard) || this.evidence.hidden.has(c)) continue;
+      const a = c.facing;
+      const o = { x: c.pos.x + Math.cos(a) * 14, y: c.pos.y + Math.sin(a) * 14 };
+      const reach = e.guard.type.sightRange;
+      const far = { x: o.x + Math.cos(a) * reach, y: o.y + Math.sin(a) * reach };
+      const t = segmentWallsT(o, far, this.blockers) ?? 1;
+      const end = { x: o.x + (far.x - o.x) * t, y: o.y + (far.y - o.y) * t };
+      g.lineStyle(1, CONFIG.colors.laser, e.guard.state === 'alert' ? 0.8 : 0.45);
+      g.lineBetween(o.x, o.y, end.x, end.y);
+      g.fillStyle(CONFIG.colors.laser, 0.9);
+      g.fillCircle(end.x, end.y, 1.6);
+    }
+  }
+
+  /** A riot shield comes down while its holder is down, stunned, or has given up, and back up after. */
+  protected updateShields(): void {
+    for (const e of this.enemies) {
+      const c = e.guard.char;
+      if (!c.shield) continue;
+      const up = c.alive && c.downFor <= 0 && !isBroken(e.guard);
+      if (up === c.shield.up) continue;
+      c.shield.up = up;
+      this.redraw(c, e.gfx, e.palette);
+    }
   }
 
   /** A guard dog: no gun and no armor, its own body, teeth instead of bullets. */
@@ -2014,6 +2158,7 @@ export class GameScene extends Phaser.Scene {
 
     for (const c of this.civilians) c.civ.char.pos = { x: c.body.center.x, y: c.body.center.y };
     for (const e of this.enemies) this.updateEnemy(e, wdt);
+    this.updateCameras(wdt);
     for (const c of this.civilians) this.updateCivilianView(c, wdt);
     const guards = this.enemies.map((e) => e.guard);
     if (this.mode !== 'range') this.updateEvidence(guards, wdt);
@@ -2046,6 +2191,9 @@ export class GameScene extends Phaser.Scene {
    */
   protected drawFrame(dt: number, bullets: BulletLine[] = this.bulletLines()): void {
     const aim = this.aimPoint; // this browser's player: the camera follows them
+    this.updateShields();
+    this.drawCameras();
+    this.drawLasers();
     this.forEachPlayer((p) => {
       p.view.setPosition(p.char.pos.x, p.char.pos.y);
       p.view.setRotation(p.char.facing + this.swayNow());
@@ -2317,7 +2465,8 @@ export class GameScene extends Phaser.Scene {
       e.body.setVelocity(0, 0);
       return;
     }
-    const speedMul = CONFIG.wounds.leg.speedMulPerPoint ** g.char.wounds.leg * CONFIG.wounds.stomach.speedMulPerHit ** g.char.wounds.stomach;
+    const speedMul =
+      (g.type.speedMul ?? 1) * CONFIG.wounds.leg.speedMulPerPoint ** g.char.wounds.leg * CONFIG.wounds.stomach.speedMulPerHit ** g.char.wounds.stomach;
     if (this.darkRT && !g.type.melee) {
       // In a blackout, a lit flashlight gives you away from further off. (Dogs go by nose and ear.)
       const lit = this.players.some((p) => p.char.alive && p.char.armed && p.guns[p.hand]?.stats.flashlight);
@@ -2393,7 +2542,7 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- objectives
 
   /** What holding E would do right now, if anything. */
-  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
+  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash' | 'console'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
     if (!this.player.alive || this.mission.status !== 'active' || !isStanding(this.me.down)) return null;
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     // Co-op: a downed teammate within reach comes first.
@@ -2424,6 +2573,11 @@ export class GameScene extends Phaser.Scene {
     }
     if (step === 'free' && this.hostage && this.hostage.char.alive && near(this.hostage.char.pos)) {
       return { kind: 'untie', at: this.hostage.char.pos, seconds: CONFIG.mission.untieSeconds };
+    }
+    // The camera console: loop every camera in the building.
+    const con = this.room.console;
+    if (con && near(con) && this.cams.some((c) => cameraWorks(c))) {
+      return { kind: 'console', at: con, seconds: CONFIG.cameras.consoleSeconds };
     }
     // Tie up an enemy who has surrendered or is knocked down.
     const who = this.enemies.find(
@@ -2474,6 +2628,7 @@ export class GameScene extends Phaser.Scene {
         else if (act.kind === 'revive') this.revivePlayer(act.mate!);
         else if (act.kind === 'drag') this.startDrag(act.who!);
         else if (act.kind === 'stash') this.stashBody(act.who!, act.at);
+        else if (act.kind === 'console') this.loopCameras(act.at);
         else this.tieUp(act.who!);
       }
     } else {
@@ -2721,6 +2876,13 @@ export class GameScene extends Phaser.Scene {
     this.snd.blocked(0.5);
     this.emitNoise({ pos: { ...o }, radius: t.noise * ts, source: 'player' });
     if (!hit) return;
+    if (shieldCovers(hit, o)) {
+      // The darts hit the riot shield.
+      this.floatText(hit.pos, 'SHIELD', '#bfe4ff');
+      const se = this.enemies.find((x) => x.guard.char === hit);
+      if (se) onAttacked(se.guard, this.player.pos);
+      return;
+    }
     hit.downFor = Math.max(hit.downFor, t.down);
     this.floatText(hit.pos, 'TASED', '#7fd3ff');
     const e = this.enemies.find((x) => x.guard.char === hit);
@@ -3266,9 +3428,11 @@ export class GameScene extends Phaser.Scene {
   protected updateBullets(dt: number): void {
     const chars = this.allCharacters();
     for (const b of this.bullets) {
+      const from = { ...b.pos };
       for (const ev of stepBullet(b, dt, this.blockers, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
         this.onBulletEvent(b, ev);
       }
+      if (this.cams.length) this.bulletVsCameras(b, from);
     }
     this.bullets = this.bullets.filter((b) => b.alive);
   }
@@ -3287,10 +3451,17 @@ export class GameScene extends Phaser.Scene {
       if (b.round.breach) this.breachDoor(ev.point);
       return;
     }
-    if (ev.type === 'graze' || ev.type === 'hit' || ev.type === 'blocked') {
+    if (ev.type === 'graze' || ev.type === 'hit' || ev.type === 'blocked' || ev.type === 'shield') {
       // Shot at, hit or not: a guard knows where it came from.
       const target = this.enemies.find((e) => e.guard.char === ev.target);
       if (owner && target && ev.target.alive) onAttacked(target.guard, owner.pos);
+    }
+    if (ev.type === 'shield') {
+      // A riot shield took it: sparks off the front, nobody hurt.
+      this.snd.blocked(this.heard(ev.point));
+      this.fadeCircle(ev.point.x, ev.point.y, 4, 0xbfe4ff, 0.9, 2.5, 200);
+      this.floatText(ev.point, 'SHIELD', '#bfe4ff');
+      return;
     }
     const hitEnemy = ev.type !== 'expired' ? this.enemies.find((e) => e.guard.char === ev.target) : undefined;
     if (ev.type === 'blocked') {
@@ -3715,6 +3886,7 @@ export class GameScene extends Phaser.Scene {
       civs: this.civilians.map((c) => ({ ...this.snapChar(c.civ.char), st: c.civ.state })),
       hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0 } : null,
       doors: this.doors.map((d) => (d.open ? '1' : '0')).join(''),
+      cams: this.cams.map((c) => [r2(c.facing), CAM_STATES.indexOf(c.state), r2(c.awareness)]),
       bullets: this.bullets.map((b) => [r1(b.pos.x), r1(b.pos.y), r1(b.vel.x), r1(b.vel.y), r1(b.traveled), this.slotById(b.ownerId) ? 1 : 0]),
       drops: this.drops.map((d) => [d.id, r1(d.pos.x), r1(d.pos.y), r2(d.angle), d.shape]),
       grenades: this.grenades.map((g) => [g.id, g.kind, r1(g.from.x), r1(g.from.y), r1(g.pos.x), r1(g.pos.y)]),
@@ -3917,6 +4089,13 @@ export class GameScene extends Phaser.Scene {
       doorsMoved = true;
     });
     if (doorsMoved) this.updateBlockers();
+    (s.cams ?? []).forEach(([f, st, aw], i) => {
+      const c = this.cams[i];
+      if (!c) return;
+      c.facing = f;
+      c.state = CAM_STATES[st] ?? c.state;
+      c.awareness = aw;
+    });
     // Dropped guns and grenades, matched by id.
     const dropIds = new Set(s.drops.map((d) => d[0]));
     for (const [id, d] of this.netDrops) {
@@ -4233,6 +4412,7 @@ export class GameScene extends Phaser.Scene {
     const dead = !c.alive;
     g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
     g.fillCircle(1, 1, 14);
+    if (c.shield && !(c.shield.up && !dead)) this.drawShield(g, c.shield.arc, false); // let go of: on the floor beside them
     for (const z of sorted) {
       if (z.kind === 'head' && c.armed && !dead && !c.zones) this.drawGun(g, c);
       const hurt = c.wounds.zones.includes(z.id);
@@ -4251,10 +4431,31 @@ export class GameScene extends Phaser.Scene {
         g.strokeCircle(s.x, s.y, s.r);
       }
     }
+    if (c.shield && c.shield.up && !dead) this.drawShield(g, c.shield.arc, true);
     if (dead) {
       this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
       this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
     }
+  }
+
+  /** A riot shield: a curved slab across the front while held, lying flat beside them once dropped. */
+  protected drawShield(g: Phaser.GameObjects.Graphics, arc: number, up: boolean): void {
+    if (!up) {
+      g.fillStyle(CONFIG.colors.riotShield, 0.7);
+      g.lineStyle(2, CONFIG.colors.riotShieldEdge, 1);
+      g.fillRect(-10, 13, 24, 6);
+      g.strokeRect(-10, 13, 24, 6);
+      return;
+    }
+    const h = arc / 2;
+    g.lineStyle(9, CONFIG.colors.riotShieldEdge, 1);
+    g.beginPath();
+    g.arc(0, 0, 16, -h, h);
+    g.strokePath();
+    g.lineStyle(6, CONFIG.colors.riotShield, 1);
+    g.beginPath();
+    g.arc(0, 0, 16, -h, h);
+    g.strokePath();
   }
 
   /** A player drawn from the people sheet: zone layers, red over wounded zones, poses when dead or down. */

@@ -13,9 +13,11 @@
 // so changing the difficulty or mission tag keeps the same building.
 import type { BuildingTypeData, SettingId, SiteSpec } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
-import type { GuardSpawn, RoomData } from '../data/rooms';
+import type { CameraSpawn, GuardSpawn, RoomData } from '../data/rooms';
 import { TIER_ORDER, type EnemyTierId } from '../data/enemyTiers';
+import type { RoleId } from '../data/specialists';
 import { pickTier } from './enemyTier';
+import { pickRole } from './specialists';
 import { Rng } from './rng';
 import { deriveSeed, formatSeed, type SeedInfo } from './seed';
 
@@ -104,6 +106,8 @@ export interface DifficultyParams {
   minGuards: number;
   maxGuards?: number;
   tiers?: Readonly<Record<string, number>>; // enemy tier weights (data/enemyTiers.ts)
+  roles?: Readonly<Partial<Record<RoleId, number>>>; // chance each guard is a specialist (data/specialists.ts)
+  cameras?: readonly [number, number]; // security cameras, min and max
 }
 
 type Tile = [number, number];
@@ -159,6 +163,8 @@ export interface GenerateOptions {
   extraGuards?: { mul: number; add: number }; // the XGRD contract modifier
   /** Co-op: more guards (guard count multiplier) and a chance each guard is one tier tougher. */
   coop?: { guardMul: number; tierUp: number };
+  /** Prefabs the camera console prefers to sit in. */
+  consoleRooms?: readonly string[];
 }
 
 export function generateBuilding(
@@ -471,6 +477,15 @@ export function generateBuilding(
       }
     }
   }
+  // Specialists: their own stream after the tiers, one roll per guard, so who anyone is never
+  // depends on the role chances. Marksmen only take a post (no patrol route).
+  if (diff.roles) {
+    const rRng = new Rng(deriveSeed(seed.base, `roles-${seed.difficulty}`));
+    for (const g of guards) {
+      const role = pickRole(diff.roles, g.tier as EnemyTierId | undefined, !g.route, rRng);
+      if (role) g.role = role;
+    }
+  }
 
   // ---- guard dogs: their own stream, after everyone else, so nobody else moves. About half are
   // loose in the yard (never close to where you come in), the rest inside, mostly walking a beat.
@@ -509,10 +524,43 @@ export function generateBuilding(
     guards.push(...dogs);
   }
 
+  // ---- security cameras: their own stream, last, so nothing else moves. Each watches a room from
+  // one of its corners, pointing at the middle of the room. The console that loops them all sits
+  // against a wall in a security room if the building has one.
+  const cameras: CameraSpawn[] = [];
+  let consoleAt: Tile | undefined;
+  if (diff.cameras && diff.cameras[1] > 0) {
+    const kRng = new Rng(deriveSeed(seed.base, `cameras-${seed.difficulty}`));
+    const n = Math.round(kRng.int(diff.cameras[0], diff.cameras[1]) * (type?.cameraMul ?? 1));
+    const wall = (x: number, y: number) => grid[y]?.[x] === '#';
+    const corner = ([x, y]: Tile) => (wall(x - 1, y) || wall(x + 1, y)) && (wall(x, y - 1) || wall(x, y + 1));
+    for (const r of kRng.shuffle([...rooms])) {
+      if (cameras.length >= n) break;
+      const corners = r.floor.filter((t) => corner(t) && !nearDoor(t));
+      if (!corners.length) continue;
+      const t = kRng.pick(corners);
+      const cx = r.floor.reduce((s, f) => s + f[0], 0) / r.floor.length;
+      const cy = r.floor.reduce((s, f) => s + f[1], 0) / r.floor.length;
+      cameras.push({ tile: t, facing: Math.round((Math.atan2(cy - t[1], cx - t[0]) * 180) / Math.PI) });
+    }
+    if (cameras.length) {
+      const hidden = new Set(hideSpots.map(key));
+      const prefer = rooms.filter((r) => opts.consoleRooms?.includes(r.prefab));
+      const others = rooms.filter((r) => r.id !== objectiveRoom);
+      for (const r of kRng.shuffle(prefer.length ? prefer : others.length ? others : rooms)) {
+        const spots = r.floor.filter((t) => againstWall(t) && !nearDoor(t) && !taken.has(key(t)) && !hidden.has(key(t)));
+        if (!spots.length) continue;
+        consoleAt = kRng.pick(spots);
+        taken.add(key(consoleAt));
+        break;
+      }
+    }
+  }
+
   grid[spawn[1]][spawn[0]] = 'P';
   grid[exit[1]][exit[0]] = 'X';
   return {
-    data: { id: formatSeed(seed), rows: grid.map((r) => r.join('')), guards, objective, civilians },
+    data: { id: formatSeed(seed), rows: grid.map((r) => r.join('')), guards, objective, civilians, cameras, ...(consoleAt ? { console: consoleAt } : {}) },
     cols,
     rows,
     rooms,
