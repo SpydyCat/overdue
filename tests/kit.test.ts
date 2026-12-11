@@ -24,6 +24,9 @@ import {
   setAmmo,
   setBarrel,
   setLayout,
+  stripGun,
+  stripValue,
+  strippable,
   wornArmor,
   type Kit,
   type Wallet,
@@ -206,6 +209,27 @@ describe('workbench', () => {
     expect(w.cash).toBe(900 + 40);
     expect(sellPart(k, w, 'act_semi', S).ok).toBe(false);
     expect(sellPart(k, w, 'bar_std', S).ok).toBe(false);
+  });
+
+  it('on rent night a whole gun can be pawned: its fitted parts go, the base pistol comes back', () => {
+    const k = newKit(S);
+    const w = wallet(5000);
+    buyPart(k, w, 'op_dot');
+    buyPart(k, w, 'mz_comp');
+    buySecondarySlot(k, w, S);
+    installPart(k, 'secondary', 'op_dot'); // shared with the other gun: kept
+    const parts = strippable(k, 'primary');
+    expect(parts).toContain('mz_comp');
+    expect(parts).not.toContain('op_dot');
+    const value = stripValue(k, 'primary', S);
+    expect(value).toBe(Math.round(PART.mz_comp.cost! * S.sellShare));
+    const before = w.cash;
+    expect(stripGun(k, w, 'primary', S).ok).toBe(true);
+    expect(w.cash).toBe(before + value);
+    expect(k.builds.primary.parts).toEqual(starterBuild('pistol').parts);
+    expect(k.owned).not.toContain('mz_comp');
+    expect(k.owned).toContain('op_dot');
+    expect(stripGun(k, w, 'primary', S).ok).toBe(false); // nothing left worth selling
   });
 
   it('barrel length is free to change within the profile and the 42 in limit', () => {

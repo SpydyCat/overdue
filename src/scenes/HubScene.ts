@@ -3,12 +3,12 @@ import { applyGrade } from '../ui/look';
 import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
-import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, kitOf, money, rentAmount, runPlayers, treatWounds, woundsOf, type RunState } from '../logic/run';
+import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, treatWounds, woundsOf, type RunState } from '../logic/run';
 import { coopPayMul } from '../logic/coop';
 import { coopSession, setCoopSession } from '../ui/coopSession';
 import { openCoopJoin } from '../ui/coopJoin';
 import { formatSeed } from '../logic/seed';
-import { loadBest, loadRun, RUN_CFG, saveRun } from '../ui/runStore';
+import { continueRun, loadBest, loadRun, payMul, RUN_CFG, saveRun } from '../ui/runStore';
 import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
@@ -37,7 +37,7 @@ const DIFF_COLOR: Record<string, string> = { RKE: '#8fd0ff', ESY: '#6fdc6f', MDM
 const DIFF_CARD: Record<string, UiPiece> = { RKE: 'cardGreen', ESY: 'cardGreen', MDM: 'cardYellow', HRD: 'cardRed', VTR: 'cardRed', PSB: 'cardRed' };
 const UI = CONFIG.look.ui;
 
-type Panel = 'board' | 'clinic' | 'notes' | 'who';
+type Panel = 'board' | 'clinic' | 'notes' | 'who' | 'rent';
 
 /** Where you were standing in the flat, so coming back from a screen or a mission keeps your spot. */
 let lastSpot: Vec2 | null = null;
@@ -77,6 +77,8 @@ export class HubScene extends WalkScene {
     this.events.once('shutdown', () => (lastSpot = this.where()));
     this.drawHud();
     this.refreshStations();
+    // Rent night: short of the rent after the last job. Straight to it.
+    if (run.reckoning) this.time.delayedCall(0, () => this.openPanel('rent'));
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -103,6 +105,8 @@ export class HubScene extends WalkScene {
   protected use(s: Station): void {
     switch (s.id) {
       case 'board':
+        this.openPanel(this.run.reckoning ? 'rent' : 'board');
+        break;
       case 'clinic':
       case 'notes':
         this.openPanel(s.id);
@@ -124,7 +128,7 @@ export class HubScene extends WalkScene {
 
   protected note(s: Station): string {
     const run = this.run;
-    if (s.id === 'board') return `${run.board.length} jobs today`;
+    if (s.id === 'board') return run.reckoning ? 'pay the rent first' : `${run.board.length} jobs today`;
     if (s.id === 'pawn' && run.debt) return `owe ${money(run.debt.owed)}`;
     if (s.id === 'clinic') {
       let hurt = 0;
@@ -199,10 +203,10 @@ export class HubScene extends WalkScene {
       // Rent, debt and heat on the right.
       const rent = rentAmount(run.rentCycle, CONFIG.run);
       const left = daysUntilRent(run);
-      const rentLine = left === 0 ? `Rent ${money(rent)} due TONIGHT` : `Rent ${money(rent)} in ${left} day${left === 1 ? '' : 's'}`;
+      const rentLine = run.reckoning ? `RENT NIGHT: ${money(rent)} due` : left === 0 ? `Rent ${money(rent)} due TONIGHT` : `Rent ${money(rent)} in ${left} day${left === 1 ? '' : 's'}`;
       const short = run.cash < rent;
-      text(W - 18, 8, rentLine, 14, left === 0 ? '#ff6b6b' : '#d8dde6').setOrigin(1, 0);
-      text(W - 18, 26, short ? `${money(rent - run.cash)} short` : 'you can cover it', 11, short ? '#ffa23d' : '#7c8491').setOrigin(1, 0);
+      text(W - 18, 8, rentLine, 14, left === 0 || run.reckoning ? '#ff6b6b' : '#d8dde6').setOrigin(1, 0);
+      text(W - 18, 26, short ? `${money(rent - run.cash)} short${run.reckoning ? ': borrow or pawn' : ''}` : 'you can cover it', 11, short ? '#ffa23d' : '#7c8491').setOrigin(1, 0);
       const heat = Math.round(run.heat ?? 0);
       const hot = heat >= CONFIG.heat.tierAt[0];
       const extra = run.debt ? `  ·  shark ${money(run.debt.owed)} day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' LATE' : ''}` : '';
@@ -221,7 +225,7 @@ export class HubScene extends WalkScene {
       const { width: W, height: H } = CONFIG.view;
       // Dim the flat; a click outside the panel closes it.
       this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.55).setInteractive().on('pointerdown', () => this.closePanel());
-      ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes(), who: () => this.drawWho() })[p]();
+      ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes(), who: () => this.drawWho(), rent: () => this.drawRent() })[p]();
       const hint = p === 'board' ? '1-3 or click to take a contract  ·  E / Esc to step away' : p === 'who' ? '1-2 or click: whose kit  ·  E / Esc to step away' : 'E / Esc to step away';
       this.text(W / 2, H - 18, hint, 11, '#8b93a1').setOrigin(0.5);
     });
@@ -380,6 +384,63 @@ export class HubScene extends WalkScene {
     });
   }
 
+  /** A chip button: dim and dead when not `enabled`. */
+  private chip(cx: number, cy: number, w: number, label: string, enabled: boolean, onClick: () => void, color = '#ffffff'): void {
+    const b = uiBox(this, 'chip', cx, cy, w, 24, enabled ? UI.chipOn : UI.chip);
+    this.text(cx, cy, label, 12, enabled ? color : '#5f6672').setOrigin(0.5);
+    if (!enabled) return;
+    b.setInteractive({ useHandCursor: true });
+    b.on('pointerdown', onClick);
+  }
+
+  /** Click "give up" twice within a few seconds. */
+  private giveUpArmedUntil = 0;
+
+  /**
+   * Rent night: the last job left you short. Borrow from the shark or pawn your gear (both open the
+   * workbench), then pay the rent, or give up the flat and end the run.
+   */
+  private drawRent(): void {
+    const run = this.run;
+    const r = run.reckoning;
+    if (!r) return this.drawBoard();
+    const text = this.text.bind(this);
+    const x0 = 210;
+    const w = 540;
+    this.panelBox(x0, 110, w, 270);
+    this.heading(x0 + 20, 126, 'RENT NIGHT', 18, '#ff6b6b');
+    const short = Math.max(0, r.rent - run.cash);
+    text(x0 + 20, 156, `The landlord wants ${money(r.rent)} tonight. You have ${money(run.cash)}.`, 13, '#d8dde6');
+    text(x0 + 20, 176, short > 0 ? `You are ${money(short)} short. Find it, or you are out on the street.` : 'You have enough. Pay him before you spend it.', 13, short > 0 ? '#ffa23d' : '#8fe388');
+    const lend = sharkWillLend(run, CONFIG.loan, r.rent);
+    const sharkNote = lend <= 0 ? 'the shark will not lend you more' : `the shark lends at ${CONFIG.loan.interest * 100}% interest, due in ${CONFIG.loan.dueDays} days${Number.isFinite(lend) ? ` (up to ${money(lend)})` : ''}`;
+    text(x0 + 20, 204, `Phone: ${sharkNote}.`, 11, '#8b93a1');
+    text(x0 + 20, 220, `Pawn shop: ${CONFIG.shop.sellShare * 100}% of the price for parts, whole guns, armor, ammo, gadgets and the revive.`, 11, '#8b93a1');
+    const y = 262;
+    this.chip(x0 + 120, y, 200, 'Call the loan shark', lend > 0, () => this.openBench('loans', 0));
+    if (run.coop) {
+      this.chip(x0 + 320, y, 140, 'Pawn P1 gear', true, () => this.openBench('pawn', 0), CONFIG.coop.hudColors[0]);
+      this.chip(x0 + 460, y, 140, 'Pawn P2 gear', true, () => this.openBench('pawn', 1), CONFIG.coop.hudColors[1]);
+    } else this.chip(x0 + 380, y, 200, 'Pawn your gear', true, () => this.openBench('pawn', 0));
+    this.chip(x0 + 120, y + 44, 200, `Pay the rent ${money(r.rent)}`, short <= 0, () => {
+      if (!settleRent(run, RUN_CFG, payMul).ok) return;
+      sfx.cash();
+      lastDay = -1; // a new day: wake up by the bed
+      continueRun(this, run);
+    }, '#8fe388');
+    const armed = this.time.now < this.giveUpArmedUntil;
+    this.chip(x0 + 380, y + 44, 200, armed ? 'Click again: evicted' : 'Give up the flat', true, () => {
+      if (this.time.now >= this.giveUpArmedUntil) {
+        this.giveUpArmedUntil = this.time.now + 3000;
+        this.openPanel('rent');
+        return;
+      }
+      evict(run, RUN_CFG);
+      continueRun(this, run);
+    }, '#ff6b6b');
+    text(x0 + 20, y + 76, 'Esc steps away from this screen; the board stays closed until the rent is settled.', 10, '#5f6672');
+  }
+
   /** Co-op: ask whose kit first. Solo: straight to the bench. */
   private chooseBench(tab: Tab): void {
     if (!this.run.coop) return this.openBench(tab, 0);
@@ -467,7 +528,7 @@ export class HubScene extends WalkScene {
   }
 
   private take(i: number): void {
-    if (!this.run.board[i]) return;
+    if (!this.run.board[i] || this.run.reckoning) return;
     // A co-op run needs both players' controls; after a reload, ask again before the job.
     if (this.run.coop && !coopSession()) {
       this.closePanel();

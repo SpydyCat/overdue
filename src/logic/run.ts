@@ -87,6 +87,17 @@ export interface LoanConfig {
   lateInterest: number; // per day late
   maxLateDays: number; // then his men come for you
   sharkFeeToDebt: number; // shark jobs pay this share of their fee straight off the debt
+  /** He will not let you owe more than this many times the current rent (none = no limit). */
+  maxOwedRentMul?: number;
+}
+
+/**
+ * Rent night: the last job before rent left you short. The evening is held open so you can borrow
+ * or pawn your gear; then you pay (and the day ends as usual) or you are evicted.
+ */
+export interface Reckoning {
+  rent: number;
+  day: number;
 }
 
 /** Heat: attention you have drawn. Raises the board's difficulty and scares some clients off. */
@@ -158,6 +169,8 @@ export interface RunState {
   standing: Standing; // faction reputation
   /** A two-player run: player 2's gear and wounds. Cash, rent, heat and standing are shared. */
   coop?: CoopRun | null;
+  /** Set on rent night when you are short: the day is held open until you pay or give up. */
+  reckoning?: Reckoning | null;
 }
 
 export interface CoopRun {
@@ -336,6 +349,7 @@ function addLog(run: RunState, line: string, cfg: RunConfig): void {
 export function acceptContract(run: RunState, index: number): Contract {
   if (run.over) throw new Error('the run is over');
   if (run.active) throw new Error('already on a contract');
+  if (run.reckoning) throw new Error('the rent is due');
   const c = run.board[index];
   if (!c) throw new Error(`no contract ${index}`);
   run.active = c;
@@ -439,19 +453,48 @@ export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode
   if (run.day === run.rentDay) {
     const rent = rentAmount(run.rentCycle, cfg);
     if (run.cash < rent) {
-      run.over = {
-        kind: 'evicted',
-        cause: `Could not pay ${money(rent)} rent on day ${run.day} (had ${money(run.cash)})`,
-        daysSurvived: run.day,
-      };
-      addLog(run, `Day ${run.day}: could not pay the rent.`, cfg);
+      // Not evicted yet: one evening to borrow or pawn (settleRent or evict ends it).
+      run.reckoning = { rent, day: run.day };
+      addLog(run, `Day ${run.day}: rent of ${money(rent)} is due tonight and you are ${money(rent - run.cash)} short.`, cfg);
       return;
     }
-    run.cash -= rent;
-    run.rentCycle++;
-    run.rentDay += cfg.rentEvery;
-    addLog(run, `Day ${run.day}: paid ${money(rent)} rent. Next rent ${money(rentAmount(run.rentCycle, cfg))} on day ${run.rentDay}.`, cfg);
+    payRent(run, rent, cfg);
   }
+  closeDay(run, cfg, payMul);
+}
+
+function payRent(run: RunState, rent: number, cfg: RunConfig): void {
+  run.cash = Math.round((run.cash - rent) * 100) / 100;
+  run.rentCycle++;
+  run.rentDay += cfg.rentEvery;
+  addLog(run, `Day ${run.day}: paid ${money(rent)} rent. Next rent ${money(rentAmount(run.rentCycle, cfg))} on day ${run.rentDay}.`, cfg);
+}
+
+/** Rent night: pay the rent once you have found the money, and the day ends as usual. */
+export function settleRent(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => number): { ok: true } | { ok: false; reason: string } {
+  const r = run.reckoning;
+  if (!r) return { ok: false, reason: 'No rent is due' };
+  if (run.cash < r.rent) return { ok: false, reason: `Still ${money(r.rent - run.cash)} short` };
+  run.reckoning = null;
+  payRent(run, r.rent, cfg);
+  closeDay(run, cfg, payMul);
+  return { ok: true };
+}
+
+/** Rent night: give up the flat. The run ends in eviction, counting that day. */
+export function evict(run: RunState, cfg: RunConfig): void {
+  const r = run.reckoning ?? { rent: rentAmount(run.rentCycle, cfg), day: run.day };
+  run.reckoning = null;
+  run.over = {
+    kind: 'evicted',
+    cause: `Could not pay ${money(r.rent)} rent on day ${r.day} (had ${money(run.cash)})`,
+    daysSurvived: r.day,
+  };
+  addLog(run, `Day ${r.day}: could not pay the rent.`, cfg);
+}
+
+/** The night after rent: the shark, faction hits, heat, then the next day's board. */
+function closeDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => number): void {
   // The loan shark: late payments grow fast, and then his men come for you.
   if (run.debt && cfg.loan && run.day >= run.debt.dueDay) {
     const late = run.day - run.debt.dueDay;
@@ -543,11 +586,32 @@ export function withSharkJob(board: Contract[], runSeed: string, day: number, cf
   return out;
 }
 
-/** Borrow from the loan shark. Interest is added up front; it is due in a few days. */
-export function borrow(run: RunState, amount: number, cfg: LoanConfig): void {
+/**
+ * How much more the shark will lend today (what you get in hand, before interest). Nothing while you
+ * are late; otherwise up to his cap on what you owe, which grows with the rent.
+ */
+export function sharkWillLend(run: RunState, cfg: LoanConfig, rent: number): number {
+  if (run.debt && run.day > run.debt.dueDay) return 0;
+  if (!cfg.maxOwedRentMul) return Infinity;
+  const room = rent * cfg.maxOwedRentMul - (run.debt?.owed ?? 0);
+  return Math.max(0, Math.floor(room / (1 + cfg.interest) / 10) * 10);
+}
+
+/**
+ * Borrow from the loan shark. Interest is added up front; it is due in a few days. Pass the current
+ * rent to apply his limit (sharkWillLend).
+ */
+export function borrow(run: RunState, amount: number, cfg: LoanConfig, rent?: number): { ok: true } | { ok: false; reason: string } {
+  if (amount <= 0) return { ok: false, reason: 'Nothing to borrow' };
+  if (rent !== undefined) {
+    const most = sharkWillLend(run, cfg, rent);
+    if (most <= 0) return { ok: false, reason: run.debt && run.day > run.debt.dueDay ? 'You are late: he will not lend you more' : 'He will not lend you more' };
+    if (amount > most) return { ok: false, reason: `He will only lend you ${money(most)} more` };
+  }
   const owed = Math.round(amount * (1 + cfg.interest));
   run.cash += amount;
   run.debt = run.debt ? { owed: run.debt.owed + owed, dueDay: run.debt.dueDay } : { owed, dueDay: run.day + cfg.dueDays };
+  return { ok: true };
 }
 
 export function repay(run: RunState, amount: number): { ok: true } | { ok: false; reason: string } {
@@ -557,6 +621,14 @@ export function repay(run: RunState, amount: number): { ok: true } | { ok: false
   run.cash -= pay;
   run.debt.owed -= pay;
   if (run.debt.owed <= 0) run.debt = null;
+  return { ok: true };
+}
+
+/** The pawn shop takes the revive back for a share of its price. */
+export function sellRevive(run: RunState, price: number, share: number): { ok: true } | { ok: false; reason: string } {
+  if (!run.revive) return { ok: false, reason: 'You do not carry one' };
+  run.revive = false;
+  run.cash += Math.round(price * share);
   return { ok: true };
 }
 

@@ -17,6 +17,10 @@ import {
   buyRecon,
   buyUpgrade,
   borrow,
+  evict,
+  settleRent,
+  sharkWillLend,
+  sellRevive,
   repay,
   buyRevive,
   runSummary,
@@ -107,12 +111,34 @@ describe('days and rent', () => {
     expect(rentAmount(1, R)).toBeGreaterThan(rentAmount(0, R));
   });
 
-  it('not enough cash on rent day ends the run in eviction, counting that day', () => {
+  it('not enough cash on rent day opens rent night; giving up evicts you, counting that day', () => {
     const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     for (let d = 1; d <= R.rentEvery; d++) play(run, lose);
+    expect(run.over).toBeNull();
+    expect(run.reckoning).toEqual({ rent: rentAmount(0, R), day: R.rentEvery });
+    expect(run.day).toBe(R.rentEvery); // the day is held open
+    expect(() => acceptContract(run, 0)).toThrow();
+    expect(settleRent(run, R, payMul).ok).toBe(false);
+    evict(run, R);
+    expect(run.reckoning).toBeNull();
     expect(run.over?.kind).toBe('evicted');
     expect(run.over?.daysSurvived).toBe(R.rentEvery);
     expect(run.over?.cause).toContain('rent');
+  });
+
+  it('finding the money on rent night pays the rent and ends the day as usual', () => {
+    const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
+    for (let d = 1; d <= R.rentEvery; d++) play(run, lose);
+    const before = run.cash;
+    run.cash += 2000; // borrowed or pawned
+    expect(settleRent(run, R, payMul).ok).toBe(true);
+    expect(run.reckoning).toBeNull();
+    expect(run.over).toBeNull();
+    expect(run.cash).toBe(before + 2000 - rentAmount(0, R));
+    expect(run.day).toBe(R.rentEvery + 1);
+    expect(run.rentCycle).toBe(1);
+    expect(run.rentDay).toBe(R.rentEvery * 2);
+    expect(run.board).toHaveLength(R.boardSize);
   });
 
   it('dying ends the run; the day you die on does not count', () => {
@@ -328,6 +354,28 @@ describe('safety nets', () => {
     expect(owedOnDue).toBe(700);
     expect(run.over?.kind).toBe('shark');
     expect(run.over?.daysSurvived).toBe(1 + L.dueDays + L.maxLateDays);
+  });
+
+  it('the shark caps what you owe by the rent, and lends nothing while you are late', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    const rent = rentAmount(0, R);
+    const most = sharkWillLend(run, L, rent);
+    expect(most).toBeGreaterThan(0);
+    expect(Math.round(most * (1 + L.interest))).toBeLessThanOrEqual(rent * L.maxOwedRentMul);
+    expect(borrow(run, most + 10, L, rent).ok).toBe(false);
+    expect(borrow(run, most, L, rent).ok).toBe(true);
+    expect(sharkWillLend(run, L, rent)).toBeLessThan(50);
+    run.day = run.debt!.dueDay + 1;
+    expect(sharkWillLend(run, L, rent * 10)).toBe(0);
+  });
+
+  it('the pawn shop takes the revive back', () => {
+    const run = newRun('RUNSEED', RC, payMul, CONFIG.shop);
+    expect(sellRevive(run, 900, 0.4).ok).toBe(false);
+    run.revive = true;
+    expect(sellRevive(run, 900, 0.4).ok).toBe(true);
+    expect(run.revive).toBe(false);
+    expect(run.cash).toBe(R.startingCash + 360);
   });
 
   it('repaying clears the debt', () => {

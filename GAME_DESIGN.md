@@ -30,7 +30,7 @@ A failed job (hostage killed, walking away from the job, or quitting the game in
 **Lose conditions**
 
 - You die on a mission, with no replacement character.
-- You cannot pay rent on rent day.
+- You cannot pay rent on rent day. If the last job before rent leaves you short, you get **rent night**: the evening is held open so you can borrow from the loan shark or pawn your gear (spare parts, whole guns, worn armor, ammo, gadgets, the revive). Then you pay, or you give up the flat and are evicted.
 
 **Score:** days survived, shown on the game-over screen with the cause of death or eviction.
 
@@ -97,7 +97,7 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 **Gadgets.** One gadget slot, used with G, bought and slotted at the workbench. Frag grenade (lethal, loud, walls shield), flashbang (stuns everyone who sees it for 5 s, non-lethal), taser (bought once, 3 shots a mission, drops whoever it hits for 10 s through armor) and medkit (hold G for 3 s: stops bleeding and heals 3 wound points, gut shots first). Grenades and medkits are used up; you take at most a few into a mission.
 
-**Safety nets (all cost money).** Tiered armor (see above). A single-use revive item. Pawn shop for emergency cash. A loan shark with brutal interest and nasty contracts.
+**Safety nets (all cost money).** Tiered armor (see above). A single-use revive item. Pawn shop for emergency cash (40% of the price; a whole gun can be pawned, leaving a plain 9mm pistol). A loan shark with brutal interest and nasty contracts, who will not let you owe more than 2.5 times the current rent and lends nothing while you are late. Rent night (see Lose conditions) is the last chance to use them.
 
 **Upgrades.** Sidegrades that change how you play, not raw stats: silent steps, door-kick stun, a noise decoy, a brief wall-sight pulse, a slow-motion burst, quick hands, a field dressing and steady hands. (The second weapon slot is bought at the workbench, on the Secondary tab, not here.)
 

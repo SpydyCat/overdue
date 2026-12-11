@@ -392,6 +392,7 @@ export const CONFIG = {
     lateInterest: 0.15, // per day late
     maxLateDays: 3, // then his men come for you (the run ends)
     sharkFeeToDebt: 0.8, // shark jobs pay this share straight off the debt
+    maxOwedRentMul: 2.5, // he will not let you owe more than this many times the current rent
   },
 
   /** Safety nets and other end-of-mission rules. */

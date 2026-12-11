@@ -29,6 +29,9 @@ import {
   sellPart,
   sellPrice,
   sellAmmo,
+  stripGun,
+  stripValue,
+  strippable,
   setAmmo,
   setBarrel,
   setLayout,
@@ -48,7 +51,7 @@ import {
   type WeaponPreset,
 } from '../logic/presets';
 import { addPreset, deletePreset, loadPresets } from './profileStore';
-import { borrow, buyRevive, buyUpgrade, money, repay, type RunState } from '../logic/run';
+import { borrow, buyRevive, buyUpgrade, money, rentAmount, repay, sellRevive, sharkWillLend, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
 import { SLOT_LABEL, barrelRange, computeStats, layoutProblems, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
@@ -539,8 +542,16 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const gadgets = GADGETS.filter((g) => (kit.gadgets[g.id] ?? 0) > 0)
       .map((g) => `<div class="opt"><div class="name">${esc(g.name)} <span class="muted">x${kit.gadgets[g.id]}</span></div><div><button data-sellgadget="${g.id}">Sell one ${money(sellPrice(g.price, CONFIG.shop))}</button></div></div>`)
       .join('');
-    return `<div class="col opts"><p class="muted">Emergency cash: the pawn shop pays ${CONFIG.shop.sellShare * 100}% of the price. Fitted parts and worn armor must come off first.</p>
-      <h2>Parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}<h2>Gadgets</h2>${gadgets || '<p class="muted">None.</p>'}</div>`;
+    // Whole guns: every fitted part with a price goes, and the base pistol goes back in the slot.
+    const guns = carriedSlots(kit)
+      .filter((s) => strippable(kit, s).length)
+      .map((s) => `<div class="opt"><div class="name">Your ${SLOT_LABEL[s].toLowerCase()} gun <span class="muted">${strippable(kit, s).length} parts; you keep a plain 9mm pistol</span></div>
+        <div><button data-strip="${s}">Sell ${money(stripValue(kit, s, CONFIG.shop))}</button></div></div>`)
+      .join('');
+    const rentNight = run?.reckoning ? `<p class="down">Rent night: ${money(run.reckoning.rent)} due, ${money(Math.max(0, run.reckoning.rent - wallet.cash))} still to find.</p>` : '';
+    return `<div class="col opts">${rentNight}<p class="muted">Emergency cash: the pawn shop pays ${CONFIG.shop.sellShare * 100}% of the price. Worn armor comes off when you sell it.</p>
+      <h2>Whole guns</h2>${guns || '<p class="muted">Nothing fitted worth selling.</p>'}
+      <h2>Spare parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}<h2>Gadgets</h2>${gadgets || '<p class="muted">None.</p>'}</div>`;
   }
 
   function loansTab(): string {
@@ -552,15 +563,24 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
          <button data-repay="100" ${wallet.cash < 100 ? 'disabled' : ''}>Repay $100</button>
          <p class="muted">While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.</p>`
       : '<p class="muted">You owe nothing. Keep it that way if you can.</p>';
-    const offers = L.amounts
-      .map((a) => `<div class="opt"><div class="name">Borrow ${money(a)} <span class="muted">pay back ${money(Math.round(a * (1 + L.interest)))} within ${L.dueDays} days</span></div>
-        <div><button data-borrow="${a}">Take it</button></div></div>`)
+    const rent = rentAmount(run.rentCycle, CONFIG.run);
+    const most = sharkWillLend(run, L, rent);
+    // On rent night he offers exactly what you are short, too.
+    const short = run.reckoning ? Math.ceil(Math.max(0, run.reckoning.rent - wallet.cash) / 10) * 10 : 0;
+    const amounts = [...new Set([...(short > 0 ? [short] : []), ...L.amounts])].sort((a, b) => a - b);
+    const offers = amounts
+      .map((a) => `<div class="opt"><div class="name">Borrow ${money(a)}${a === short ? ' <span class="down">(what you are short)</span>' : ''} <span class="muted">pay back ${money(Math.round(a * (1 + L.interest)))} within ${L.dueDays} days</span></div>
+        <div><button data-borrow="${a}" ${a > most ? 'disabled' : ''}>Take it</button></div></div>`)
       .join('');
+    const limit = most <= 0
+      ? `<p class="down">${run.debt && run.day > run.debt.dueDay ? 'You are late. He will not lend you another cent.' : 'He will not lend you any more.'}</p>`
+      : Number.isFinite(most) ? `<p class="muted">He will lend you up to ${money(most)} more (he caps what you owe at ${L.maxOwedRentMul}x the rent).</p>` : '';
+    const rentNight = run.reckoning ? `<p class="down">Rent night: ${money(run.reckoning.rent)} due, ${money(Math.max(0, run.reckoning.rent - wallet.cash))} still to find.</p>` : '';
     const revive = run.revive
-      ? '<p class="up">You carry a revive.</p>'
+      ? `<div class="opt"><div class="name">You carry a revive</div><div><button data-sellrevive>Pawn it ${money(Math.round(CONFIG.safety.revivePrice * CONFIG.shop.sellShare))}</button></div></div>`
       : `<div class="opt"><div class="name">Revive <span class="muted">single use: if you would die, you go down and get back up instead</span></div>
          <div><button data-revive ${wallet.cash < CONFIG.safety.revivePrice ? 'disabled' : ''}>Buy ${money(CONFIG.safety.revivePrice)}</button></div></div>`;
-    return `<div class="col opts"><h2>The loan shark</h2>${debt}${offers}<h2>Safety</h2>${revive}</div>`;
+    return `<div class="col opts">${rentNight}<h2>The loan shark</h2>${debt}${limit}${offers}<h2>Safety</h2>${revive}</div>`;
   }
 
   // ---------------------------------------------------------------- secondary slot (locked)
@@ -767,9 +787,10 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       const [cal, v] = d.sellammo.split(':');
       report(sellAmmo(kit, wallet, cal, v, CONFIG.shop), sfx.cash);
     } else if (d.borrow) {
-      borrow(run, Number(d.borrow), CONFIG.loan);
-      report({ ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` }, sfx.cash);
-    } else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)), sfx.cash);
+      const r = borrow(run, Number(d.borrow), CONFIG.loan, rentAmount(run.rentCycle, CONFIG.run));
+      report(r.ok ? { ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` } : r, sfx.cash);
+    } else if (d.strip) report(stripGun(kit, wallet, d.strip as WeaponSlot, CONFIG.shop), sfx.cash);
+    else if (d.sellrevive !== undefined) report(sellRevive(run, CONFIG.safety.revivePrice, CONFIG.shop.sellShare), sfx.cash); else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)), sfx.cash);
     else if (d.revive !== undefined) report(buyRevive(run, CONFIG.safety.revivePrice), sfx.cash);
     else if (d.buyslot !== undefined) report(buySecondarySlot(kit, wallet, CONFIG.shop), sfx.cash);
     else if (d.upgrade) {

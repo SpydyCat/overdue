@@ -137,6 +137,33 @@ export function sellPart(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Resu
   return ok();
 }
 
+/**
+ * The parts the pawn shop would buy if you stripped a gun back to the base pistol: its fitted parts
+ * that have a price and are not also fitted on the other gun.
+ */
+export function strippable(kit: Kit, slot: WeaponSlot): string[] {
+  const other = WEAPON_SLOTS.filter((s) => s !== slot).flatMap((s) => (locked(kit, s) ? [] : Object.values(kit.builds[s].parts)));
+  return [...new Set(Object.values(kit.builds[slot].parts))].filter((id) => PART[id]?.cost != null && kit.owned.includes(id) && !other.includes(id));
+}
+
+/** What stripping a gun would pay. */
+export function stripValue(kit: Kit, slot: WeaponSlot, cfg: ShopConfig): number {
+  return strippable(kit, slot).reduce((s, id) => s + sellPrice(PART[id].cost!, cfg), 0);
+}
+
+/** Pawn a whole gun: sell its parts and put the base 9mm pistol back in the slot (its finish stays). */
+export function stripGun(kit: Kit, w: Wallet, slot: WeaponSlot, cfg: ShopConfig): Result {
+  if (locked(kit, slot)) return no(LOCKED);
+  const ids = strippable(kit, slot);
+  if (!ids.length) return no('Nothing on it the pawn shop wants');
+  const value = stripValue(kit, slot, cfg);
+  kit.builds[slot] = { ...starterBuild('pistol'), cosmetics: kit.builds[slot].cosmetics };
+  kit.owned = kit.owned.filter((id) => !ids.includes(id));
+  for (const id of ids) delete kit.suppressorShots[id];
+  w.cash += value;
+  return ok(`Sold ${ids.length} part${ids.length === 1 ? '' : 's'} for $${value}; the base pistol is back in the slot`);
+}
+
 /** Cut a gun's barrel to a length (free: the barrel profile is what you pay for). */
 export function setBarrel(kit: Kit, slot: WeaponSlot, barrelIn: number): Result {
   if (locked(kit, slot)) return no(LOCKED);

@@ -9,7 +9,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | Milestone | Status | What it adds |
 | --- | --- | --- |
 | U1: Cut extraction mode | Built | The desert extraction mode (Redwell, raids, loot) is removed: menu entry, scenes, logic, data, tests and docs. Survival Mode is the game. |
-| U2: Rent-day reckoning | Planned | When the last job before rent leaves you short, you get one evening to find the money before eviction: borrow from the loan shark or pawn your gear (parts, armor, gadgets, ammo, upgrades), then pay or give up. |
+| U2: Rent-day reckoning | Built | When the last job before rent leaves you short, you get one evening to find the money before eviction: borrow from the loan shark or pawn your gear (parts, armor, gadgets, ammo, upgrades), then pay or give up. |
 | U3: New enemies | Planned | Riot shield guards (a ballistic shield covers their front: flank them, flash them or hit what sticks out), heavies (full heavy armor, a machine gun, slow, never break), marksmen (long sight, a laser that shows where they aim) and security cameras (a sweeping cone that calls the alarm; shoot them out or loop them from the security room). |
 | U4: Breaching | Planned | Locked doors. Pick a lock (quiet, slow), kick it (the door-kick upgrade) or blow it with a new door charge gadget (loud, stuns everyone behind it). Keycards on some guards open a security door. |
 | U5: New maps | Planned | Three new building types: Hospital (wards, an operating theatre, a pharmacy and a morgue, full of patients), Casino (a gaming floor, a cashier cage, a vault and a camera room) and Docks (container stacks in a big yard, sheds and a harbour office, at night by the water). |
@@ -61,7 +61,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 
 | Mechanic | What it does | Status |
 | --- | --- | --- |
-| Rent-day reckoning | One last chance on rent day: borrow or pawn to cover the gap | Planned (U2) |
+| Rent-day reckoning | One last chance on rent day: borrow or pawn to cover the gap | Built (U2) |
 | Locked doors and lockpicks | Pick (quiet, slow), kick or charge a locked door | Planned (U4) |
 | Door charge gadget | Blows a door off its hinges and stuns everyone just behind it | Planned (U4) |
 | Keycards | Some guards carry a card that opens a security door | Planned (U4) |
