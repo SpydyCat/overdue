@@ -12,7 +12,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | U2: Rent-day reckoning | Built | When the last job before rent leaves you short, you get one evening to find the money before eviction: borrow from the loan shark or pawn your gear (spare parts, whole guns, worn armor, ammo, gadgets, the revive), then pay or give up. |
 | U3: New enemies | Built | Riot shield guards (a ballistic shield stops every round and taser dart from the front: flank them, or knock them down and the shield drops), heavies (plate everywhere, a belt-fed gun, slow, never break), marksmen (long sight down a narrow cone, a laser that shows where they aim) and security cameras (a sweeping cone that calls nearby guards; shoot them out, loop them all from the camera console, and a blackout kills them). Recon lists specialists and cameras. |
 | U4: Breaching | Built | Locked doors (more on harder jobs, never every way in): hold E to pick the lock (quiet, 4.5 s), kick it (the door-kick upgrade) or shoot it with breaching rounds. From Medium up, the objective room may sit behind security doors: one guard you can reach carries the keycard (a cyan badge) and drops it when he goes down or gives up. A new door charge gadget ($70) blows any door off its hinges, security doors too, and stuns everyone just behind it. Guards have keys. |
-| U5: New maps | Planned | Three new building types: Hospital (wards, an operating theatre, a pharmacy and a morgue, full of patients), Casino (a gaming floor, a cashier cage, a vault and a camera room) and Docks (container stacks in a big yard, sheds and a harbour office, at night by the water). |
+| U5: New maps | Built | Three new building types with 17 rooms of their own. Hospital: wards, an operating theatre, a pharmacy, a morgue, a waiting room, a nurses' station and long corridors, crowded with patients and staff. Casino: two gaming floors, slot rows, cashier cages, a vault and a camera room, packed with gamblers and twice the cameras. Docks: a container yard you weave through, boat sheds, a harbour office, a net store and a customs cage, with guard dogs. The camera console sits in the camera room, nurses' station or harbour office. Recon notes say which you are walking into. |
 | U6: PvP mode | Planned | Rivals: 2 to 4 players fight each other in a generated building, online or on one screen. Free-for-all or teams, rounds, a score to win, optional guards that shoot at everyone. |
 | U7: Economy rebalance | Planned | Prices, pay and rent re-tuned around everything above (new enemies, gadgets, the reckoning), checked with the economy simulator. |
 | U8: Art log | Planned | Every placeholder made for U1 to U7, and every existing asset that feels out of place, listed in `ART_NEEDED.md` with what to look for. |
@@ -21,9 +21,12 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 
 | Building | Rooms and features | Status |
 | --- | --- | --- |
-| Hospital | Wards of beds with patients, a nurses' station, an operating theatre, a pharmacy (stealable drugs), a morgue with drawers to hide bodies in | Planned (U5) |
-| Casino | A gaming floor (tables, slot rows), a cashier cage, a counting room, a vault, a camera room, lots of guests | Planned (U5) |
-| Docks | Container stacks in a large yard (a maze outside), sheds, a crane office, water on one side | Planned (U5) |
+| Hospital | Wards of beds with patients, a nurses' station, an operating theatre, a pharmacy, a morgue | Built (U5) |
+| Hospital extras | Stealable drugs in the pharmacy, morgue drawers to hide bodies in | Backlog |
+| Casino | A gaming floor (tables, slot rows), a cashier cage, a vault, a camera room, lots of guests | Built (U5) |
+| Casino extras | A counting room, a vault with its own lock | Backlog |
+| Docks | Container stacks in a large yard, boat sheds, a harbour office, a net store, a customs cage, guard dogs | Built (U5) |
+| Docks extras | Water on one side, a crane office | Backlog |
 | Bank | A public hall, offices, a vault behind a timed door; robbery jobs with a getaway window | Backlog |
 | Prison | Cell blocks, a yard, guard towers, an infirmary; break someone out | Backlog |
 | Parking garage | Several floors joined by ramps (the first multi-level map), cars as cover | Backlog |

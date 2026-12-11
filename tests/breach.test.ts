@@ -107,7 +107,7 @@ describe('the door charge', () => {
     expect(g.consumable).toBe(true);
     expect(g.lethal).toBe(false);
     const kit = newKit(CONFIG.shop);
-    const wallet = { cash: 1000 };
+    const wallet = { cash: 1000, day: 1 };
     expect(buyGadget(kit, wallet, 'breach').ok).toBe(true);
     expect(kit.gadgets.breach).toBe(1);
     expect(wallet.cash).toBe(1000 - g.price);

@@ -48,6 +48,36 @@ describe('places with their own crowd', () => {
     }
   });
 
+  it('a hospital and a casino are full of people, and the docks keep dogs', () => {
+    for (const id of ['hospital', 'casino']) {
+      const [min] = typeData(id).civilianCount!;
+      for (const b of ofType(id, 'MDM', 4)) expect(b.data.civilians!.length, b.data.id).toBeGreaterThanOrEqual(min);
+    }
+    const [min, max] = typeData('docks').dogs!;
+    for (const b of ofType('docks', 'MDM', 4)) {
+      const dogs = b.data.guards.filter((g) => g.tier === 'dog').length;
+      expect(dogs, b.data.id).toBeGreaterThanOrEqual(min);
+      expect(dogs, b.data.id).toBeLessThanOrEqual(max);
+    }
+  });
+
+  it('the new places are built from their own rooms', () => {
+    const own: Record<string, string[]> = {
+      hospital: ['ward', 'operating-theatre', 'pharmacy', 'morgue', 'waiting-room', 'nurse-station', 'hospital-corridor'],
+      casino: ['gaming-floor', 'slots', 'cashier-cage', 'vault', 'camera-room'],
+      docks: ['container-yard', 'boat-shed', 'harbour-office', 'net-store', 'customs-cage'],
+    };
+    for (const [id, rooms] of Object.entries(own)) {
+      const used = new Set(ofType(id, 'HRD', 5).flatMap((b) => b.rooms.map((r) => r.prefab)));
+      expect(rooms.filter((r) => used.has(r)).length, `${id}: ${[...used].join(', ')}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('a casino watches its floor with more cameras than an office', () => {
+    const cams = (id: string) => ofType(id, 'VTR', 5).reduce((n, b) => n + (b.data.cameras?.length ?? 0), 0);
+    expect(cams('casino')).toBeGreaterThan(cams('office'));
+  });
+
   it('cartel guards are a tier tougher than the difficulty makes them', () => {
     for (const b of ofType('cartel', 'RKE')) expect(people(b).some((g) => g.tier === 'tweaker'), b.data.id).toBe(false);
     const hard = ofType('cartel', 'HRD').flatMap(people);

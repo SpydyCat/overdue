@@ -245,4 +245,52 @@ export const BUILDING_TYPES: BuildingTypeData[] = [
     prefabTypes: ['mansion'],
     site: { settings: { desert: 3, summer: 1 }, road: 0.6, parking: 'cars' },
   },
+  // ---- new maps (U5)
+  {
+    // Wards, an operating theatre, a pharmacy and the morgue. Patients and staff everywhere, and
+    // one stray shot empties the corridors.
+    id: 'hospital',
+    name: 'Hospital',
+    weight: 2,
+    cols: [4, 5],
+    rows: [3, 4],
+    shapeWeights: { '1x1': 7, '2x1': 3, '1x2': 2, '2x2': 0 },
+    extraDoorChance: 0.4,
+    civilianChance: 1,
+    civilianCount: [8, 14],
+    cameraMul: 1.3,
+    note: 'Patients and staff everywhere',
+    site: { settings: { lot: 3, winter: 1, summer: 1 }, road: 0.8, parking: 'cars' },
+  },
+  {
+    // A gaming floor, rows of slots, the cashier's cage and the vault, all watched from the camera room.
+    id: 'casino',
+    name: 'Casino',
+    weight: 1,
+    cols: [4, 5],
+    rows: [3, 3],
+    shapeWeights: { '1x1': 4, '2x1': 3, '1x2': 1, '2x2': 3 },
+    extraDoorChance: 0.4,
+    civilianChance: 1,
+    civilianCount: [12, 20],
+    guardMul: 1.2,
+    cameraMul: 2,
+    note: 'Gamblers, and cameras everywhere',
+    site: { settings: { summer: 2, lot: 2, desert: 1 }, road: 1, parking: 'cars' },
+  },
+  {
+    // Container stacks, boat sheds and the harbour office, out on the water. Dogs on the quay.
+    id: 'docks',
+    name: 'Docks',
+    weight: 2,
+    cols: [4, 6],
+    rows: [3, 4],
+    shapeWeights: { '1x1': 4, '2x1': 3, '1x2': 2, '2x2': 3 },
+    extraDoorChance: 0.5,
+    civilianChance: 0.3,
+    dogs: [1, 2],
+    prefabTypes: ['warehouse'],
+    note: 'Containers and dogs, out on the water',
+    site: { settings: { highway: 3, lot: 1, winter: 1 }, road: 0.5 },
+  },
 ];

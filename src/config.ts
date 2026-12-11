@@ -370,7 +370,7 @@ export const CONFIG = {
     noise: 6, // tiles: how far a camera being shot out is heard
     consoleSeconds: 3, // hold E at the camera console to loop every camera in the building (a blackout kills them all)
     /** Rooms the camera console prefers (any room will do if none of these is there). */
-    consoleRooms: ['security-post', 'motel-office', 'loading-office', 'shop-counter', 'locker-room', 'counting-room', 'dj-booth', 'backstage', 'office', 'coat-check'],
+    consoleRooms: ['camera-room', 'security-post', 'nurse-station', 'harbour-office', 'motel-office', 'loading-office', 'shop-counter', 'locker-room', 'counting-room', 'dj-booth', 'backstage', 'office', 'coat-check'],
   },
 
   /** Guard dogs (data/enemies.ts dog, logic/dog.ts): bites, barking, and how many a site keeps. */

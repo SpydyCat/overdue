@@ -107,6 +107,24 @@ export const FLOOR: Record<string, TileRef[]> = {
   'cook-lab': PLATE,
   courtyard: TILE,
   'gun-room': CONCRETE,
+  // U5 (placeholders until hospital, casino and dock tiles are found; see ART_NEEDED.md)
+  ward: TILE,
+  'operating-theatre': PLATE,
+  pharmacy: TILE,
+  morgue: PLATE,
+  'waiting-room': TILE,
+  'nurse-station': TILE,
+  'hospital-corridor': TILE,
+  'gaming-floor': CARPET,
+  slots: CARPET,
+  'cashier-cage': WOOD,
+  vault: PLATE,
+  'camera-room': CARPET,
+  'container-yard': CONCRETE,
+  'boat-shed': WOOD,
+  'harbour-office': WOOD,
+  'net-store': CONCRETE,
+  'customs-cage': CONCRETE,
 };
 export const FLOOR_DEFAULT = CONCRETE;
 /** Outside the building: packed dirt and gravel. */
@@ -184,6 +202,24 @@ export const FURNITURE: Record<string, FurnitureArt> = {
   'cook-lab': { single: ['d:223', 'd:224'] },
   courtyard: { single: ['d:222', 'd:224'] },
   'gun-room': SHELVES,
+  // U5 (placeholders: beds, slot machines, gaming tables and containers need their own tiles)
+  ward: { pair: ['d:229', 'd:230'], single: ['d:216', 'd:217'] },
+  'operating-theatre': { single: ['d:223', 'd:224'] },
+  pharmacy: SHELVES,
+  morgue: { single: ['d:223'] },
+  'waiting-room': { single: ['d:216', 'd:217'] },
+  'nurse-station': DESKS,
+  'hospital-corridor': { single: ['d:223', 'd:216'] },
+  'gaming-floor': { pair: ['d:229', 'd:230'], single: ['d:216', 'd:218'] },
+  slots: { single: ['d:223', 'd:224'] },
+  'cashier-cage': DESKS,
+  vault: SHELVES,
+  'camera-room': DESKS,
+  'container-yard': CRATES,
+  'boat-shed': CRATES,
+  'harbour-office': DESKS,
+  'net-store': CRATES,
+  'customs-cage': CRATES,
 };
 export const FURNITURE_DEFAULT: FurnitureArt = CRATES;
 

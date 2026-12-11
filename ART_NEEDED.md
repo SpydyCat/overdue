@@ -32,6 +32,33 @@ To match the sheets already in `public/art/`: straight top-down, light from the 
 | Blown door | The doorway after a charge | A scorch mark and four brown splinters | Splintered door fragments and a scorch decal for a 32 px doorway |
 | Door charge icon | Gadget slot in the workbench and the HUD | Text only | An icon to match the other gadgets |
 
+## New maps (U5)
+
+The hospital, casino and docks reuse the office and warehouse tile sheet. The floors are passable, but the furniture reads as desks, chairs and crates, which looks wrong in a ward or on a gaming floor. Entries live in `FLOOR` and `FURNITURE` in `src/data/art.ts`; each piece of furniture is one 32 px tile (a `pair` is two tiles side by side). Every furniture tile blocks movement and shots, so it should look solid.
+
+| What | Rooms | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Hospital beds | Ward | Office desk pairs (`d:229`/`d:230`) | A top-down hospital bed, 32 x 64 px (two tiles), white sheets, a rail, optionally a patient shape |
+| Operating table and machines | Operating theatre | Filing cabinets (`d:223`/`d:224`) | An operating table under a lamp (3 x 3 tiles), trolleys and monitor stands, one tile each |
+| Pharmacy shelves and counter | Pharmacy | The office shelf tiles | Medicine shelves with boxes and bottles, and a long pharmacy counter |
+| Morgue drawers and slabs | Morgue | A filing cabinet | A wall of steel cold-storage drawers (one tile per drawer face) and a steel autopsy slab |
+| Waiting room chairs | Waiting room | Office chairs | Rows of joined plastic waiting chairs, a small table with magazines |
+| Nurses' station | Nurses' station | Office desks | A curved reception counter with a computer and files |
+| Gurneys | Hospital corridor | A filing cabinet and a chair | A gurney or wheelchair parked against the wall |
+| Hospital floors | All hospital rooms | The bathroom tile and the steel plate | Pale vinyl or linoleum for wards and corridors, green or white tile for the theatre and morgue |
+| Gaming tables | Gaming floor | Office desk pairs | Green felt card tables (blackjack, poker) and a roulette or craps table, 32 x 64 px each |
+| Slot machines | Slots | Filing cabinets | A slot machine seen from above with a lit screen, one tile, in two or three colours so rows don't look cloned |
+| Cashier cage | Cashier cage | Office desks on wood | A counter with a barred window and stacks of chips; a cage-mesh wall tile would help |
+| Vault strongboxes | Vault | The office shelf tiles on steel plate | Deposit-box walls, cash pallets, a vault door decal |
+| Monitor wall | Camera room | Office desks | A desk with a bank of CCTV monitors |
+| Casino carpet | Gaming floor, slots, camera room | The office carpet | A loud patterned casino carpet (red or purple with gold) |
+| Shipping containers | Container yard | Warehouse crates | Shipping containers seen from above, 2 x 1 or 3 x 1 tiles, in three or four faded colours with corrugated roofs |
+| Boats | Boat shed | Warehouse crates on wood | A small boat on a trailer or on blocks, 2 x 1 tiles, plus rope coils and fuel drums |
+| Nets and buoys | Net store | Warehouse crates | Piles of fishing nets, buoys, lobster pots |
+| Customs fencing | Customs cage | Warehouse crates | Chain-link cage panels and inspection tables with open cases |
+| Dock floors | Container yard, net store, customs cage | Plain concrete | Weathered tarmac with painted bay lines; wet wooden planks for the boat shed |
+| Harbour office | Harbour office | Office desks on wood | Desks with charts and radios; fine to keep the office desks if the rest is replaced |
+
 ## Sounds
 
 | What | Placeholder today | What to look for |

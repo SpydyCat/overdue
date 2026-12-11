@@ -199,8 +199,9 @@ describe('specialists and cameras in buildings', () => {
       const b = building(s);
       const cams = b.data.cameras ?? [];
       const diff = CONFIG.difficulty[s.split('-')[1] as keyof typeof CONFIG.difficulty];
-      if (b.type !== 'slums') expect(cams.length, s).toBeLessThanOrEqual(Math.round(diff.cameras[1] * 1.5));
-      if (b.type === 'slums' || diff.cameras[1] === 0) expect(cams.length, s).toBe(0);
+      const mul = BUILDING_TYPES.find((t) => t.id === b.type)?.cameraMul ?? 1;
+      expect(cams.length, s).toBeLessThanOrEqual(Math.round(diff.cameras[1] * mul));
+      if (mul === 0 || diff.cameras[1] === 0) expect(cams.length, s).toBe(0);
       const room = parseRoom(b.data, CONFIG.tileSize); // throws if a camera or the console is not on floor
       if (cams.length) {
         withCams++;
