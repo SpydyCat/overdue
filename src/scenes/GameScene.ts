@@ -98,6 +98,7 @@ import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSett
 import { buildWorldArt, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
+import { PersonSprite, walkFrame } from './personSprite';
 import { accuracy, newTally, rangeBuilding, tallyHit, targetTiles, type RangeTally } from '../logic/range';
 import { loadRangeKit, saveRangeKit } from '../ui/profileStore';
 import { openWorkbench } from '../ui/workbench';
@@ -1282,6 +1283,7 @@ export class GameScene extends Phaser.Scene {
 
     this.playerGfx = this.add.graphics();
     this.playerView = this.add.container(this.player.pos.x, this.player.pos.y, [this.playerGfx]).setDepth(5);
+    this.me.sprite = PersonSprite.available(this) ? new PersonSprite(this, this.me.index, this.playerView, this.playerGfx) : null;
     this.redraw(this.player, this.playerGfx, this.me.palette);
   }
 
@@ -2049,6 +2051,11 @@ export class GameScene extends Phaser.Scene {
     this.forEachPlayer((p) => {
       p.view.setPosition(p.char.pos.x, p.char.pos.y);
       p.view.setRotation(p.char.facing + this.swayNow());
+      if (p.sprite) {
+        const speed = p.char.alive && !p.down.downed ? p.body.velocity.length() : 0;
+        p.walked += speed * dt;
+        p.sprite.setWalk(walkFrame(p.walked, speed));
+      }
     });
     // Aiming pushes the camera further along your aim; scopes push it further still.
     if (this.coop && !this.online) {
@@ -4222,6 +4229,8 @@ export class GameScene extends Phaser.Scene {
   /** Draw a character's body zones in its local frame, bottom layer first, wounded zones in red. */
   protected redraw(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): void {
     g.clear();
+    const sprite = this.slotOf(c)?.sprite;
+    if (sprite) return this.redrawSprite(c, sprite);
     const sorted = [...(c.zones?.defs ?? ZONES)].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
     g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
@@ -4244,6 +4253,21 @@ export class GameScene extends Phaser.Scene {
         g.strokeCircle(s.x, s.y, s.r);
       }
     }
+    if (dead) {
+      this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
+      this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
+    }
+  }
+
+  /** A player drawn from the people sheet: zone layers, red over wounded zones, poses when dead or down. */
+  protected redrawSprite(c: Character, sprite: PersonSprite): void {
+    const slot = this.slotOf(c);
+    const dead = !c.alive;
+    sprite.under.fillStyle(0x000000, 0.3); // a soft shadow under everyone
+    sprite.under.fillCircle(1, 1, 14);
+    sprite.gun.clear();
+    if (c.armed && !dead) this.drawGun(sprite.gun, c);
+    sprite.set({ hurt: c.wounds.zones, pose: dead ? 'dead' : slot?.down.downed ? 'down' : 'stand' });
     if (dead) {
       this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
       this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);

@@ -272,3 +272,20 @@ export type UiPiece = keyof typeof UI_PIECES;
 export const UI_CURSOR = 'url(ui/cursor.png) 3 2, default';
 /** Display font for big headings (all capitals); body text stays monospace. Loaded in index.html. */
 export const UI_FONT = '"Kenney Future", monospace';
+
+/**
+ * People (public/art/people.png, made by scripts/import-people.mjs): one row per player colourway
+ * (P1 steel blue, P2 ochre, P3 green, P4 purple), one 48 x 48 frame per entry below, the body's
+ * centre in the middle of each frame, facing east. Drawn at 1:1 (the sheet is already game size)
+ * and not graded: the colours are the players' identity colours. Keep in step with FRAMES in the script.
+ */
+export const PEOPLE_SHEET = { key: 'art-people', file: 'art/people.png', size: 48, rows: 4 } as const;
+export const PEOPLE_FRAMES = [
+  'legs', 'torso', 'arms', 'head', 'walk0', 'walk1', 'walk2', 'walk3',
+  'hurt-legL', 'hurt-legR', 'hurt-stomach', 'hurt-chest', 'hurt-armL', 'hurt-armR', 'hurt-head',
+  'hurt-legL-0', 'hurt-legL-1', 'hurt-legL-2', 'hurt-legL-3', 'hurt-legR-0', 'hurt-legR-1', 'hurt-legR-2', 'hurt-legR-3',
+  'dead', 'down', 'tied', 'surrender',
+] as const;
+export type PeopleFrame = (typeof PEOPLE_FRAMES)[number];
+/** The spritesheet frame index of `name` in colourway `row`. */
+export const peopleFrame = (row: number, name: PeopleFrame) => row * PEOPLE_FRAMES.length + PEOPLE_FRAMES.indexOf(name);

@@ -11,6 +11,7 @@ import type { Vec2 } from '../logic/movement';
 import type { WeaponSlot } from '../logic/weapons';
 import { PadReader } from '../ui/controls';
 import type { EnemyView, Palette, PlayerGun } from './GameScene';
+import type { PersonSprite } from './personSprite';
 
 export class PlayerSlot {
   /** Their body: position, facing, wounds, armor. Made in createPlayer. */
@@ -56,6 +57,9 @@ export class PlayerSlot {
   body!: Phaser.Physics.Arcade.Body;
   view!: Phaser.GameObjects.Container;
   gfx!: Phaser.GameObjects.Graphics;
+  /** Their body from the people sheet (null if it did not load: then gfx draws coloured shapes). */
+  sprite: PersonSprite | null = null;
+  walked = 0; // px walked, for the walk cycle
   crosshair!: Phaser.GameObjects.Graphics;
   hud!: Phaser.GameObjects.Text; // their status panel
   bodyGfx!: Phaser.GameObjects.Graphics; // their body diagram

@@ -12,6 +12,7 @@ import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDe
 import { artReady, gradeSheets, preloadArt } from '../ui/look';
 import { preloadUi } from '../ui/uiKit';
 import { hash } from '../ui/worldArt';
+import { PersonSprite, walkFrame } from './personSprite';
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
 const SRC = 16;
@@ -42,6 +43,8 @@ export abstract class WalkScene extends Phaser.Scene {
   protected place!: PlaceMap;
   protected body2!: Phaser.Physics.Arcade.Body;
   protected you!: Phaser.GameObjects.Container;
+  private youSprite: PersonSprite | null = null;
+  private walked = 0;
   protected near: Station | null = null;
   /** True while a screen is open: you stand still and keys go to the screen. */
   protected busy = false;
@@ -106,6 +109,9 @@ export abstract class WalkScene extends Phaser.Scene {
     const g = this.add.graphics();
     drawPerson(g, CONFIG.colors.player);
     this.you = this.add.container(at.x, at.y, [g]).setDepth(6);
+    this.youSprite = PersonSprite.available(this) ? new PersonSprite(this, 0, this.you, g) : null;
+    if (this.youSprite) g.clear().fillStyle(0x000000, 0.3).fillCircle(1, 1, 14); // just the shadow under the sprite
+    this.walked = 0;
 
     // Camera: the map in the middle, below the status bar; follows you if the map is wider than the screen.
     const { width: W, height: H } = CONFIG.view;
@@ -178,6 +184,11 @@ export abstract class WalkScene extends Phaser.Scene {
     this.body2.setVelocity(v.x, v.y);
     if (Math.hypot(v.x, v.y) > 20) this.facing = Math.atan2(v.y, v.x);
     this.you.setPosition(this.body2.center.x, this.body2.center.y).setRotation(this.facing);
+    if (this.youSprite) {
+      const speed = Math.hypot(v.x, v.y);
+      this.walked += speed * dt;
+      this.youSprite.setWalk(walkFrame(this.walked, speed));
+    }
 
     const near = this.busy ? null : stationInReach(this.place, this.where(), CONFIG.place.reach, (s) => this.usable(s));
     if (near !== this.near) {

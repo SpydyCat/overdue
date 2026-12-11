@@ -3,7 +3,7 @@
 // Rendering only: nothing here changes what anyone can see or hit.
 import Phaser from 'phaser';
 import { CONFIG } from '../config';
-import { DOOR_FRAMES, SHEETS, WEAPON_SHEET } from '../data/art';
+import { DOOR_FRAMES, PEOPLE_SHEET, SHEETS, WEAPON_SHEET } from '../data/art';
 import type { Vec2 } from '../logic/movement';
 
 // ---------------------------------------------------------------- sheets
@@ -16,6 +16,8 @@ export function preloadArt(scene: Phaser.Scene): void {
   for (const s of [...Object.values(SHEETS), WEAPON_SHEET]) {
     if (!scene.textures.exists(RAW(s.key)) && !scene.textures.exists(s.key)) scene.load.image(RAW(s.key), s.file);
   }
+  // People are used as drawn (no grade), so they load straight in as a spritesheet.
+  if (!scene.textures.exists(PEOPLE_SHEET.key)) scene.load.spritesheet(PEOPLE_SHEET.key, PEOPLE_SHEET.file, { frameWidth: PEOPLE_SHEET.size, frameHeight: PEOPLE_SHEET.size });
 }
 
 /** True once the graded sheets exist (they are missing if the files failed to load). */
