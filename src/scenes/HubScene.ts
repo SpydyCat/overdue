@@ -294,6 +294,7 @@ export class HubScene extends WalkScene {
       if (c.seed.params.length) text(x + cw - 14, y + 5, c.seed.params.map((p) => MISSION_PARAMS[p]).join(' · '), 11, '#ffb870').setOrigin(1, 0);
       text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
       text(x + 14, y + 114, money(Math.round(c.fee * coopPayMul(runPlayers(run), CONFIG.coop.scaling))), 22, '#8fe388');
+      if (c.hazard) text(x + 14, y + 140, `incl. hazard pay +${Math.round(c.hazard * 100)}%`, 10, '#ffb74d');
       text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
       text(x + cw - 14, y + 184, `${site.size} site`, 11, '#8b93a1').setOrigin(1, 0);
       // Recon: buy intel on this job before taking it.

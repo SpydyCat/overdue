@@ -6,6 +6,7 @@ import type { DifficultyCode } from '../data/missionTags';
 import { isRunState, newRun, runSummary, type GameOver, type RunState } from '../logic/run';
 import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
+import { hazardBonus, hazardOf } from '../logic/hazard';
 import { migrateKit } from '../logic/kit';
 import { parseSeed, randomSeed } from '../logic/rng';
 import { onSavesReplaced, savedLocally } from './account';
@@ -23,6 +24,7 @@ export const RUN_CFG = {
   loan: CONFIG.loan,
   factions: CONFIG.factions,
   guardCount: (s: SeedInfo) => buildingFor(s).data.guards.length,
+  hazard: (s: SeedInfo) => hazardBonus(hazardOf(buildingFor(s).data), CONFIG.hazard),
   coop: { deathMedicalBill: CONFIG.coop.deathMedicalBill, upkeepShare: CONFIG.coop.upkeepShare, shop: CONFIG.shop },
 };
 

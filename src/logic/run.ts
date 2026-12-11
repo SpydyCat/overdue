@@ -32,6 +32,8 @@ export interface RunConfig {
   dayCaps?: readonly DayCap[];
   /** How many guards a contract's building would have. Lets the board keep early jobs small. */
   guardCount?: (seed: SeedInfo) => number;
+  /** Hazard pay for a contract's building, as a share of the fee (logic/hazard.ts). */
+  hazard?: (seed: SeedInfo) => number;
   /** Two-player runs: what a death costs, and the second mouth to feed. */
   coop?: CoopRunConfig;
 }
@@ -124,6 +126,7 @@ export interface Contract {
   faction?: string; // the client's faction
   target?: string; // whose people you are hitting
   rival?: boolean; // a rival of a faction that likes you, paying extra to hurt it
+  hazard?: number; // share added to the fee for what the building holds (specialists, cameras, ...)
 }
 
 /** One day of the run, for the recap and the balance log. */
@@ -291,9 +294,12 @@ export function generateBoard(
     const params = rng.shuffle(paramCodes).slice(0, count).sort();
     const base = pickBase(rng, (b) => ({ base: b, difficulty, mission, params }), cfg, cap);
     const seed: SeedInfo = { base, difficulty, mission, params };
+    const hazard = cfg.hazard?.(seed) ?? 0;
+    const bonus = modifierBonus(params, cfg.modifiers?.pay) + hazard;
+    const hz = hazard > 0 ? { hazard } : {};
     if (!fc || willHire.length === 0) {
-      const fee = contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay));
-      board.push({ seed, client: rng.pick(clients).name, fee });
+      const fee = contractFee(mission, payMul(difficulty), bonus);
+      board.push({ seed, client: rng.pick(clients).name, fee, ...hz });
       continue;
     }
     const rival = i === rivalSlot;
@@ -301,8 +307,8 @@ export function generateBoard(
     const target = rival ? friend!.id : rng.pick(FACTIONS.filter((f) => f.id !== faction)).id;
     const client = rng.pick(clients.filter((c) => c.faction === faction)).name;
     const mul = factionPayMul(standing[faction] ?? 0, fc) * (rival ? 1 + fc.rivalPayBonus : 1);
-    const fee = Math.round(contractFee(mission, payMul(difficulty), modifierBonus(params, cfg.modifiers?.pay)) * mul);
-    board.push({ seed, client, fee, faction, target, ...(rival ? { rival: true } : {}) });
+    const fee = Math.round(contractFee(mission, payMul(difficulty), bonus) * mul);
+    board.push({ seed, client, fee, faction, target, ...(rival ? { rival: true } : {}), ...hz });
   }
   return rng.shuffle(board);
 }

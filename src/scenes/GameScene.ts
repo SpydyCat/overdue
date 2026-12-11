@@ -64,6 +64,7 @@ import {
 import { anyoneStanding, bleed, coopPayMul, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
 import type { RivalsMatch } from '../logic/pvp';
 import { newEscort, updateEscort, type Escort } from '../logic/escort';
+import { hazardBonus, hazardOf } from '../logic/hazard';
 import {
   brief,
   completeStep,
@@ -72,7 +73,6 @@ import {
   extract,
   failMission,
   hint,
-  payout,
   raiseAlarm,
   readyToExtract,
   startMission,
@@ -273,6 +273,8 @@ export class GameScene extends Phaser.Scene {
   protected holdGfx!: Phaser.GameObjects.Graphics;
   protected exitPad: Phaser.GameObjects.Rectangle | null = null;
   protected exitLabel: Phaser.GameObjects.Text | null = null;
+  /** Hazard pay for this building (logic/hazard.ts), for a single map's fee. */
+  protected hazardShare = 0;
   protected exitArmed = false;
   protected resultShown = false;
   protected promptOpen = false;
@@ -873,6 +875,7 @@ export class GameScene extends Phaser.Scene {
       this.objectiveRoomRect = { x, y, w: (r.w * b.cellW + 1) * ts, h: (r.h * b.cellH + 1) * ts };
     }
     this.room = parseRoom(building.data, CONFIG.tileSize);
+    this.hazardShare = hazardBonus(hazardOf(building.data), CONFIG.hazard);
     this.hideSpots = building.hideSpots.map(([x, y]) => ({ x: (x + 0.5) * CONFIG.tileSize, y: (y + 0.5) * CONFIG.tileSize }));
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
@@ -3833,15 +3836,19 @@ export class GameScene extends Phaser.Scene {
   /** The fee on success; a share of it if you aborted at the exit; nothing otherwise. */
   protected missionPay(): { fee: number; total: number } {
     const payMulNow = CONFIG.difficulty[this.seed.difficulty].payMul;
-    const bonus = modifierBonus(this.seed.params, CONFIG.modifiers.pay);
-    if (this.aborted && this.player.alive) {
-      const fee = Math.round(contractFee(this.seed.mission, payMulNow, bonus) * CONFIG.safety.abortShare * coopPayMul(this.players.length, CONFIG.coop.scaling));
-      return { fee, total: fee };
-    }
-    const total = payout(this.mission, payMulNow, bonus);
+    const bonus = modifierBonus(this.seed.params, CONFIG.modifiers.pay) + this.hazardShare;
+    // A run pays what the board offered (faction standing, a rival's bonus and hazard pay are in it).
+    const board = this.mode === 'run' ? loadRun()?.active?.fee : undefined;
+    const base = board ?? contractFee(this.seed.mission, payMulNow, bonus);
     // Two players: more guards, more pay.
     const mul = coopPayMul(this.players.length, CONFIG.coop.scaling);
-    return mul === 1 ? total : { fee: Math.round(total.fee * mul), total: Math.round(total.total * mul) };
+    if (this.aborted && this.player.alive) {
+      const fee = Math.round(base * CONFIG.safety.abortShare * mul);
+      return { fee, total: fee };
+    }
+    if (this.mission.status !== 'success') return { fee: 0, total: 0 };
+    const fee = Math.round(base * mul);
+    return { fee, total: fee };
   }
 
   /** How much attention this job drew: kills, civilians, the alarm, loud shooting. */

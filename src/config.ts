@@ -291,8 +291,8 @@ export const CONFIG = {
     // locks: chance each door is locked. security: chance the objective room has a security door
     // (keycard or door charge only; one guard outside carries the keycard).
     RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6, tiers: { tweaker: 8, wage: 2 }, roles: {}, cameras: [0, 0] as [number, number], locks: 0.08, security: 0 },
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75, tiers: { tweaker: 4, wage: 6 }, roles: { shield: 0.06 }, cameras: [0, 1] as [number, number], locks: 0.12, security: 0 },
-    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0, tiers: { tweaker: 1, wage: 6, grunt: 3 }, roles: { shield: 0.08, marksman: 0.12, heavy: 0.05 }, cameras: [1, 2] as [number, number], locks: 0.18, security: 0.25 },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.8, tiers: { tweaker: 4, wage: 6 }, roles: { shield: 0.06 }, cameras: [0, 1] as [number, number], locks: 0.12, security: 0 },
+    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.05, tiers: { tweaker: 1, wage: 6, grunt: 3 }, roles: { shield: 0.08, marksman: 0.12, heavy: 0.05 }, cameras: [1, 2] as [number, number], locks: 0.18, security: 0.25 },
     HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35, tiers: { wage: 3, grunt: 6, merc: 1 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.08 }, cameras: [1, 3] as [number, number], locks: 0.22, security: 0.4 },
     VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6, tiers: { grunt: 6, merc: 4 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.1 }, cameras: [2, 4] as [number, number], locks: 0.26, security: 0.5 },
     PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9, tiers: { grunt: 3, merc: 7 }, roles: { shield: 0.12, marksman: 0.15, heavy: 0.12 }, cameras: [3, 5] as [number, number], locks: 0.3, security: 0.6 },
@@ -437,6 +437,18 @@ export const CONFIG = {
     maxOwedRentMul: 2.5, // he will not let you owe more than this many times the current rent
   },
 
+  /**
+   * Hazard pay (logic/hazard.ts): what a building holds beyond its difficulty tag adds to the fee,
+   * shown on the contract. Shares of the fee, capped.
+   */
+  hazard: {
+    perRole: { shield: 0.05, heavy: 0.08, marksman: 0.06 } as Record<string, number>,
+    perCamera: 0.025,
+    perDog: 0.02,
+    securityDoor: 0.1,
+    max: 0.35,
+  },
+
   /** Safety nets and other end-of-mission rules. */
   safety: {
     revivePrice: 900, // single use: you get back up once instead of dying
@@ -503,7 +515,7 @@ export const CONFIG = {
     startingCash: 500,
     rentEvery: 3, // days; rent is due at the end of day 3, 6, 9, ...
     rentBase: 800, // first rent
-    rentGrowth: 1.35, // each rent is this much bigger than the last
+    rentGrowth: 1.33, // each rent is this much bigger than the last
     boardSize: 3, // contracts offered each day
     /**
      * Difficulty tier rises every `tierDays` days. The board offers the tier below, the tier and

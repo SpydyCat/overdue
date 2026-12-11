@@ -14,7 +14,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | U4: Breaching | Built | Locked doors (more on harder jobs, never every way in): hold E to pick the lock (quiet, 4.5 s), kick it (the door-kick upgrade) or shoot it with breaching rounds. From Medium up, the objective room may sit behind security doors: one guard you can reach carries the keycard (a cyan badge) and drops it when he goes down or gives up. A new door charge gadget ($70) blows any door off its hinges, security doors too, and stuns everyone just behind it. Guards have keys. |
 | U5: New maps | Built | Three new building types with 17 rooms of their own. Hospital: wards, an operating theatre, a pharmacy, a morgue, a waiting room, a nurses' station and long corridors, crowded with patients and staff. Casino: two gaming floors, slot rows, cashier cages, a vault and a camera room, packed with gamblers and twice the cameras. Docks: a container yard you weave through, boat sheds, a harbour office, a net store and a customs cage, with guard dogs. The camera console sits in the camera room, nurses' station or harbour office. Recon notes say which you are walking into. |
 | U6: PvP mode | Built | Rivals (Multiplayer > Rivals on one screen, or Multiplayer > Online and pick Rivals in the lobby): 2 to 4 players. Free-for-all (a lethal hit kills) or teams (P1 and P3 blue, P2 and P4 orange; you go down and a teammate can get you up). Each side starts outside its own entrance, as far apart as the map allows (on one screen, as far as the screen allows). Last side standing takes the round; after 3 minutes the side with more players up does. First to 2, 3 or 5 rounds; every round is a new building from the match code. Guards optional (Easy to Veteran), shooting at everyone, with a 5 s grace at the start. Online, you only see the other side when your side can; once you are out you watch a teammate. |
-| U7: Economy rebalance | Planned | Prices, pay and rent re-tuned around everything above (new enemies, gadgets, the reckoning), checked with the economy simulator. |
+| U7: Economy rebalance | Built | Hazard pay: specialists, cameras, guard dogs and a security door each add to a contract's fee (on average +1% Rookie up to +33% Impossible, capped at +35%), shown on the card as "incl. hazard pay". Rent grows 33% a cycle instead of 35%; Easy pays 0.8x (was 0.75x) and Medium 1.05x (was 1.0x). Fixed: a run now pays the fee the board showed (faction standing and a rival's bonus were shown but never paid). The economy simulator now plays the real board (modifiers, heat, factions, hazard pay from real buildings), loses success to a building's threats, pays the shark back, and compares against the game before this update. |
 | U8: Art log | Planned | Every placeholder made for U1 to U7, and every existing asset that feels out of place, listed in `ART_NEEDED.md` with what to look for. |
 
 ## New maps (building types)
@@ -108,7 +108,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 
 | Feature | What it does | Status |
 | --- | --- | --- |
-| Rebalance for this update | Re-tune pay, prices and rent around the new content | Planned (U7) |
+| Rebalance for this update | Re-tune pay, prices and rent around the new content | Built (U7) |
 | Apartment upgrades | Better locks (fewer home hits), a training room, a safe for cash | Backlog |
 | Move house | A cheaper flat in a rough area (more home hits) or a better one (perks) | Backlog |
 | Side income | Sell intel, fence stolen goods from jobs | Backlog |
