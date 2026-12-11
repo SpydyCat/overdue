@@ -13,7 +13,7 @@
 // so changing the difficulty or mission tag keeps the same building.
 import type { BuildingTypeData, SettingId, SiteSpec } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
-import type { CameraSpawn, GuardSpawn, RoomData } from '../data/rooms';
+import type { CameraSpawn, GuardSpawn, LockSpawn, RoomData } from '../data/rooms';
 import { TIER_ORDER, type EnemyTierId } from '../data/enemyTiers';
 import type { RoleId } from '../data/specialists';
 import { pickTier } from './enemyTier';
@@ -108,6 +108,8 @@ export interface DifficultyParams {
   tiers?: Readonly<Record<string, number>>; // enemy tier weights (data/enemyTiers.ts)
   roles?: Readonly<Partial<Record<RoleId, number>>>; // chance each guard is a specialist (data/specialists.ts)
   cameras?: readonly [number, number]; // security cameras, min and max
+  locks?: number; // chance each door is locked
+  security?: number; // chance the objective room has security doors (and one guard a keycard)
 }
 
 type Tile = [number, number];
@@ -557,10 +559,53 @@ export function generateBuilding(
     }
   }
 
+  // ---- locks: their own stream, last of all. Doors are locked at random (never every way in), and
+  // sometimes every door into the objective room is a security door. Then one guard the player can
+  // reach without going through it carries the keycard.
+  const locks: LockSpawn[] = [];
+  if (diff.locks || diff.security) {
+    const lRng = new Rng(deriveSeed(seed.base, `locks-${seed.difficulty}`));
+    const roomOf = new Map<string, number>();
+    for (const r of rooms) for (const t of r.floor) roomOf.set(key(t), r.id);
+    // Rooms you can walk to from outside without passing through the objective room.
+    const reach = new Set<number>();
+    const queue = entrances.map((e) => e.room).filter((r) => r !== objectiveRoom);
+    for (const r of queue) reach.add(r);
+    while (queue.length) {
+      const r = queue.shift()!;
+      for (const n of neighbours(r)) if (n !== objectiveRoom && !reach.has(n)) (reach.add(n), queue.push(n));
+    }
+    const secure = lRng.next() < (diff.security ?? 0);
+    const holders = guards.filter((g) => g.tier !== 'dog' && reach.has(roomOf.get(key(g.tile)) ?? -1));
+    const holder = secure && holders.length ? lRng.pick(holders) : null;
+    if (holder) holder.keycard = true;
+    links.forEach(([a, b], i) => {
+      const roll = lRng.next(); // one roll per door, whatever happens
+      if (holder && (a === objectiveRoom || b === objectiveRoom)) locks.push({ tile: doors[i], security: true });
+      else if (roll < (diff.locks ?? 0)) locks.push({ tile: doors[i] });
+    });
+    const outside = entrances.map((e) => ({ e, roll: lRng.next() }));
+    const lockedOut = outside.filter(({ e, roll }) => !(holder && e.room === objectiveRoom) && roll < (diff.locks ?? 0));
+    if (lockedOut.length === outside.length) lockedOut.shift(); // one way in is always open
+    for (const { e } of outside) {
+      if (holder && e.room === objectiveRoom) locks.push({ tile: e.tile, security: true });
+      else if (lockedOut.some((x) => x.e === e)) locks.push({ tile: e.tile });
+    }
+  }
+
   grid[spawn[1]][spawn[0]] = 'P';
   grid[exit[1]][exit[0]] = 'X';
   return {
-    data: { id: formatSeed(seed), rows: grid.map((r) => r.join('')), guards, objective, civilians, cameras, ...(consoleAt ? { console: consoleAt } : {}) },
+    data: {
+      id: formatSeed(seed),
+      rows: grid.map((r) => r.join('')),
+      guards,
+      objective,
+      civilians,
+      cameras,
+      ...(consoleAt ? { console: consoleAt } : {}),
+      ...(locks.length ? { locks } : {}),
+    },
     cols,
     rows,
     rooms,

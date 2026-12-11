@@ -11,7 +11,7 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | U1: Cut extraction mode | Built | The desert extraction mode (Redwell, raids, loot) is removed: menu entry, scenes, logic, data, tests and docs. Survival Mode is the game. |
 | U2: Rent-day reckoning | Built | When the last job before rent leaves you short, you get one evening to find the money before eviction: borrow from the loan shark or pawn your gear (spare parts, whole guns, worn armor, ammo, gadgets, the revive), then pay or give up. |
 | U3: New enemies | Built | Riot shield guards (a ballistic shield stops every round and taser dart from the front: flank them, or knock them down and the shield drops), heavies (plate everywhere, a belt-fed gun, slow, never break), marksmen (long sight down a narrow cone, a laser that shows where they aim) and security cameras (a sweeping cone that calls nearby guards; shoot them out, loop them all from the camera console, and a blackout kills them). Recon lists specialists and cameras. |
-| U4: Breaching | Planned | Locked doors. Pick a lock (quiet, slow), kick it (the door-kick upgrade) or blow it with a new door charge gadget (loud, stuns everyone behind it). Keycards on some guards open a security door. |
+| U4: Breaching | Built | Locked doors (more on harder jobs, never every way in): hold E to pick the lock (quiet, 4.5 s), kick it (the door-kick upgrade) or shoot it with breaching rounds. From Medium up, the objective room may sit behind security doors: one guard you can reach carries the keycard (a cyan badge) and drops it when he goes down or gives up. A new door charge gadget ($70) blows any door off its hinges, security doors too, and stuns everyone just behind it. Guards have keys. |
 | U5: New maps | Planned | Three new building types: Hospital (wards, an operating theatre, a pharmacy and a morgue, full of patients), Casino (a gaming floor, a cashier cage, a vault and a camera room) and Docks (container stacks in a big yard, sheds and a harbour office, at night by the water). |
 | U6: PvP mode | Planned | Rivals: 2 to 4 players fight each other in a generated building, online or on one screen. Free-for-all or teams, rounds, a score to win, optional guards that shoot at everyone. |
 | U7: Economy rebalance | Planned | Prices, pay and rent re-tuned around everything above (new enemies, gadgets, the reckoning), checked with the economy simulator. |
@@ -62,9 +62,9 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | Mechanic | What it does | Status |
 | --- | --- | --- |
 | Rent-day reckoning | One last chance on rent day: borrow or pawn to cover the gap | Built (U2) |
-| Locked doors and lockpicks | Pick (quiet, slow), kick or charge a locked door | Planned (U4) |
-| Door charge gadget | Blows a door off its hinges and stuns everyone just behind it | Planned (U4) |
-| Keycards | Some guards carry a card that opens a security door | Planned (U4) |
+| Locked doors and lockpicks | Pick (quiet, slow), kick, shoot (breaching rounds) or charge a locked door | Built (U4) |
+| Door charge gadget | Blows a door off its hinges and stuns everyone just behind it | Built (U4) |
+| Keycards | One guard carries the card to the security doors around the objective; he drops it when he goes down | Built (U4) |
 | Security cameras and the camera console | Cameras call the guards; loop them from the console (in a security room when there is one) | Built (U3) |
 | Kidnap objective | Subdue the target, tie him and drag him to the van | Backlog (was N3) |
 | Safe objective | Find the code on a guard or desk, or drill the safe (loud, slow) | Backlog (was N3) |

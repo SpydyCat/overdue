@@ -65,6 +65,9 @@ export const CONFIG = {
     cameraCone: 0x6fb7ff, // a camera's sight cone while it is watching
     cameraAlarm: 0xff4040,
     cameraConsole: 0x2f5f8f,
+    keycard: 0x6fe0ff,
+    padlock: 0xffd34d, // on a locked door
+    securityDoor: 0xd84a3a, // the plate on a security door
     wounded: 0xff2a2a,
     dead: 0x55433f,
     bullet: 0xfff3b0,
@@ -285,16 +288,21 @@ export const CONFIG = {
     // tiers: how often each enemy tier (data/enemyTiers.ts) turns up.
     // roles: chance each guard who is tough enough is a specialist (data/specialists.ts).
     // cameras: how many security cameras the building has (logic/cameras.ts), min and max.
-    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6, tiers: { tweaker: 8, wage: 2 }, roles: {}, cameras: [0, 0] as [number, number] },
-    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75, tiers: { tweaker: 4, wage: 6 }, roles: { shield: 0.06 }, cameras: [0, 1] as [number, number] },
-    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0, tiers: { tweaker: 1, wage: 6, grunt: 3 }, roles: { shield: 0.08, marksman: 0.12, heavy: 0.05 }, cameras: [1, 2] as [number, number] },
-    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35, tiers: { wage: 3, grunt: 6, merc: 1 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.08 }, cameras: [1, 3] as [number, number] },
-    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6, tiers: { grunt: 6, merc: 4 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.1 }, cameras: [2, 4] as [number, number] },
-    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9, tiers: { grunt: 3, merc: 7 }, roles: { shield: 0.12, marksman: 0.15, heavy: 0.12 }, cameras: [3, 5] as [number, number] },
+    // locks: chance each door is locked. security: chance the objective room has a security door
+    // (keycard or door charge only; one guard outside carries the keycard).
+    RKE: { guardsPerRoom: 0.4, patrolChance: 0.2, minGuards: 1, maxGuards: 4, payMul: 0.6, tiers: { tweaker: 8, wage: 2 }, roles: {}, cameras: [0, 0] as [number, number], locks: 0.08, security: 0 },
+    ESY: { guardsPerRoom: 0.6, patrolChance: 0.25, minGuards: 2, maxGuards: 6, payMul: 0.75, tiers: { tweaker: 4, wage: 6 }, roles: { shield: 0.06 }, cameras: [0, 1] as [number, number], locks: 0.12, security: 0 },
+    MDM: { guardsPerRoom: 0.9, patrolChance: 0.35, minGuards: 3, maxGuards: 10, payMul: 1.0, tiers: { tweaker: 1, wage: 6, grunt: 3 }, roles: { shield: 0.08, marksman: 0.12, heavy: 0.05 }, cameras: [1, 2] as [number, number], locks: 0.18, security: 0.25 },
+    HRD: { guardsPerRoom: 1.25, patrolChance: 0.45, minGuards: 5, maxGuards: 15, payMul: 1.35, tiers: { wage: 3, grunt: 6, merc: 1 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.08 }, cameras: [1, 3] as [number, number], locks: 0.22, security: 0.4 },
+    VTR: { guardsPerRoom: 1.6, patrolChance: 0.5, minGuards: 7, maxGuards: 21, payMul: 1.6, tiers: { grunt: 6, merc: 4 }, roles: { shield: 0.1, marksman: 0.15, heavy: 0.1 }, cameras: [2, 4] as [number, number], locks: 0.26, security: 0.5 },
+    PSB: { guardsPerRoom: 2.2, patrolChance: 0.55, minGuards: 9, maxGuards: 30, payMul: 1.9, tiers: { grunt: 3, merc: 7 }, roles: { shield: 0.12, marksman: 0.15, heavy: 0.12 }, cameras: [3, 5] as [number, number], locks: 0.3, security: 0.6 },
   },
 
   doors: {
     interactRadius: 44, // px from door centre for E to work
+    pickSeconds: 4.5, // hold E at a locked door to pick the lock (quiet)
+    rattleNoise: 1.5, // tiles: trying the handle of a locked door
+    keycardReach: 22, // px: walk this close to a dropped keycard to take it
     guardOpenRadius: 30, // px, a moving guard opens a closed door this close
     blockedRadius: 20, // px, a door will not close on someone standing in it
   },
@@ -581,6 +589,9 @@ export const CONFIG = {
     flash: { range: 9, fuse: 1.4, radius: 5, stun: 5, noise: 16, blindRadius: 4, blindSeconds: 1.5 },
     taser: { range: 4.5, down: 10, charges: 3, cooldown: 1, noise: 2 },
     medkit: { seconds: 3, heals: 3 },
+    // Door charge: set on a closed door (G), blows it off its hinges after the fuse. Everyone within
+    // stunRadius on the far side goes down; on your side only within nearRadius.
+    breach: { fuse: 2, stunRadius: 3.5, nearRadius: 1.2, stun: 4, noise: 22 },
     singleMap: 'taser', // what you carry when playing a single map
   },
 

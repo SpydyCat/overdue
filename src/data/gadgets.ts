@@ -1,7 +1,7 @@
 // Gadgets: one slot, used with G in a mission. Throwables and medkits are used up; the taser is
 // bought once and recharges between missions. Tunables (ranges, timings) are in CONFIG.gadgets.
 export interface GadgetData {
-  id: 'frag' | 'flash' | 'taser' | 'medkit';
+  id: 'frag' | 'flash' | 'taser' | 'medkit' | 'breach';
   name: string;
   price: number;
   carry: number; // most you take into one mission (consumables)
@@ -46,6 +46,15 @@ export const GADGETS: GadgetData[] = [
     consumable: true,
     lethal: false,
     effect: 'Hold G for 3 s: stops the bleeding and heals 3 wound points, gut shots first. Treats wounds you carry from earlier days too.',
+  },
+  {
+    id: 'breach',
+    name: 'Door charge',
+    price: 70,
+    carry: 3,
+    consumable: true,
+    lethal: false,
+    effect: 'G at a closed door: blows it off its hinges after 2 s, locked and security doors too. Stuns everyone just behind it for 4 s. Stand clear. Very loud.',
   },
 ];
 

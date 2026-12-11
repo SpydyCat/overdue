@@ -164,7 +164,8 @@ export interface SnapMsg {
   guards: SnapGuard[];
   civs: SnapCiv[];
   hostage: SnapHostage | null;
-  doors: string; // '1' open, '0' closed, one per door
+  doors: string; // one per door: '0' closed, '1' open, '2' locked, '3' security door, '4' blown
+  kc?: number[]; // the keycard: [0] carried by a guard, [1, x, y] dropped there, [2] the team has it
   cams?: [number, number, number][]; // security cameras: facing, state (CAM_STATES index), awareness
   bullets: [number, number, number, number, number, 0 | 1][]; // x, y, vx, vy, traveled, a player's
   drops: [number, number, number, number, string][]; // id, x, y, angle, shape

@@ -16,6 +16,8 @@ export interface Door {
   rect: Rect; // the whole tile, which blocks movement, sight and bullets while closed
   /** True when the door sits in a vertical wall line (you walk through it left-right). */
   inVerticalWall: boolean;
+  /** Locked (pick it, kick it or blow it), or a security door (the keycard or a door charge). */
+  lock?: 'locked' | 'security';
 }
 
 export interface Room {
@@ -28,7 +30,7 @@ export interface Room {
   doors: Door[];
   spawn: Vec2; // pixel centre of spawn tile
   exit: Rect | null; // extraction tile
-  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string; role?: string }[]; // pixels and radians
+  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string; role?: string; keycard?: boolean }[]; // pixels and radians
   objective: Vec2 | null;
   civilians: Vec2[];
   /** Security cameras, pushed against the walls of their corner (pixels and radians). */
@@ -65,6 +67,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
   let spawn: Vec2 | null = null;
   let exit: Rect | null = null;
   const doors: Door[] = [];
+  const locks = new Map((data.locks ?? []).map((l) => [`${l.tile[0]},${l.tile[1]}`, l.security ? ('security' as const) : ('locked' as const)]));
   data.rows.forEach((line, row) =>
     [...line].forEach((ch, col) => {
       if (ch === 'P') spawn = tileCentre(col, row);
@@ -77,6 +80,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
           centre: tileCentre(col, row),
           rect: { x: col * tileSize, y: row * tileSize, w: tileSize, h: tileSize },
           inVerticalWall: isWall(col, row - 1) && isWall(col, row + 1),
+          ...(locks.has(`${col},${row}`) ? { lock: locks.get(`${col},${row}`) } : {}),
         });
       }
     }),
@@ -93,6 +97,7 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     route: (g.route ?? []).map((t) => floor(t, 'route')),
     ...(g.tier ? { tier: g.tier } : {}),
     ...(g.role ? { role: g.role } : {}),
+    ...(g.keycard ? { keycard: true } : {}),
   }));
   const objective = data.objective ? floor(data.objective, 'objective') : null;
   const civilians = (data.civilians ?? []).map((t) => floor(t, 'civilian'));

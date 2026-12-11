@@ -140,11 +140,13 @@ export interface OnlineGame {
 interface Grenade {
   id: number;
   from: Vec2;
-  kind: 'frag' | 'flash';
+  kind: 'frag' | 'flash' | 'breach';
   pos: Vec2; // where it lands
   fuse: number; // s left
   view: Phaser.GameObjects.Arc;
   thrower: Character;
+  door?: DoorView; // a door charge: the door it is set on
+  side?: number; // and which side of it (+1 or -1 along the door's normal) it was set from
 }
 const STATE_COLOR: Record<GuardState, number> = {
   idle: 0x6fdc6f,
@@ -238,6 +240,8 @@ interface DoorView {
   block: Phaser.GameObjects.Rectangle; // static physics body while closed
   gfx: Phaser.GameObjects.Graphics;
   img: Phaser.GameObjects.Image | null; // the door art; null without the art sheets
+  lock: 'none' | 'locked' | 'security';
+  blown: boolean; // blown off its hinges by a door charge: open for good
 }
 
 /** Doors draw with the walls: above the fog, so a closed door reads as a door and not fogged floor. */
@@ -647,6 +651,10 @@ export class GameScene extends Phaser.Scene {
   protected camGfx!: Phaser.GameObjects.Graphics; // security cameras and their cones
   protected cams: SecurityCamera[] = [];
   protected consoleView: Phaser.GameObjects.Container | null = null;
+  protected keycard = false; // the team has the keycard to the security door
+  protected keycardCarrier: EnemyView | null = null;
+  protected keycardBadge: Phaser.GameObjects.Rectangle | null = null;
+  protected keycardDrop: { pos: Vec2; view: Phaser.GameObjects.Container } | null = null;
   protected mapOpen = false;
   protected mapGfx!: Phaser.GameObjects.Graphics;
   protected objectiveRoomRect: Rect | null = null;
@@ -783,6 +791,10 @@ export class GameScene extends Phaser.Scene {
     this.civilians = [];
     this.cams = [];
     this.consoleView = null;
+    this.keycard = false;
+    this.keycardCarrier = null;
+    this.keycardBadge = null;
+    this.keycardDrop = null;
     this.reputation = this.mode === 'run' ? (loadRun()?.morality ?? 0) : 0;
     this.conduct = noConduct();
     this.knockedDown = new Set();
@@ -985,7 +997,8 @@ export class GameScene extends Phaser.Scene {
     const title =
       this.mode === 'range'
         ? 'FIRING RANGE\nTab: build your weapons (every part free) and save presets'
-        : `${missionType(this.seed.mission).name.toUpperCase()}\n${brief(this.mission)}`;
+        : `${missionType(this.seed.mission).name.toUpperCase()}\n${brief(this.mission)}` +
+          (this.doors.some((d) => d.lock === 'security') ? '\nA security door guards the objective. One guard carries the keycard (cyan badge).' : '');
     const text = this.add
       .text(CONFIG.view.width / 2, 70, title, {
         fontFamily: 'monospace',
@@ -1062,7 +1075,7 @@ export class GameScene extends Phaser.Scene {
       const gfx = this.add.graphics().setDepth(DOOR_DEPTH);
       const hasArt = this.textures.exists(SHEETS.d.key) && this.textures.get(SHEETS.d.key).has('door-edge');
       const img = hasArt ? this.add.image(0, 0, SHEETS.d.key, 'door-edge').setDepth(DOOR_DEPTH).setTint(0xb4aeaa) : null;
-      const view: DoorView = { door, open: false, block, gfx, img };
+      const view: DoorView = { door, open: false, block, gfx, img, lock: door.lock ?? 'none', blown: false };
       this.doors.push(view);
       this.drawDoor(view);
     }
@@ -1144,6 +1157,7 @@ export class GameScene extends Phaser.Scene {
     if (d.open !== open) this.snd.door(open, this.heard(d.door.centre));
     if (d.open === open) return;
     d.open = open;
+    if (open) d.lock = 'none'; // whoever opened it had the key, or broke it
     (d.block.body as Phaser.Physics.Arcade.StaticBody).enable = !open;
     this.drawDoor(d);
     this.updateBlockers();
@@ -1158,7 +1172,14 @@ export class GameScene extends Phaser.Scene {
       const dist = Math.hypot(d.door.centre.x - this.player.pos.x, d.door.centre.y - this.player.pos.y);
       if (dist <= bestD) (best = d), (bestD = dist);
     }
-    if (!best) return;
+    if (!best || best.blown) return;
+    if (best.lock === 'security') {
+      if (!this.keycard) return this.floatText(best.door.centre, 'SECURITY DOOR: needs the keycard', '#ff8a80');
+      this.floatText(best.door.centre, 'KEYCARD', '#6fe0ff');
+    } else if (best.lock === 'locked') {
+      this.emitNoise({ pos: { ...best.door.centre }, radius: CONFIG.doors.rattleNoise * CONFIG.tileSize, source: 'player' });
+      return this.floatText(best.door.centre, 'LOCKED: hold E to pick', '#ffd34d');
+    }
     if (best.open) {
       const c = best.door.centre;
       const chars = this.allCharacters().filter((ch) => ch.alive);
@@ -1337,7 +1358,8 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       if (!isTier(spawn.tier)) {
-        this.spawnEnemy(spawn, base, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks);
+        const plain = this.spawnEnemy(spawn, base, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks);
+        if (spawn.keycard) this.giveKeycard(plain);
         return;
       }
       const tier = ENEMY_TIERS[spawn.tier];
@@ -1356,6 +1378,7 @@ export class GameScene extends Phaser.Scene {
         this.redraw(e.guard.char, e.gfx, e.palette);
       }
       if (role?.scale) e.view.setScale(role.scale);
+      if (spawn.keycard) this.giveKeycard(e);
     });
   }
 
@@ -1476,6 +1499,137 @@ export class GameScene extends Phaser.Scene {
       c.shield.up = up;
       this.redraw(c, e.gfx, e.palette);
     }
+  }
+
+  // ---------------------------------------------------------------- locks and keycards
+
+  /** The guard who carries the keycard wears a cyan badge. */
+  protected giveKeycard(e: EnemyView): void {
+    this.keycardCarrier = e;
+    this.keycardBadge = this.add.rectangle(-5, 9, 7, 5, CONFIG.colors.keycard).setStrokeStyle(1, 0x000000, 0.9);
+    e.view.add(this.keycardBadge);
+  }
+
+  /** Host: the carrier drops the card when he goes down or gives up; a player walking over it takes it. */
+  protected updateKeycard(): void {
+    const e = this.keycardCarrier;
+    if (e) {
+      const g = e.guard;
+      if (!g.char.alive || g.char.downFor > 0 || isBroken(g)) this.dropKeycard(g.char.pos);
+    }
+    const k = this.keycardDrop;
+    if (!k) return;
+    if (!this.standing().some((p) => Math.hypot(p.char.pos.x - k.pos.x, p.char.pos.y - k.pos.y) <= CONFIG.doors.keycardReach)) return;
+    k.view.destroy();
+    this.keycardDrop = null;
+    this.keycard = true;
+    this.floatText({ x: k.pos.x, y: k.pos.y - 16 }, 'GOT THE KEYCARD', '#6fe0ff');
+  }
+
+  protected dropKeycard(at: Vec2): void {
+    this.keycardCarrier = null;
+    this.keycardBadge?.destroy();
+    this.keycardBadge = null;
+    const pos = { x: at.x + 10, y: at.y + 6 };
+    this.keycardDrop = { pos, view: this.keycardView(pos) };
+    this.floatText(pos, 'keycard dropped', '#6fe0ff');
+  }
+
+  /** A dropped keycard: drawn over the fog so you can find it. */
+  protected keycardView(pos: Vec2): Phaser.GameObjects.Container {
+    const card = this.add.rectangle(0, 0, 9, 6, CONFIG.colors.keycard).setStrokeStyle(1, 0x000000, 0.9);
+    const glint = this.add.circle(0, 0, 9, 0xffffff, 0).setStrokeStyle(1, CONFIG.colors.keycard, 0.7);
+    this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1100 });
+    return this.add.container(pos.x, pos.y, [glint, card]).setDepth(7.7);
+  }
+
+  /** A picked lock: the door stays shut, but it opens now. */
+  protected pickLock(d: DoorView): void {
+    d.lock = 'none';
+    this.drawDoor(d);
+    this.floatText(d.door.centre, 'UNLOCKED', '#8fe388');
+  }
+
+  /** G with a door charge: set it on the nearest closed door, on your side. It blows after the fuse. */
+  protected plantDoorCharge(): void {
+    const say = (t: string) => this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 24 }, t, '#bbbbbb');
+    const o = this.player.pos;
+    let door: DoorView | null = null;
+    let best: number = CONFIG.doors.interactRadius;
+    for (const d of this.doors) {
+      const dist = Math.hypot(d.door.centre.x - o.x, d.door.centre.y - o.y);
+      if (!d.open && !d.blown && dist <= best && !this.grenades.some((g) => g.door === d)) (door = d), (best = dist);
+    }
+    if (!door) return say('Get up to a closed door');
+    const c = door.door.centre;
+    const n = door.door.inVerticalWall ? { x: 1, y: 0 } : { x: 0, y: 1 };
+    const side = Math.sign((o.x - c.x) * n.x + (o.y - c.y) * n.y) || 1;
+    const at = { x: c.x + n.x * side * 5, y: c.y + n.y * side * 5 };
+    const view = this.add.circle(at.x, at.y, 4, 0xd04040).setStrokeStyle(1, 0x000000).setDepth(DOOR_DEPTH + 0.05);
+    this.tweens.add({ targets: view, alpha: 0.35, yoyo: true, repeat: -1, duration: 180 });
+    this.grenades.push({ id: this.grenadeSeq++, from: at, kind: 'breach', pos: at, fuse: CONFIG.gadgets.breach.fuse, view, thrower: this.player, door, side });
+    this.gadgetLeft--;
+    this.gadgetUsed++;
+    this.floatText({ x: at.x, y: at.y - 14 }, 'CHARGE SET: stand clear', '#ff8a80');
+  }
+
+  /** A door charge goes off: the door is gone, and whoever is just behind it goes down. */
+  protected blowDoor(g: Grenade): void {
+    const d = g.door!;
+    const bc = CONFIG.gadgets.breach;
+    const ts = CONFIG.tileSize;
+    const c0 = d.door.centre;
+    this.setDoor(d, true);
+    d.blown = true;
+    this.drawDoor(d);
+    this.fadeCircle(c0.x, c0.y, bc.nearRadius * ts * 1.5, 0xffc04d, 0.8, 1.6, 380);
+    this.shakeCam(220, 0.012);
+    this.blastLight(c0);
+    this.snd.explosion(this.heard(c0));
+    this.stain(c0.x, c0.y, ts * 0.6, 0x111111, 0.6);
+    const n = d.door.inVerticalWall ? { x: 1, y: 0 } : { x: 0, y: 1 };
+    for (const c of this.allCharacters()) {
+      if (!c.alive) continue;
+      const dx = c.pos.x - c0.x;
+      const dy = c.pos.y - c0.y;
+      const far = Math.sign(dx * n.x + dy * n.y) !== g.side;
+      if (Math.hypot(dx, dy) > (far ? bc.stunRadius : bc.nearRadius) * ts || !hasLineOfSight(c0, c.pos, this.room.walls)) continue;
+      c.downFor = Math.max(c.downFor, bc.stun);
+      this.floatText(c.pos, 'STUNNED', '#ffffff');
+      const e = this.enemies.find((x) => x.guard.char === c);
+      if (e && e.guard.state !== 'tied') {
+        this.knockedDown.add(c);
+        onAttacked(e.guard, g.thrower.pos);
+        this.shake(e, CONFIG.morale.knockedDown);
+      }
+      const civ = this.civilians.find((x) => x.civ.char === c);
+      if (civ) frighten(civ.civ, this.reputation, CONFIG.civilians, this.civWorld);
+      this.afterHit(c);
+    }
+    this.emitNoise({ pos: { ...c0 }, radius: bc.noise * ts, source: 'impact' });
+  }
+
+  /** A padlock on a locked door; a red plate and a keypad on a security door. */
+  protected drawLock(d: DoorView): void {
+    if (d.open || d.lock === 'none') return;
+    const g = d.gfx;
+    const { x, y } = d.door.centre;
+    g.lineStyle(1, 0x000000, 0.9);
+    if (d.lock === 'security') {
+      g.fillStyle(CONFIG.colors.securityDoor, 1);
+      g.fillRect(x - 5, y - 5, 10, 10);
+      g.strokeRect(x - 5, y - 5, 10, 10);
+      g.fillStyle(CONFIG.colors.keycard, 1);
+      g.fillRect(x - 3, y - 3, 6, 2);
+      return;
+    }
+    g.fillStyle(CONFIG.colors.padlock, 1);
+    g.fillRect(x - 3, y - 1, 6, 5);
+    g.strokeRect(x - 3, y - 1, 6, 5);
+    g.lineStyle(1.5, CONFIG.colors.padlock, 1);
+    g.beginPath();
+    g.arc(x, y - 1, 2.2, Math.PI, 0);
+    g.strokePath();
   }
 
   /** A guard dog: no gun and no armor, its own body, teeth instead of bullets. */
@@ -1739,8 +1893,10 @@ export class GameScene extends Phaser.Scene {
 
   /** E, or A on a pad: hold-to-use if there is something to hold it on, else the nearest door. */
   protected interactPressed(): void {
-    if (this.me.dragging && !this.interaction()) return this.dropBody(this.me);
-    if (!this.interaction()) this.toggleNearestDoor();
+    const act = this.interaction();
+    if (this.me.dragging && !act) return this.dropBody(this.me);
+    if (!act) this.toggleNearestDoor();
+    else if (act.kind === 'pick' && this.holdTime === 0) this.floatText(act.at, 'LOCKED: hold E to pick', '#ffd34d');
   }
 
   protected toggleMap(): void {
@@ -2159,6 +2315,7 @@ export class GameScene extends Phaser.Scene {
     for (const c of this.civilians) c.civ.char.pos = { x: c.body.center.x, y: c.body.center.y };
     for (const e of this.enemies) this.updateEnemy(e, wdt);
     this.updateCameras(wdt);
+    this.updateKeycard();
     for (const c of this.civilians) this.updateCivilianView(c, wdt);
     const guards = this.enemies.map((e) => e.guard);
     if (this.mode !== 'range') this.updateEvidence(guards, wdt);
@@ -2542,7 +2699,14 @@ export class GameScene extends Phaser.Scene {
   // ---------------------------------------------------------------- objectives
 
   /** What holding E would do right now, if anything. */
-  protected interaction(): { kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash' | 'console'; at: Vec2; seconds: number; who?: EnemyView; mate?: PlayerSlot } | null {
+  protected interaction(): {
+    kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash' | 'console' | 'pick';
+    at: Vec2;
+    seconds: number;
+    who?: EnemyView;
+    mate?: PlayerSlot;
+    door?: DoorView;
+  } | null {
     if (!this.player.alive || this.mission.status !== 'active' || !isStanding(this.me.down)) return null;
     const near = (p: Vec2) => Math.hypot(p.x - this.player.pos.x, p.y - this.player.pos.y) <= CONFIG.mission.interactRadius;
     // Co-op: a downed teammate within reach comes first.
@@ -2587,6 +2751,11 @@ export class GameScene extends Phaser.Scene {
     // Pick up a body (or someone tied up) to drag it out of sight.
     const body = this.enemies.find((e) => this.draggable(e) && near(e.guard.char.pos));
     if (body) return { kind: 'drag', at: body.guard.char.pos, seconds: CONFIG.evidence.dragSeconds, who: body };
+    // A locked door within reach: pick the lock (slow, quiet).
+    const locked = this.doors.find(
+      (d) => !d.open && d.lock === 'locked' && Math.hypot(d.door.centre.x - this.player.pos.x, d.door.centre.y - this.player.pos.y) <= CONFIG.doors.interactRadius,
+    );
+    if (locked) return { kind: 'pick', at: locked.door.centre, seconds: CONFIG.doors.pickSeconds, door: locked };
     return null;
   }
 
@@ -2629,6 +2798,7 @@ export class GameScene extends Phaser.Scene {
         else if (act.kind === 'drag') this.startDrag(act.who!);
         else if (act.kind === 'stash') this.stashBody(act.who!, act.at);
         else if (act.kind === 'console') this.loopCameras(act.at);
+        else if (act.kind === 'pick') this.pickLock(act.door!);
         else this.tieUp(act.who!);
       }
     } else {
@@ -2724,6 +2894,7 @@ export class GameScene extends Phaser.Scene {
     if (this.gadgetLeft <= 0) return say(this.gadget === 'taser' ? 'Taser out of cartridges' : `No ${name.toLowerCase()} left`);
     if (this.gadget === 'frag' || this.gadget === 'flash') this.throwGrenade(this.gadget);
     else if (this.gadget === 'taser') this.fireTaser();
+    else if (this.gadget === 'breach') this.plantDoorCharge();
   }
 
   /** Grenade fuses, your flashbang glare, and holding G with a medkit. */
@@ -2793,6 +2964,7 @@ export class GameScene extends Phaser.Scene {
   /** A grenade goes off. Walls (and closed doors) shield whoever is behind them. */
   protected burst(g: Grenade): void {
     g.view.destroy();
+    if (g.kind === 'breach') return this.blowDoor(g);
     const ts = CONFIG.tileSize;
     const p = g.pos;
     const inSight = (c: Character, r: number) => Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= r && hasLineOfSight(p, c.pos, this.blockers);
@@ -2907,6 +3079,7 @@ export class GameScene extends Phaser.Scene {
       case 'kick': {
         const door = this.doors.find((d) => !d.open && Math.hypot(d.door.centre.x - this.player.pos.x, d.door.centre.y - this.player.pos.y) <= CONFIG.doors.interactRadius);
         if (!door) return say('No door to kick', '#bbbbbb');
+        if (door.lock === 'security') return say('Reinforced: it will not give', '#bbbbbb');
         this.setDoor(door, true);
         this.shakeCam(120, 0.006);
         for (const e of this.enemies) {
@@ -3417,7 +3590,7 @@ export class GameScene extends Phaser.Scene {
   protected breachDoor(at: Vec2): void {
     const d = this.doors.find((x) => {
       const r = x.door.rect;
-      return !x.open && at.x >= r.x - 2 && at.x <= r.x + r.w + 2 && at.y >= r.y - 2 && at.y <= r.y + r.h + 2;
+      return !x.open && x.lock !== 'security' && at.x >= r.x - 2 && at.x <= r.x + r.w + 2 && at.y >= r.y - 2 && at.y <= r.y + r.h + 2;
     });
     if (!d) return;
     this.setDoor(d, true);
@@ -3885,7 +4058,8 @@ export class GameScene extends Phaser.Scene {
       })),
       civs: this.civilians.map((c) => ({ ...this.snapChar(c.civ.char), st: c.civ.state })),
       hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0 } : null,
-      doors: this.doors.map((d) => (d.open ? '1' : '0')).join(''),
+      doors: this.doors.map((d) => (d.blown ? '4' : d.open ? '1' : d.lock === 'security' ? '3' : d.lock === 'locked' ? '2' : '0')).join(''),
+      kc: this.keycard ? [2] : this.keycardDrop ? [1, r1(this.keycardDrop.pos.x), r1(this.keycardDrop.pos.y)] : [0],
       cams: this.cams.map((c) => [r2(c.facing), CAM_STATES.indexOf(c.state), r2(c.awareness)]),
       bullets: this.bullets.map((b) => [r1(b.pos.x), r1(b.pos.y), r1(b.vel.x), r1(b.vel.y), r1(b.traveled), this.slotById(b.ownerId) ? 1 : 0]),
       drops: this.drops.map((d) => [d.id, r1(d.pos.x), r1(d.pos.y), r2(d.angle), d.shape]),
@@ -4082,12 +4256,31 @@ export class GameScene extends Phaser.Scene {
     }
     let doorsMoved = false;
     this.doors.forEach((d, i) => {
-      const open = s.doors[i] === '1';
-      if (d.open === open) return;
+      const code = s.doors[i] ?? '0';
+      const open = code === '1' || code === '4';
+      const lock = code === '2' ? 'locked' : code === '3' ? 'security' : 'none';
+      const blown = code === '4';
+      if (d.open === open && d.lock === lock && d.blown === blown) return;
+      if (d.open !== open) doorsMoved = true;
       d.open = open;
+      d.lock = lock;
+      d.blown = blown;
       this.drawDoor(d);
-      doorsMoved = true;
     });
+    const kc = s.kc ?? [0];
+    if (kc[0] !== 0 && this.keycardBadge) {
+      this.keycardBadge.destroy();
+      this.keycardBadge = null;
+      this.keycardCarrier = null;
+    }
+    if (kc[0] === 1 && !this.keycardDrop) {
+      const pos = { x: kc[1], y: kc[2] };
+      this.keycardDrop = { pos, view: this.keycardView(pos) };
+    } else if (kc[0] !== 1 && this.keycardDrop) {
+      this.keycardDrop.view.destroy();
+      this.keycardDrop = null;
+    }
+    this.keycard = kc[0] === 2;
     if (doorsMoved) this.updateBlockers();
     (s.cams ?? []).forEach(([f, st, aw], i) => {
       const c = this.cams[i];
@@ -4742,7 +4935,7 @@ export class GameScene extends Phaser.Scene {
     const w = this.player.wounds;
     const guards = this.enemies.filter((e) => !e.isTarget);
     const alive = guards.filter((e) => e.guard.char.alive).length;
-    const alarm = this.mission.alarmRaised ? 'ALARM RAISED' : 'no alarm';
+    const alarm = (this.mission.alarmRaised ? 'ALARM RAISED' : 'no alarm') + (this.keycard ? '  |  KEYCARD' : '');
     const g = this.guns[this.hand];
     const name = this.hand === 'primary' ? `1 ${SLOT_LABEL.primary}` : `2 ${SLOT_LABEL.secondary}`;
     const gunLine = g
@@ -5151,7 +5344,15 @@ export class GameScene extends Phaser.Scene {
     const ts = CONFIG.tileSize;
     const thick = 6;
     g.clear();
+    if (d.blown) {
+      // Off its hinges: splinters in the gap.
+      d.img?.setVisible(false);
+      g.fillStyle(0x3a2e26, 0.9);
+      for (const [dx, dy, w, h] of [[4, 6, 7, 3], [18, 20, 5, 3], [12, 13, 3, 6], [24, 8, 4, 2]]) g.fillRect(r.x + dx, r.y + dy, w, h);
+      return;
+    }
     if (d.img) {
+      d.img.setTint(d.lock === 'security' ? 0xb0706a : 0xb4aeaa);
       // Seen from above, a door is a plank: closed, it spans the gap; open, it lies along the wall
       // next to the gap. A strip of the door texture with a dark edge.
       const v = d.door.inVerticalWall;
@@ -5170,6 +5371,7 @@ export class GameScene extends Phaser.Scene {
         .setDisplaySize(w, len); // the frame stands upright; rotation lays it flat in a horizontal wall
       g.lineStyle(1, 0x1a1410, 1);
       g.strokeRect(box.x - 0.5, box.y - 0.5, box.w + 1, box.h + 1);
+      this.drawLock(d);
       return;
     }
     if (!d.open) {
@@ -5187,5 +5389,6 @@ export class GameScene extends Phaser.Scene {
       if (d.door.inVerticalWall) g.fillRect(r.x + ts - thick / 2, r.y - ts + 4, thick / 2, ts - 4);
       else g.fillRect(r.x - ts + 4, r.y + ts - thick / 2, ts - 4, thick / 2);
     }
+    this.drawLock(d);
   }
 }

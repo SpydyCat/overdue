@@ -15,6 +15,13 @@ export interface GuardSpawn {
   route?: [number, number][];
   tier?: string; // enemy tier id (data/enemyTiers.ts); unset = the plain guard
   role?: string; // specialist role id (data/specialists.ts); unset = none
+  keycard?: boolean; // carries the keycard to the security door
+}
+
+/** A locked door (its tile). A security door opens only with the keycard or a door charge. */
+export interface LockSpawn {
+  tile: [number, number];
+  security?: boolean;
 }
 
 /** A security camera on a wall (logic/cameras.ts): its tile and where it points (degrees). */
@@ -34,4 +41,5 @@ export interface RoomData {
   /** Security cameras, and the console that loops them. */
   cameras?: CameraSpawn[];
   console?: [number, number];
+  locks?: LockSpawn[];
 }
