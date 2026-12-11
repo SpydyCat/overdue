@@ -1,6 +1,11 @@
 # ART_NEEDED.md: placeholder art to replace
 
-Everything below is drawn in code as coloured shapes for now. Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right).
+Two kinds of entries are logged here:
+
+- **Placeholders:** things drawn in code as coloured shapes, or played as synthesized tones, because there was no asset for them.
+- **Out of place:** existing art that works but looks wrong where it is used, such as office furniture in a hospital ward.
+
+Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right). The sections are in the order they were added: one per milestone of this update (U3 to U6), then the audit of everything that was already in the game before it (U8), then sounds.
 
 To match the sheets already in `public/art/`: straight top-down, light from the top left, muted colours, a dark outline.
 
@@ -30,7 +35,7 @@ To match the sheets already in `public/art/`: straight top-down, light from the 
 | Keycard | On its carrier (a badge) and on the floor once dropped | A cyan rectangle, with a pulsing ring on the floor | A small access card, about 9 x 6 px, with a clip; a soft glint for the floor version |
 | Door charge | Stuck to a door until it blows | A blinking red dot | A small rectangular charge with a blinking LED, about 8 x 5 px |
 | Blown door | The doorway after a charge | A scorch mark and four brown splinters | Splintered door fragments and a scorch decal for a 32 px doorway |
-| Door charge icon | Gadget slot in the workbench and the HUD | Text only | An icon to match the other gadgets |
+| Door charge icon | Gadget lists in the workbench and the HUD | Text only, like every gadget (see Gadget icons under U8) | Part of one gadget icon set |
 
 ## New maps (U5)
 
@@ -68,6 +73,66 @@ The hospital, casino and docks reuse the office and warehouse tile sheet. The fl
 | Round and match result | Middle of the screen between rounds | The glass panel with text | A short stinger card or banner art for "round won", "round lost" and "match won" |
 | Rivals menu and lobby rows | Multiplayer menu, the setup screen, the online lobby | Plain DOM buttons | Icons for free-for-all, teams and guards on/off |
 
+## Before this update (U8 audit)
+
+What was already in the game before U1 and is still a placeholder, or feels out of place. The tile sheets (`city_tiles.png`, `desert_tiles.png`), the weapon icons (`desert_weapons.png`) and the four player sprites (`people.png`) are real art and fit; everything else below is drawn in code.
+
+### People
+
+Only the players are sprites. Everyone else is made of layered coloured shapes (head, chest, stomach, arms, legs), drawn by `GameScene.redraw` with a palette from `CONFIG.colors`. The shapes double as the hit zones, so replacement sprites must keep the same footprint: about 28 px across, facing right.
+
+| What | Where it shows | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Guards, four tiers | Every mission: tweakers (mostly Rookie and Easy), wage guards, grunts (Medium and up), mercs (Hard and up) | The same body in four colours (`CONFIG.colors.enemyTiers`): a grubby vest with bare arms, a grey security uniform, rust fatigues, dark gear with a helmet | Four top-down guard sprites that read as a step up each time: a scruffy tweaker in a dirty vest, a rent-a-cop in a cheap grey uniform, a grunt in fatigues and a plate carrier, a merc in full kit and a helmet. A "down" pose and a dead pose for each |
+| Civilians | Most buildings | One olive palette for everyone, so hospital staff, casino gamblers and dock workers all look like the same office worker | Three or four civilian sprites, plus outfits by building: scrubs and patient gowns (hospital), suits and dresses (casino), hi-vis and overalls (docks) |
+| The target | Assassination jobs | A guard body in purple | A distinct VIP: a suit or a loud jacket, readable at a glance |
+| The hostage | Rescue jobs | A pale grey body with rope lines while tied | A tied-up person sitting on the floor, and the same person standing and following you |
+| Guard dogs | Docks, some other jobs | Coloured shapes on a dog-shaped zone layout (`DOG_BODY`) | A top-down German shepherd or similar, running and lying down, about 30 x 14 px |
+| Firing range targets | Firing range | Guard bodies standing still | Paper or steel silhouettes on stands |
+| A gun in someone's hand | Everyone holding a weapon | A 3 px wide bar in the gun's finish colour (`GameScene.drawGun`) | Small top-down guns by class (pistol, SMG, rifle, shotgun, belt-fed), about 14 to 24 px long. The floor icons from `desert_weapons.png` are fine as they are |
+
+### Mission objects
+
+| What | Where it shows | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Intel | Intel jobs: the item to take | A 12 x 9 px rectangle with a glint ring | A folder, a laptop or a hard drive seen from above |
+| Equipment to destroy | Destroy jobs | A teal 22 x 22 px square, with the fuse as text | A server rack, a generator or a crate of product, about one tile, with a burnt version after |
+| Plant spot | Plant jobs | A blue ring on the floor | A small marker decal, and the planted bug or package |
+| Exit pad | Every mission | A green rectangle with the word "EXTRACT" | A painted floor marking or a van's back doors at the yard's edge |
+| Start square | Every mission | A faint blue square | Fine as it is, or the same van |
+| Closets (hide spots) | Inside buildings | An 18 x 18 px dark brown square with an outline | A top-down wardrobe or locker with its doors shut |
+| Grenades in flight | Frag and flashbang throws | 4 px circles: olive (frag), white (flash) | Small grenade sprites, 6 px |
+| Muzzle flash, blood, stains | Combat | Plain circles | A short muzzle-flash sheet (3 frames), blood spray and pooled stain decals |
+| Taser wire | Taser hits | A straight line | Fine as it is |
+
+### Furniture in the older buildings
+
+Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/data/art.ts`.
+
+| What | Rooms | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Beds and mattresses | Bedroom, motel room and suite, flophouse, squat | Office desk pairs (`d:229`/`d:230`) | A top-down bed (32 x 64 px), a bare mattress for the squat and flophouse |
+| Cell bunks | Cells | A filing cabinet (`d:223`) | A steel bunk and a steel toilet |
+| Toilet stalls and sinks | Restroom | A filing cabinet | Stall walls, toilets, a row of sinks |
+| Kennels | Kennels | Warehouse crates | Dog crates and chain-link runs |
+| Speakers and stage | Dance floor, DJ booth, rally hall | Filing cabinets, pillars and chairs | Speaker stacks, a DJ desk, a stage edge and a lectern |
+
+### Your flat (the hub)
+
+| What | Where it shows | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Stations | Contract board, gun locker, workbench, phone, medicine cabinet, reputation desk, front door | Flat coloured rectangles with a name over them (`WalkScene`, colours in `FLAT_STATIONS`) | One top-down piece each: a cork board with pinned papers, a gun safe, a cluttered workbench with a vice, a wall phone, a bathroom cabinet, a desk with a lamp, a front door. About 32 x 32 to 128 x 32 px, matching the station's size in `FLAT_LAYOUT` |
+| Furniture | The `=` blocks in the flat | The same three tiles the main hall and VIP lounge use (`CONFIG.place.flat.furniture`) | Cheap apartment furniture: a worn sofa, a bed, a kitchen counter, a TV on a crate. It is somebody's home and should look lived-in and a bit broke |
+
+### Menus and screens
+
+| What | Where it shows | Placeholder today | What to look for |
+| --- | --- | --- | --- |
+| Gadget icons | Workbench, HUD, pawn screen | Text only for every gadget: frag, flashbang, taser, medkit, door charge | One icon set, about 16 x 16 px, in the style of the weapon icons |
+| Menu backdrop | Main menu | A grid drawn in code with a few wall blocks | A still of a building at night from above, or a dim city street |
+| Game over screen | After death or eviction | Text only | An eviction notice or a toe tag card, with the days survived written on it |
+| Logo | Main menu | The word "OVERDUE" in the UI font | A logo: a stamped "OVERDUE" like on a final rent demand |
+
 ## Sounds
 
 | What | Placeholder today | What to look for |
@@ -83,3 +148,17 @@ The hospital, casino and docks reuse the office and warehouse tile sheet. The fl
 | A round of Rivals starting | Nothing | A short countdown beep or a radio click |
 | Winning a round of Rivals | The cash register (the mission payout sound) | A short win sting that is not about money |
 | Losing a round, or the match | Nothing | A low, short lose sting |
+| The alarm | A synthesized sawtooth tone (`sfx.alarm`) | A building alarm bell or a siren loop that can fade out |
+| A civilian screaming | The player's hurt sound pitched up | Two or three short panicked screams, male and female |
+| Menu and UI clicks | A synthesized blip (`sfx.ui`) | A soft click and a confirm sound |
+| Bullet time | A synthesized falling tone (`sfx.slowmo`) | A low whoosh going in and a reversed one coming out |
+| A taser hit | The armor-blocked thud | An electric crackle while the wire is live |
+| A bayonet stab | Nothing of its own | A short knife stab |
+| Kicking a door in | The door opening | A boot hitting wood and the door slamming into the wall |
+| Guard dogs | Silence, apart from the flesh hit when one bites | Barking when alert, a growl, a yelp when hit |
+| Grenades | Only the explosion or the bang | A pin pull and a metal bounce on the floor |
+| Tying someone up | Silence | Zip ties pulled tight |
+| Dragging a body | Silence | Cloth scraping on the floor (a loop) |
+| Using a medkit | Silence | A bandage wrap or a pouch being torn open |
+| Guard voices | None (only text over their heads) | Short barks: "Hey!", "Over there!", "Man down!", "I give up!" |
+| Music | None | A quiet hub track, a tense mission bed, and a short sting for rent day |
