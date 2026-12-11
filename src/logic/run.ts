@@ -12,6 +12,8 @@ import { contractFee } from './mission';
 import { applyShift, scaleShift, type Conduct, type MoralityConfig } from './morale';
 import { Rng } from './rng';
 import { baseCode, deriveSeed, type SeedInfo } from './seed';
+import { newCampaign, storyJobToday, storyResult, type CampaignState } from './campaign';
+import { SPEAKERS } from '../data/campaign';
 
 export interface RunConfig {
   startingCash: number;
@@ -36,6 +38,8 @@ export interface RunConfig {
   hazard?: (seed: SeedInfo) => number;
   /** Two-player runs: what a death costs, and the second mouth to feed. */
   coop?: CoopRunConfig;
+  /** The campaign: story jobs pay this many times a normal contract. */
+  campaign?: { storyPayMul: number };
 }
 
 export interface CoopRunConfig {
@@ -127,6 +131,7 @@ export interface Contract {
   target?: string; // whose people you are hitting
   rival?: boolean; // a rival of a faction that likes you, paying extra to hurt it
   hazard?: number; // share added to the fee for what the building holds (specialists, cameras, ...)
+  story?: string; // a campaign story job (data/campaign.ts id)
 }
 
 /** One day of the run, for the recap and the balance log. */
@@ -174,6 +179,8 @@ export interface RunState {
   coop?: CoopRun | null;
   /** Set on rent night when you are short: the day is held open until you pay or give up. */
   reckoning?: Reckoning | null;
+  /** A campaign run: the story's progress (logic/campaign.ts). Survival runs have none. */
+  campaign?: CampaignState | null;
 }
 
 export interface CoopRun {
@@ -346,6 +353,42 @@ export function newRun(
   };
 }
 
+/** A new campaign: a one-player run with the story's first messages and its first job on the board. */
+export function newCampaignRun(runSeed: string, cfg: RunConfig, payMul: (d: DifficultyCode) => number, shop: ShopConfig): RunState {
+  const run = newRun(runSeed, cfg, payMul, shop, 1);
+  run.campaign = newCampaign();
+  run.board = withStoryJob(run, run.board, cfg, payMul);
+  run.log = [`Day 1. Meridian Holdings wants ${money(rentAmount(0, cfg))} rent by the end of day ${cfg.rentEvery}.`];
+  return run;
+}
+
+/**
+ * The campaign's story job takes a slot on the board (the first that is not the loan shark's, or the
+ * story slot it already had). Same fee rules as any contract, times the story bonus.
+ */
+export function withStoryJob(run: RunState, board: Contract[], cfg: RunConfig, payMul: (d: DifficultyCode) => number): Contract[] {
+  const job = run.campaign ? storyJobToday(run.campaign, run.day) : null;
+  if (!job) return board;
+  const out = [...board];
+  const had = out.findIndex((c) => c.story);
+  const at = had >= 0 ? had : out.findIndex((c) => !c.shark);
+  if (at < 0) return out;
+  const { seed } = job;
+  const hazard = cfg.hazard?.(seed) ?? 0;
+  const bonus = modifierBonus(seed.params, cfg.modifiers?.pay) + hazard;
+  const fee = Math.round(contractFee(seed.mission, payMul(seed.difficulty), bonus) * (cfg.campaign?.storyPayMul ?? 1));
+  out[at] = {
+    seed,
+    client: SPEAKERS[job.client].name,
+    fee,
+    story: job.id,
+    ...(job.faction ? { faction: job.faction } : {}),
+    ...(job.target ? { target: job.target } : {}),
+    ...(hazard > 0 ? { hazard } : {}),
+  };
+  return out;
+}
+
 function addLog(run: RunState, line: string, cfg: RunConfig): void {
   run.log.push(line);
   if (run.log.length > cfg.logLength) run.log.splice(0, run.log.length - cfg.logLength);
@@ -442,6 +485,11 @@ export function finishMission(
   } else {
     addLog(run, `Day ${run.day}: job failed (${outcome.reason ?? 'no reason'}). No pay.`, cfg);
   }
+  if (c.story && run.campaign) {
+    storyResult(run.campaign, c.story, outcome.success);
+    // The finale ends the story there and then: no evening, no rent.
+    if (run.campaign.ending) return;
+  }
   endDay(run, cfg, payMul);
 }
 
@@ -531,6 +579,7 @@ function closeDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => 
   run.day++;
   run.board = generateBoard(run.runSeed, run.day, cfg, payMul, run.heat ?? 0, run.standing ?? newStanding());
   if (run.debt) run.board = withSharkJob(run.board, run.runSeed, run.day, cfg, payMul);
+  if (run.campaign) run.board = withStoryJob(run, run.board, cfg, payMul);
   run.recon = {};
 }
 

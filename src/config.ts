@@ -544,6 +544,13 @@ export const CONFIG = {
     upkeepPerWound: 8, // painkillers per untreated wound point, per day
   },
 
+  /** The campaign, "Final Notice" (data/campaign.ts): the run rules above, with these changes. */
+  campaign: {
+    storyPayMul: 1.5, // story jobs pay this many times a normal contract
+    rentGrowth: 1.25, // gentler than survival, so the story can be finished
+    briefExtraMs: 5000, // a story job's brief stays up this much longer than a normal one
+  },
+
   /** Mission objectives (see data/objectives.ts). */
   mission: {
     briefingMs: 4000, // how long the mission brief stays on screen

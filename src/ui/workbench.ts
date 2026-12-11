@@ -55,6 +55,7 @@ import {
 } from '../logic/presets';
 import { addPreset, deletePreset, loadPresets } from './profileStore';
 import { borrow, buyRevive, buyUpgrade, money, rentAmount, repay, sellRevive, sharkWillLend, type RunState } from '../logic/run';
+import { cfgFor } from './runStore';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
 import { MELEE, MELEE_BY_ID } from '../data/melee';
@@ -572,7 +573,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
          <button data-repay="100" ${wallet.cash < 100 ? 'disabled' : ''}>Repay $100</button>
          <p class="muted">While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.</p>`
       : '<p class="muted">You owe nothing. Keep it that way if you can.</p>';
-    const rent = rentAmount(run.rentCycle, CONFIG.run);
+    const rent = rentAmount(run.rentCycle, cfgFor(run));
     const most = sharkWillLend(run, L, rent);
     // On rent night he offers exactly what you are short, too.
     const short = run.reckoning ? Math.ceil(Math.max(0, run.reckoning.rent - wallet.cash) / 10) * 10 : 0;
@@ -817,7 +818,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       const [cal, v] = d.sellammo.split(':');
       report(sellAmmo(kit, wallet, cal, v, CONFIG.shop), sfx.cash);
     } else if (d.borrow) {
-      const r = borrow(run, Number(d.borrow), CONFIG.loan, rentAmount(run.rentCycle, CONFIG.run));
+      const r = borrow(run, Number(d.borrow), CONFIG.loan, rentAmount(run.rentCycle, cfgFor(run)));
       report(r.ok ? { ok: true, note: `Borrowed ${money(Number(d.borrow))}. He will want it back.` } : r, sfx.cash);
     } else if (d.strip) report(stripGun(kit, wallet, d.strip as WeaponSlot, CONFIG.shop), sfx.cash);
     else if (d.sellrevive !== undefined) report(sellRevive(run, CONFIG.safety.revivePrice, CONFIG.shop.sellShare), sfx.cash); else if (d.repay) report(repay(run, d.repay === 'all' ? run.debt?.owed ?? 0 : Number(d.repay)), sfx.cash);

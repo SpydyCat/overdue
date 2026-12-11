@@ -269,6 +269,8 @@ Added on 2026-12-10. The full list of ideas, with what was built and what is bac
 
 **After U8.** Any gun can shoot the padlock off a locked door (numbers in `CONFIG.doors.lock`, rules in `logic/lock.ts`). On rescue jobs the freed hostage follows you until they see the extraction pad, then runs for it on their own; the job is done when the hostage reaches the pad, not when you do (co-op: nobody may be left bleeding out). Numbers in `CONFIG.mission.hostage`, rules in `logic/escort.ts`. A melee slot (3) holds a knife (every run starts with one), machete, baton or sap: kills without ammo, or knockouts with the blunt ones (see Melee weapons in `WEAPONS_AND_ARMOR.md`).
 
+**Campaign.** "Final Notice" is a story mode for one player, written up in `STORY.md`. It plays on the Survival rules (days, rent, the board, the workbench, factions) with gentler rent growth and one story job at a time in the first board slot, marked STORY and paying 1.5 times a normal job. Twelve story jobs in fixed buildings run over five chapters. After chapter 3 you call back one of three sides (Halberd, the Syndicate or the Exchange), which picks the last two jobs and one of three endings. A failed story job comes back the next day; death, eviction or the loan shark offers a retry from the start of the chapter. Messages and calls arrive in the flat and are kept at the desk. The campaign has its own save slot next to the survival run. Words and jobs are in `data/campaign.ts`, rules in `logic/campaign.ts`, numbers in `CONFIG.campaign`.
+
 ## Out of scope
 
-**Out of scope for now:** multiplayer, a story and dialogue, final art and music. Faction reputation is deferred to the last milestone (M10).
+**Out of scope for now:** final art and music. (Multiplayer came in MP1 and U6, and the story in the campaign.) Faction reputation is deferred to the last milestone (M10).

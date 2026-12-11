@@ -3,7 +3,9 @@ import type Phaser from 'phaser';
 // (private windows, cleared site data), so every access is guarded and the game works without it.
 import { CONFIG } from '../config';
 import type { DifficultyCode } from '../data/missionTags';
-import { isRunState, newRun, runSummary, type GameOver, type RunState } from '../logic/run';
+import { isRunState, newCampaignRun, newRun, runSummary, type GameOver, type RunConfig, type RunState } from '../logic/run';
+import { chapterOf, chapterTitle, isCampaignState } from '../logic/campaign';
+import type { PathId } from '../data/campaign';
 import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
 import { hazardBonus, hazardOf } from '../logic/hazard';
@@ -11,8 +13,19 @@ import { migrateKit } from '../logic/kit';
 import { parseSeed, randomSeed } from '../logic/rng';
 import { onSavesReplaced, savedLocally } from './account';
 
-const RUN_KEY = 'overdue.run';
 const BEST_KEY = 'overdue.best';
+
+/**
+ * Two save slots: the survival run and the campaign. Both are a RunState; the campaign's has a
+ * `campaign` part. The menu picks the slot, and every loadRun / saveRun after that uses it.
+ */
+export type Slot = 'survival' | 'campaign';
+const SLOT_KEY: Record<Slot, string> = { survival: 'overdue.run', campaign: 'overdue.campaign' };
+/** The campaign as it was at the start of the current chapter, for "retry chapter". */
+const CHECKPOINT_KEY = 'overdue.campaign.checkpoint';
+/** Endings reached, for the menu. */
+const DONE_KEY = 'overdue.campaign.done';
+let slot: Slot = 'survival';
 
 export const payMul = (d: DifficultyCode): number => CONFIG.difficulty[d].payMul;
 
@@ -27,6 +40,12 @@ export const RUN_CFG = {
   hazard: (s: SeedInfo) => hazardBonus(hazardOf(buildingFor(s).data), CONFIG.hazard),
   coop: { deathMedicalBill: CONFIG.coop.deathMedicalBill, upkeepShare: CONFIG.coop.upkeepShare, shop: CONFIG.shop },
 };
+
+/** The campaign's rules: the run's, with gentler rent and the story bonus. */
+export const CAMPAIGN_CFG: RunConfig = { ...RUN_CFG, rentGrowth: CONFIG.campaign.rentGrowth, campaign: { storyPayMul: CONFIG.campaign.storyPayMul } };
+
+/** The rules a run plays by (survival or campaign). */
+export const cfgFor = (run: RunState | null): RunConfig => (run?.campaign ? CAMPAIGN_CFG : RUN_CFG);
 
 export interface BestScore {
   days: number;
@@ -56,7 +75,24 @@ export function write(key: string, value: unknown): void {
 let current: RunState | null = null;
 onSavesReplaced(() => (current = null));
 
+/** Switch save slot. The menu does this before starting or continuing anything. */
+export function useSlot(s: Slot): void {
+  if (slot === s) return;
+  slot = s;
+  current = null;
+}
+
+export const activeSlot = (): Slot => slot;
+
+/** The run saved in a slot, without switching to it (for the menu). */
+export function peekRun(s: Slot): RunState | null {
+  if (s === slot) return loadRun();
+  const saved = read(SLOT_KEY[s]);
+  return isRunState(saved) && !saved.over ? saved : null;
+}
+
 export function startNewRun(players = 1): RunState {
+  useSlot('survival');
   current = newRun(baseCode(randomSeed()), RUN_CFG, payMul, CONFIG.shop, players);
   saveRun(current);
   return current;
@@ -70,6 +106,7 @@ export function today(): string {
 
 /** The daily run: the same run seed for everyone on the same date. */
 export function startDailyRun(date = today()): RunState {
+  useSlot('survival');
   current = newRun(baseCode(parseSeed(`daily-${date}`)), RUN_CFG, payMul, CONFIG.shop);
   current.daily = date;
   saveRun(current);
@@ -82,8 +119,9 @@ write('overdue.runlog', null);
 /** The run in progress, if there is one that has not ended. */
 export function loadRun(): RunState | null {
   if (current && !current.over) return current;
-  const saved = read(RUN_KEY);
+  const saved = read(SLOT_KEY[slot]);
   current = isRunState(saved) && !saved.over ? saved : null;
+  if (current?.campaign && !isCampaignState(current.campaign)) current.campaign = null;
   if (current) {
     // Saves from before these existed.
     current.morality ??= 0;
@@ -115,7 +153,66 @@ export function loadRun(): RunState | null {
 
 export function saveRun(run: RunState): void {
   current = run;
-  write(RUN_KEY, run.over ? null : run); // finished runs cannot be continued
+  write(SLOT_KEY[slot], run.over ? null : run); // finished runs cannot be continued
+  if (run.campaign) checkpoint(run);
+}
+
+// ---------------------------------------------------------------- the campaign
+
+export function startCampaign(): RunState {
+  useSlot('campaign');
+  write(CHECKPOINT_KEY, null);
+  current = newCampaignRun(baseCode(randomSeed()), CAMPAIGN_CFG, payMul, CONFIG.shop);
+  saveRun(current);
+  return current;
+}
+
+/** The saved start of the campaign's current chapter. */
+export function loadCheckpoint(): RunState | null {
+  const cp = read(CHECKPOINT_KEY);
+  return isRunState(cp) && cp.campaign && isCampaignState(cp.campaign) ? cp : null;
+}
+
+/**
+ * Remember the morning a new chapter starts (not mid-job, not on rent night), so a death or an
+ * eviction can go back to it.
+ */
+function checkpoint(run: RunState): void {
+  const c = run.campaign;
+  if (!c || run.over || run.active || run.reckoning || c.ending) return;
+  const cp = loadCheckpoint();
+  if (cp && cp.runSeed === run.runSeed && chapterOf(cp.campaign!) >= chapterOf(c)) return;
+  write(CHECKPOINT_KEY, run);
+}
+
+/** Back to the start of the chapter: the checkpoint becomes the campaign in progress. */
+export function retryChapter(): RunState | null {
+  const cp = loadCheckpoint();
+  if (!cp) return null;
+  useSlot('campaign');
+  current = cp;
+  write(SLOT_KEY.campaign, cp);
+  return cp;
+}
+
+export interface CampaignDone {
+  endings: PathId[];
+  bestDays: number | null; // fewest days to an ending
+}
+
+export function loadCampaignDone(): CampaignDone {
+  const d = read(DONE_KEY) as CampaignDone | null;
+  return d && Array.isArray(d.endings) ? d : { endings: [], bestDays: null };
+}
+
+/** The finale is done: note the ending, and clear the campaign and its checkpoint. */
+function finishCampaign(run: RunState, ending: PathId): void {
+  const d = loadCampaignDone();
+  const days = run.day;
+  write(DONE_KEY, { endings: [...new Set([...d.endings, ending])], bestDays: d.bestDays === null ? days : Math.min(d.bestDays, days) });
+  write(SLOT_KEY.campaign, null);
+  write(CHECKPOINT_KEY, null);
+  current = null;
 }
 
 export function loadBest(): BestScore | null {
@@ -126,6 +223,20 @@ export function loadBest(): BestScore | null {
 /** After a day ends: save, then on to the hub, or to the game-over screen if the run ended. */
 export function continueRun(scene: Phaser.Scene, run: RunState): void {
   saveRun(run);
+  const c = run.campaign;
+  if (c?.ending) {
+    const data = { ending: c.ending, day: run.day, reputation: run.morality ?? 0, summary: runSummary(run) };
+    finishCampaign(run, c.ending);
+    scene.scene.start('CampaignEnd', data);
+    return;
+  }
+  if (run.over && c) {
+    // The campaign does not keep a best score; it offers the chapter again.
+    const n = loadCheckpoint() ? chapterOf(loadCheckpoint()!.campaign!) : 0;
+    const campaign = { chapter: chapterOf(c), title: chapterTitle(chapterOf(c)), day: run.day, retry: n ? `Chapter ${n}: ${chapterTitle(n)}` : null };
+    scene.scene.start('GameOver', { over: run.over, previous: null, isRecord: false, summary: runSummary(run), history: run.history ?? [], campaign });
+    return;
+  }
   if (run.over) {
     const { previous, isRecord } = recordScore(run.over);
     scene.scene.start('GameOver', { over: run.over, previous, isRecord, summary: runSummary(run), history: run.history ?? [] });

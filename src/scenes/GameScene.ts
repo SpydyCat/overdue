@@ -18,7 +18,8 @@ import { applyUsage, carriedSlots, cosmeticIn, gadgetUses, kitStats, loadoutRoun
 import { SLOT_LABEL, WEAPON_SLOTS, computeStats, recipeBuild, starterBuild, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
-import { continueRun, loadRun, payMul, RUN_CFG } from '../ui/runStore';
+import { cfgFor, continueRun, loadRun, payMul } from '../ui/runStore';
+import { JOB_BY_ID, SPEAKERS } from '../data/campaign';
 import { abandonMission, finishMission, kitOf, modifierBonus, woundsOf, type RunState } from '../logic/run';
 import {
   guardCanSee,
@@ -1023,10 +1024,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected showBriefing(): void {
+    // A campaign story job: the client's brief first, then the usual objective line.
+    const storyId = this.mode === 'run' ? loadRun()?.active?.story : undefined;
+    const job = storyId ? JOB_BY_ID[storyId] : undefined;
+    const story = job ? `STORY  ·  CHAPTER ${job.chapter}: ${job.title.toUpperCase()}\n${SPEAKERS[job.client].name}: "${job.brief}"\n\n` : '';
     const title =
       this.mode === 'range'
         ? 'FIRING RANGE\nTab: build your weapons (every part free) and save presets'
-        : `${missionType(this.seed.mission).name.toUpperCase()}\n${brief(this.mission)}` +
+        : `${story}${missionType(this.seed.mission).name.toUpperCase()}\n${brief(this.mission)}` +
           (this.doors.some((d) => d.lock === 'security') ? '\nA security door guards the objective. One guard carries the keycard (cyan badge).' : '');
     const text = this.add
       .text(CONFIG.view.width / 2, 70, title, {
@@ -1034,6 +1039,7 @@ export class GameScene extends Phaser.Scene {
         fontSize: '16px',
         color: '#ffffff',
         align: 'center',
+        wordWrap: { width: 700 },
       })
       .setPadding(18, 12, 18, 12)
       .setOrigin(0.5, 0)
@@ -1043,7 +1049,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({
       targets: [text, glass],
       alpha: 0,
-      delay: CONFIG.mission.briefingMs,
+      delay: CONFIG.mission.briefingMs + (job ? CONFIG.campaign.briefExtraMs : 0),
       duration: 600,
       onComplete: () => (text.destroy(), glass.destroy()),
     });
@@ -2282,7 +2288,7 @@ export class GameScene extends Phaser.Scene {
     const run = loadRun();
     if (run?.active) {
       this.applyKitUsage(run); // ammo spent is gone even if you walk away
-      abandonMission(run, RUN_CFG, payMul);
+      abandonMission(run, cfgFor(run), payMul);
     }
     if (run) continueRun(this, run);
     else this.scene.start('Menu');
@@ -2309,7 +2315,7 @@ export class GameScene extends Phaser.Scene {
         wounds: carry(this.players[0].char),
         heat: this.missionHeat(),
         ...(p2 ? { partner: { died: died(p2), wounds: carry(p2.char) } } : {}) },
-      RUN_CFG,
+      cfgFor(run),
       payMul,
       CONFIG.morality,
     );

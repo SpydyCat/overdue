@@ -3,12 +3,14 @@ import { applyGrade } from '../ui/look';
 import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
-import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, treatWounds, woundsOf, type RunState } from '../logic/run';
+import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, treatWounds, withStoryJob, woundsOf, type RunState } from '../logic/run';
+import { beatPages, chapterOf, chapterTitle, choosePath, readBeat, storyStatus } from '../logic/campaign';
+import { CHAPTERS, CHOICES, JOB_BY_ID, SPEAKERS } from '../data/campaign';
 import { coopPayMul } from '../logic/coop';
 import { coopSession, setCoopSession } from '../ui/coopSession';
 import { openCoopJoin } from '../ui/coopJoin';
 import { formatSeed } from '../logic/seed';
-import { continueRun, loadBest, loadRun, payMul, RUN_CFG, saveRun } from '../ui/runStore';
+import { cfgFor, continueRun, loadBest, loadRun, payMul, saveRun } from '../ui/runStore';
 import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
@@ -40,7 +42,7 @@ const DIFF_COLOR: Record<string, string> = { RKE: '#8fd0ff', ESY: '#6fdc6f', MDM
 const DIFF_CARD: Record<string, UiPiece> = { RKE: 'cardGreen', ESY: 'cardGreen', MDM: 'cardYellow', HRD: 'cardRed', VTR: 'cardRed', PSB: 'cardRed' };
 const UI = CONFIG.look.ui;
 
-type Panel = 'board' | 'clinic' | 'notes' | 'who' | 'rent';
+type Panel = 'board' | 'clinic' | 'notes' | 'who' | 'rent' | 'story';
 
 /** Where you were standing in the flat, so coming back from a screen or a mission keeps your spot. */
 let lastSpot: Vec2 | null = null;
@@ -56,6 +58,10 @@ export class HubScene extends WalkScene {
   private hudObjs: Phaser.GameObjects.GameObject[] = [];
   /** Co-op: the workbench tab waiting for "whose kit?". */
   private benchTab: Tab = 'primary';
+  /** Campaign: the messages being shown (the inbox, or a chapter read again) and the page. */
+  private reading: string[] = [];
+  private page = 0;
+  private replay = false;
 
   constructor() {
     super('Hub');
@@ -82,6 +88,8 @@ export class HubScene extends WalkScene {
     this.refreshStations();
     // Rent night: short of the rent after the last job. Straight to it.
     if (run.reckoning) this.time.delayedCall(0, () => this.openPanel('rent'));
+    // Campaign: new messages open on their own when you come home.
+    else if (run.campaign?.inbox.length) this.time.delayedCall(0, () => this.openStory());
 
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
@@ -94,6 +102,13 @@ export class HubScene extends WalkScene {
     kb.addKey(K.LEFT).on('down', onCards(() => this.select((this.selected + n() - 1) % n())));
     kb.addKey(K.RIGHT).on('down', onCards(() => this.select((this.selected + 1) % n())));
     kb.addKey(K.ENTER).on('down', onCards(() => this.pick(this.selected)));
+    // Story messages: Enter or Space turns the page; 1-3 answers the three calls.
+    const onStory = (f: () => void) => () => this.panel === 'story' && f();
+    kb.addKey(K.ENTER).on('down', onStory(() => this.nextPage()));
+    kb.addKey(K.SPACE).on('down', onStory(() => this.nextPage()));
+    kb.addKey(K.ONE).on('down', onStory(() => this.choose(0)));
+    kb.addKey(K.TWO).on('down', onStory(() => this.choose(1)));
+    kb.addKey(K.THREE).on('down', onStory(() => this.choose(2)));
   }
 
   protected closeScreen(): void {
@@ -102,7 +117,7 @@ export class HubScene extends WalkScene {
 
   /** Pad A takes the selected contract on the board; on other panels it steps away. */
   protected padAccept(): BridgeKey | null {
-    return this.panel === 'board' || this.panel === 'who' ? 'enter' : this.panel ? 'e' : null;
+    return this.panel === 'board' || this.panel === 'who' || this.panel === 'story' ? 'enter' : this.panel ? 'e' : null;
   }
 
   protected use(s: Station): void {
@@ -111,8 +126,11 @@ export class HubScene extends WalkScene {
         this.openPanel(this.run.reckoning ? 'rent' : 'board');
         break;
       case 'clinic':
-      case 'notes':
         this.openPanel(s.id);
+        break;
+      case 'notes':
+        if (this.run.campaign) this.openStory();
+        else this.openPanel('notes');
         break;
       case 'workbench':
         this.chooseBench('primary');
@@ -133,6 +151,10 @@ export class HubScene extends WalkScene {
     const run = this.run;
     if (s.id === 'board') return run.reckoning ? 'pay the rent first' : `${run.board.length} jobs today`;
     if (s.id === 'pawn' && run.debt) return `owe ${money(run.debt.owed)}`;
+    if (s.id === 'notes' && run.campaign) {
+      const n = run.campaign.inbox.length;
+      return n ? `${n} new message${n > 1 ? 's' : ''}` : `story: chapter ${chapterOf(run.campaign)}`;
+    }
     if (s.id === 'clinic') {
       let hurt = 0;
       for (let who = 0; who < runPlayers(run); who++) hurt += (Object.keys(MEDICAL) as MedicalZone[]).filter((z) => (woundsOf(run, who)[z] ?? 0) > 0).length;
@@ -186,7 +208,7 @@ export class HubScene extends WalkScene {
       this.add.rectangle(W / 2, 30, W, 60, 0x0e0f12, 0.92);
       this.heading(20, 10, `DAY ${run.day}`, 26, '#ffffff');
       text(22, 40, `Cash ${money(run.cash)}`, 14, run.cash < 0 ? '#ff6b6b' : '#8fe388');
-      text(150, 42, `living ${money(dailyUpkeep(run, RUN_CFG))}/day`, 11, '#7c8491');
+      text(150, 42, `living ${money(dailyUpkeep(run, cfgFor(run)))}/day`, 11, '#7c8491');
 
       // Kit summary in the middle (one line per player in co-op).
       const kitLines = (who: number) => {
@@ -217,7 +239,7 @@ export class HubScene extends WalkScene {
       if (last) text(260, 42, last.length > 62 ? last.slice(0, 61) + '…' : last, 11, '#d8dde6');
 
       // Rent, debt and heat on the right.
-      const rent = rentAmount(run.rentCycle, CONFIG.run);
+      const rent = rentAmount(run.rentCycle, cfgFor(run));
       const left = daysUntilRent(run);
       const rentLine = run.reckoning ? `RENT NIGHT: ${money(rent)} due` : left === 0 ? `Rent ${money(rent)} due TONIGHT` : `Rent ${money(rent)} in ${left} day${left === 1 ? '' : 's'}`;
       const short = run.cash < rent;
@@ -241,8 +263,17 @@ export class HubScene extends WalkScene {
       const { width: W, height: H } = CONFIG.view;
       // Dim the flat; a click outside the panel closes it.
       this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.55).setInteractive().on('pointerdown', () => this.closePanel());
-      ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes(), who: () => this.drawWho(), rent: () => this.drawRent() })[p]();
-      const hint = p === 'board' ? '1-3 or click to take a contract  ·  E / Esc to step away' : p === 'who' ? '1-2 or click: whose kit  ·  E / Esc to step away' : 'E / Esc to step away';
+      ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes(), who: () => this.drawWho(), rent: () => this.drawRent(), story: () => this.drawStory() })[p]();
+      const hint =
+        p === 'board'
+          ? '1-3 or click to take a contract  ·  E / Esc to step away'
+          : p === 'who'
+            ? '1-2 or click: whose kit  ·  E / Esc to step away'
+            : p === 'story' && this.reading.length
+              ? this.choicePage()
+                ? '1-3 or click: who you call back  ·  E / Esc: decide later'
+                : 'Enter, Space or click: next  ·  E / Esc: read later at the desk'
+              : 'E / Esc to step away';
       this.text(W / 2, H - 18, hint, 11, '#8b93a1').setOrigin(0.5);
     });
   }
@@ -264,8 +295,8 @@ export class HubScene extends WalkScene {
   }
 
   /** Swallow clicks on a panel so they do not fall through to the backdrop (which closes it). */
-  private panelBox(x: number, y: number, w: number, h: number): void {
-    uiBox(this, 'panel', x + w / 2, y + h / 2, w, h, UI.panel).setInteractive();
+  private panelBox(x: number, y: number, w: number, h: number): Phaser.GameObjects.NineSlice {
+    return uiBox(this, 'panel', x + w / 2, y + h / 2, w, h, UI.panel).setInteractive();
   }
 
   private drawBoard(): void {
@@ -278,16 +309,25 @@ export class HubScene extends WalkScene {
     this.panelBox(x0 - 16, 88, cw * 3 + gap * 2 + 32, 286);
     this.heading(x0, 100, "TODAY'S CONTRACTS");
     text(x0 + 210, 100, '(one per day)', 12, '#5f6672');
+    if (run.campaign) {
+      // What the story job is, or when the next one comes.
+      const job = run.board.find((c) => c.story)?.story;
+      const line = job ? `STORY: ${JOB_BY_ID[job].card}` : storyStatus(run.campaign, run.day);
+      this.fitText(text(x0 + cw * 3 + gap * 2, 101, line, 11, '#ffd34d').setOrigin(1, 0), cw * 3 + gap * 2 - 330);
+    }
     run.board.forEach((c, i) => {
       const x = x0 + i * (cw + gap);
       const y = 128;
+      const story = c.story ? JOB_BY_ID[c.story] : undefined;
+      if (story) this.add.rectangle(x + cw / 2, y + 105, cw + 6, 216).setStrokeStyle(2, 0xffd34d);
       const card = uiBox(this, c.shark ? 'cardRed' : DIFF_CARD[c.seed.difficulty], x + cw / 2, y + 105, cw, 210, UI.card).setInteractive({ useHandCursor: true });
       const type = missionType(c.seed.mission);
-      text(x + 14, y + 5, c.shark ? `${i + 1}  THE SHARK'S JOB` : `${i + 1}`, 12, '#d8dde6');
-      text(x + 14, y + 30, type.name, 18, '#ffffff');
+      text(x + 14, y + 5, c.shark ? `${i + 1}  THE SHARK'S JOB` : story ? `${i + 1}  STORY · CHAPTER ${story.chapter}` : `${i + 1}`, 12, story ? '#ffd34d' : '#d8dde6');
+      text(x + 14, y + 30, story ? story.title : type.name, 18, story ? '#ffe08a' : '#ffffff');
       const site = buildingFor(c.seed, runPlayers(run));
       text(x + 14, y + 56, `${c.client} · ${site.typeName}`, 12, '#8b93a1');
-      if (c.faction && c.target) {
+      if (story) text(x + 14, y + 71, type.name, 10, '#c9b26a');
+      else if (c.faction && c.target) {
         const target = FACTION_BY_ID[c.target];
         text(x + 14, y + 71, `${c.rival ? 'RIVAL JOB · ' : ''}against the ${target.short}`, 10, c.rival ? '#ff9f43' : '#7c8491');
       }
@@ -402,6 +442,120 @@ export class HubScene extends WalkScene {
     });
   }
 
+  // ---------------------------------------------------------------- the campaign's messages
+
+  /** The inbox if there is anything new, else the story so far. */
+  private openStory(): void {
+    const c = this.run.campaign;
+    if (!c) return;
+    this.reading = [...c.inbox];
+    this.page = 0;
+    this.replay = false;
+    this.openPanel('story');
+  }
+
+  private current(): ReturnType<typeof beatPages> {
+    return this.reading.length ? beatPages(this.reading[0]) : null;
+  }
+
+  /** On the last page of the three calls, waiting for you to call one back. */
+  private choicePage(): boolean {
+    const b = this.current();
+    return !!b && b.choice && !this.replay && this.page >= b.pages.length - 1 && !this.run.campaign?.path;
+  }
+
+  private nextPage(): void {
+    const c = this.run.campaign;
+    const b = this.current();
+    if (!c || !b || this.choicePage()) return;
+    sfx.ui();
+    if (this.page < b.pages.length - 1) {
+      this.page++;
+      return this.openPanel('story');
+    }
+    const id = this.reading.shift()!;
+    this.page = 0;
+    if (!this.replay) {
+      readBeat(c, id);
+      saveRun(this.run);
+      this.refreshStations();
+    }
+    if (this.reading.length) this.openPanel('story');
+    else if (this.replay) this.openStory();
+    else this.closePanel();
+  }
+
+  /** Call one of them back (1-3). Puts that side's job on today's board if it is time. */
+  private choose(i: number): void {
+    const c = this.run.campaign;
+    const o = CHOICES[i];
+    if (!c || !o || !this.choicePage() || !choosePath(c, o.path)) return;
+    const before = this.run.board.findIndex((k) => k.story);
+    this.run.board = withStoryJob(this.run, this.run.board, cfgFor(this.run), payMul);
+    const at = this.run.board.findIndex((k) => k.story);
+    if (at >= 0 && at !== before) delete this.run.recon[at]; // recon was for the job that was there
+    saveRun(this.run);
+    sfx.ui();
+    this.reading = [...c.inbox];
+    this.page = 0;
+    this.drawHud();
+    this.refreshStations();
+    if (this.reading.length) this.openPanel('story');
+    else this.closePanel();
+  }
+
+  private drawStory(): void {
+    const c = this.run.campaign;
+    if (!c) return;
+    const text = this.text.bind(this);
+    const x0 = 140;
+    const w = 680;
+    const b = this.current();
+    if (b) {
+      const p = b.pages[Math.min(this.page, b.pages.length - 1)];
+      const who = SPEAKERS[p.who];
+      this.panelBox(x0, 96, w, 318).on('pointerdown', () => this.nextPage());
+      if (p.who === 'chapter') this.heading(x0 + 24, 110, b.title.toUpperCase(), 18, '#ffd34d');
+      else {
+        this.heading(x0 + 24, 110, who.name.toUpperCase(), 18, who.color);
+        text(x0 + 24, 134, who.channel, 11, '#7c8491');
+      }
+      text(x0 + w - 24, 114, this.replay ? 'read again' : `${b.pages.length > 1 ? `${this.page + 1} / ${b.pages.length}` : ''}`, 11, '#5f6672').setOrigin(1, 0);
+      const body = this.add.text(x0 + 24, 162, p.text, { fontFamily: 'monospace', fontSize: '15px', color: '#e8ecf1', wordWrap: { width: w - 48 }, lineSpacing: 4 });
+      if (p.who === 'chapter' && !b.choice) body.setColor('#ffffff');
+      if (this.choicePage()) {
+        CHOICES.forEach((o, k) => {
+          const cx = x0 + 24 + 104 + k * 216;
+          this.chip(cx, 330, 208, `${k + 1}  ${o.label}`, true, () => this.choose(k), SPEAKERS[o.who].color);
+          this.fitText(text(cx, 350, o.detail, 10, '#8b93a1').setOrigin(0.5, 0), 204);
+        });
+        text(x0 + 24, 384, 'This cannot be undone. It decides the rest of the story.', 11, '#ffa23d');
+      } else text(x0 + w - 24, 392, 'Enter: next', 11, '#8b93a1').setOrigin(1, 0);
+      return;
+    }
+    // Nothing new: where the story stands.
+    const n = chapterOf(c);
+    this.panelBox(x0, 96, w, 318);
+    this.heading(x0 + 24, 110, `FINAL NOTICE  ·  CHAPTER ${n}: ${chapterTitle(n).toUpperCase()}`, 15, '#ffd34d');
+    this.add.text(x0 + 24, 138, CHAPTERS[n - 1]?.line ?? '', { fontFamily: 'monospace', fontSize: '12px', color: '#8b93a1', wordWrap: { width: w - 48 } });
+    this.fitText(text(x0 + 24, 184, storyStatus(c, this.run.day), 13, '#e8ecf1'), w - 48);
+    CHAPTERS.forEach((ch, k) => {
+      const state = ch.n < n ? 'done' : ch.n === n ? 'now' : '';
+      text(x0 + 24, 216 + k * 20, `${ch.n}. ${ch.title}`, 12, state === 'now' ? '#ffffff' : state ? '#8fe388' : '#5f6672');
+      if (state) text(x0 + 220, 216 + k * 20, state === 'now' ? 'now' : 'done', 11, state === 'now' ? '#ffd34d' : '#6fdc6f');
+    });
+    if (c.path) text(x0 + 300, 216, `You called back: ${SPEAKERS[CHOICES.find((o) => o.path === c.path)!.who].name}`, 12, '#d8dde6');
+    const from = c.read.lastIndexOf(`ch${n}`);
+    const again = from >= 0 ? c.read.slice(from) : c.read.slice(-3);
+    this.chip(x0 + 130, 360, 220, "Read this chapter's messages", again.length > 0, () => {
+      this.reading = [...again];
+      this.page = 0;
+      this.replay = true;
+      this.openPanel('story');
+    });
+    this.chip(x0 + 370, 360, 220, 'Reputation and factions', true, () => this.openPanel('notes'));
+  }
+
   /** A chip button: dim and dead when not `enabled`. */
   private chip(cx: number, cy: number, w: number, label: string, enabled: boolean, onClick: () => void, color = '#ffffff'): void {
     const b = uiBox(this, 'chip', cx, cy, w, 24, enabled ? UI.chipOn : UI.chip);
@@ -441,7 +595,7 @@ export class HubScene extends WalkScene {
       this.chip(x0 + 460, y, 140, 'Pawn P2 gear', true, () => this.openBench('pawn', 1), CONFIG.coop.hudColors[1]);
     } else this.chip(x0 + 380, y, 200, 'Pawn your gear', true, () => this.openBench('pawn', 0));
     this.chip(x0 + 120, y + 44, 200, `Pay the rent ${money(r.rent)}`, short <= 0, () => {
-      if (!settleRent(run, RUN_CFG, payMul).ok) return;
+      if (!settleRent(run, cfgFor(run), payMul).ok) return;
       sfx.cash();
       lastDay = -1; // a new day: wake up by the bed
       continueRun(this, run);
@@ -453,7 +607,7 @@ export class HubScene extends WalkScene {
         this.openPanel('rent');
         return;
       }
-      evict(run, RUN_CFG);
+      evict(run, cfgFor(run));
       continueRun(this, run);
     }, '#ff6b6b');
     text(x0 + 20, y + 76, 'Esc steps away from this screen; the board stays closed until the rent is settled.', 10, '#5f6672');

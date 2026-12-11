@@ -4,7 +4,7 @@ import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_TYPES, type MissionCode } from '../data/missionTags';
 import { scaleLabel } from '../logic/morale';
 import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
-import type { BestScore } from '../ui/runStore';
+import { retryChapter, type BestScore } from '../ui/runStore';
 import { stopAllLoops } from '../ui/sfx';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { preloadUi, uiBox } from '../ui/uiKit';
@@ -15,6 +15,8 @@ export interface GameOverData {
   isRecord: boolean;
   summary?: ReturnType<typeof runSummary>;
   history?: DayRecord[];
+  /** A campaign run: which chapter it ended in, and the chapter a retry goes back to. */
+  campaign?: { chapter: number; title: string; day: number; retry: string | null };
 }
 
 const RESULT_COLOR: Record<DayRecord['result'], string> = { done: '#8fe388', failed: '#ffa23d', aborted: '#ffd34d', died: '#ff6b6b' };
@@ -34,7 +36,7 @@ export class GameOverScene extends Phaser.Scene {
     applyGrade(this.cameras.main, CONFIG.look.menuGrade);
     this.input.setDefaultCursor(UI_CURSOR);
     const { width: W, height: H } = CONFIG.view;
-    const { over, previous, isRecord, summary, history = [] } = data;
+    const { over, previous, isRecord, summary, history = [], campaign } = data;
     this.add.rectangle(W / 2, H / 2, W, H, 0x120f10);
     const t = (x: number, y: number, s: string, size: number, color: string, ox = 0.5) =>
       this.add.text(x, y, s, { fontFamily: 'monospace', fontSize: `${size}px`, color, align: 'center', wordWrap: { width: W - 80 } }).setOrigin(ox, 0.5);
@@ -42,10 +44,15 @@ export class GameOverScene extends Phaser.Scene {
     const title = over.kind === 'evicted' ? 'EVICTED' : over.kind === 'shark' ? 'COLLECTED' : 'KILLED';
     t(W / 2, 58, title, 44, '#ff6b6b').setFontFamily(UI_FONT);
     t(W / 2, 100, over.cause, 14, '#d8dde6');
-    t(W / 2, 150, `${over.daysSurvived}`, 52, '#ffffff');
-    t(W / 2, 188, `day${over.daysSurvived === 1 ? '' : 's'} survived${summary?.daily ? `  ·  daily run ${summary.daily}` : ''}`, 15, '#8b93a1');
-    if (isRecord) t(W / 2, 214, previous ? `New best! (was ${previous.days})` : 'New best!', 15, '#ffd34d');
-    else if (previous) t(W / 2, 214, `Best: ${previous.days} days`, 13, '#8b93a1');
+    if (campaign) {
+      t(W / 2, 146, `Chapter ${campaign.chapter}: ${campaign.title}`, 26, '#ffffff');
+      t(W / 2, 182, `Final Notice  ·  day ${campaign.day}`, 15, '#8b93a1');
+    } else {
+      t(W / 2, 150, `${over.daysSurvived}`, 52, '#ffffff');
+      t(W / 2, 188, `day${over.daysSurvived === 1 ? '' : 's'} survived${summary?.daily ? `  ·  daily run ${summary.daily}` : ''}`, 15, '#8b93a1');
+      if (isRecord) t(W / 2, 214, previous ? `New best! (was ${previous.days})` : 'New best!', 15, '#ffd34d');
+      else if (previous) t(W / 2, 214, `Best: ${previous.days} days`, 13, '#8b93a1');
+    }
 
     // ---- recap
     if (summary) {
@@ -65,12 +72,15 @@ export class GameOverScene extends Phaser.Scene {
         t(W - left, 270 + i * 18, `Day ${d.day}: ${name} (${diff}) ${d.result}${d.payout ? ` ${money(d.payout)}` : ''}`, 12, RESULT_COLOR[d.result], 1);
       });
     }
-    t(W / 2, H - 40, 'Enter or click to return to the menu', 13, '#5f6672');
-
-    const back = () => this.scene.start('Menu');
-    this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER).on('down', back);
-    this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE).on('down', back);
+    const menu = () => this.scene.start('Menu');
+    // The campaign goes back to the start of the chapter; survival back to the menu.
+    const retry = campaign?.retry ? () => (retryChapter() ? this.scene.start('Hub') : menu()) : null;
+    t(W / 2, H - 40, retry ? `Enter or click: retry from the start of ${campaign!.retry}  ·  Esc: main menu` : 'Enter or click to return to the menu', 13, retry ? '#d8dde6' : '#5f6672');
+    const go = retry ?? menu;
+    this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER).on('down', go);
+    this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE).on('down', go);
+    this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ESC).on('down', menu);
     // Ignore the click that might still be held from the mission.
-    this.time.delayedCall(300, () => this.input.on('pointerdown', back));
+    this.time.delayedCall(300, () => this.input.on('pointerdown', go));
   }
 }

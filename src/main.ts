@@ -5,6 +5,7 @@ import { RivalsScene } from './scenes/RivalsScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { HubScene } from './scenes/HubScene';
 import { MenuScene } from './scenes/MenuScene';
+import { CampaignEndScene } from './scenes/CampaignEndScene';
 import { unlockAudio } from './ui/sfx';
 import { GradePipeline } from './ui/look';
 import { initAccount } from './ui/account';
@@ -21,7 +22,7 @@ function start(): void {
     pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     physics: { default: 'arcade', arcade: { debug: false } },
-    scene: [MenuScene, HubScene, GameScene, RivalsScene, GameOverScene], // the first one starts
+    scene: [MenuScene, HubScene, GameScene, RivalsScene, GameOverScene, CampaignEndScene], // the first one starts
   });
   startPadMenuBridge(game);
   // Dev-only handle for poking at the running game from the console.

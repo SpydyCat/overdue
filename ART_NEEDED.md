@@ -133,6 +133,8 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | Melee icons | Workbench Melee tab, pawn shop, HUD | Text only: knife, machete, baton, sap | Four icons in the same set as the gadgets, about 16 x 16 px |
 | Melee weapons in hand | A player holding the melee slot (3) | A thin bar in front of the body: grey for the knife and machete, black for the baton, brown for the sap (`GameScene.drawGun`) | Small top-down sprites held out in front: a combat knife (8 px), a machete (15 px), a police baton (13 px), a leather sap (7 px) |
 | Melee swing | In front of whoever swings | A pale arc that fades in 0.16 s (white for blades, blue for blunt) | A 3-frame swipe smear, one for a slash and one for a blunt swing |
+| Campaign messages | The story panel in the flat (letters, calls, chapter cards) | Text on the plain panel, with the speaker's name in their colour (`SPEAKERS` in `data/campaign.ts`) | A small portrait for each speaker (Ruth Okafor, Marlow, Mara Voss, the Dentist, Ivy Tran, Teo Alvarez, Felix Hart), about 64 x 64 px; a letterhead for Meridian's letter; a phone icon for calls |
+| Campaign endings | The ending screen after the finale | Text only | One still for each ending: a Halberd badge on a tower desk (Company Man), a deed with a bow on it (Landlord), the Calloway Building's front steps with the tenants (Tenant) |
 | Menu backdrop | Main menu | A grid drawn in code with a few wall blocks | A still of a building at night from above, or a dim city street |
 | Game over screen | After death or eviction | Text only | An eviction notice or a toe tag card, with the days survived written on it |
 | Logo | Main menu | The word "OVERDUE" in the UI font | A logo: a stamped "OVERDUE" like on a final rent demand |

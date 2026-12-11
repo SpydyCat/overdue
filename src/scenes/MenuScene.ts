@@ -4,7 +4,9 @@ import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
-import { continueRun, loadBest, loadRun, payMul, RUN_CFG, startDailyRun, startNewRun, today } from '../ui/runStore';
+import { cfgFor, continueRun, loadBest, loadCampaignDone, loadCheckpoint, loadRun, payMul, peekRun, retryChapter, startCampaign, startDailyRun, startNewRun, today, useSlot } from '../ui/runStore';
+import { chapterOf, chapterTitle } from '../logic/campaign';
+import { PATHS } from '../data/campaign';
 import { account, logOut, onAccountChange, onSavesReplaced, syncStatus, type SyncStatus } from '../ui/account';
 import { openAccountPrompt, type AccountMode } from '../ui/accountPrompt';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
@@ -33,6 +35,7 @@ export class MenuScene extends Phaser.Scene {
   private notice!: Phaser.GameObjects.Text;
   private promptOpen = false;
   private confirmNewUntil = 0;
+  private confirmWhat = '';
   private accountPanel: Phaser.GameObjects.GameObject[] = [];
   /** The cloud save arrived while a form was open: redraw the menu once it closes. */
   private restartAfterPrompt = false;
@@ -46,13 +49,16 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /** The co-op submenu is the same scene with other rows. */
-  private sub: 'coop' | null = null;
+  private sub: 'coop' | 'survival' | 'campaign' | null = null;
   /** Back from an online mission: open the lobby again, with this notice (may be empty). */
   private lobbyNotice: string | null = null;
 
-  init(data: { sub?: 'coop'; lobby?: string }): void {
+  init(data: { sub?: 'coop' | 'survival' | 'campaign'; lobby?: string }): void {
     this.sub = data?.sub ?? null;
     this.lobbyNotice = typeof data?.lobby === 'string' ? data.lobby : null;
+    // Phaser keeps the last start's data when a later start passes none (the flat's front door,
+    // the game-over screen): forget it, so those open the main menu, not the last sub-menu.
+    this.sys.settings.data = {};
   }
 
   create(): void {
@@ -71,8 +77,37 @@ export class MenuScene extends Phaser.Scene {
       .text(W / 2, 128, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
       .setOrigin(0.5);
 
-    const run = loadRun();
+    const run = peekRun('survival');
+    const camp = peekRun('campaign');
     const best = loadBest();
+    const done = loadCampaignDone();
+    const checkpoint = loadCheckpoint();
+    const campLine = (r: NonNullable<typeof camp>) => {
+      const n = chapterOf(r.campaign!);
+      return `Chapter ${n}: ${chapterTitle(n)}  ·  day ${r.day}  ·  $${r.cash.toLocaleString('en-US')}`;
+    };
+    const continueCampaign: MenuItem[] = camp?.campaign ? [{ label: 'Continue campaign', detail: campLine(camp), action: () => this.continueCampaign() }] : [];
+    const campaignItems: MenuItem[] = [
+      ...continueCampaign,
+      {
+        label: 'New campaign',
+        detail: `Final Notice: five chapters, three endings${camp ? '  ·  ends the campaign in progress' : ''}`,
+        action: () => this.newCampaign(),
+      },
+      ...(checkpoint?.campaign
+        ? [{ label: `Retry chapter ${chapterOf(checkpoint.campaign)}`, detail: `Back to the morning chapter ${chapterOf(checkpoint.campaign)} began (day ${checkpoint.day})`, action: () => this.retryCampaign() }]
+        : []),
+      { label: 'Back', detail: '', action: () => this.scene.restart({}) },
+    ];
+    const survivalItems: MenuItem[] = [
+      {
+        label: 'New survival run',
+        detail: `Take contracts, pay the rent, last as long as you can${best ? `  ·  best ${best.days} days` : ''}${run ? '  ·  ends the run in progress' : ''}`,
+        action: () => this.newGame(),
+      },
+      { label: 'Daily survival', detail: `${today()}  ·  the same survival run for everyone today`, action: () => this.dailyRun() },
+      { label: 'Back', detail: '', action: () => this.scene.restart({}) },
+    ];
     const coopItems: MenuItem[] = [
       {
         label: 'Co-op survival',
@@ -84,16 +119,22 @@ export class MenuScene extends Phaser.Scene {
       { label: 'Online', detail: 'Co-op or Rivals for two to four over the network: host a room or join with a code', action: () => this.onlineLobby() },
       { label: 'Back', detail: '', action: () => this.scene.restart({}) },
     ];
-    this.items = this.sub === 'coop' ? coopItems : [
+    const subs = { coop: coopItems, survival: survivalItems, campaign: campaignItems };
+    this.items = this.sub ? subs[this.sub] : [
       ...(run
         ? [{ label: run.coop ? 'Continue co-op survival' : 'Continue survival', detail: `Day ${run.day}  ·  $${run.cash.toLocaleString('en-US')}`, action: () => this.continueGame() }]
         : []),
+      ...continueCampaign,
+      {
+        label: 'Campaign',
+        detail: `Final Notice: the story mode${done.endings.length ? `  ·  endings ${done.endings.length}/${PATHS.length}` : ''}`,
+        action: () => this.scene.restart({ sub: 'campaign' }),
+      },
       {
         label: 'Survival Mode',
-        detail: `Take contracts, pay the rent, last as long as you can${best ? `  ·  best ${best.days} days` : ''}`,
-        action: () => this.newGame(),
+        detail: `New or daily run: last as long as you can${best ? `  ·  best ${best.days} days` : ''}`,
+        action: () => this.scene.restart({ sub: 'survival' }),
       },
-      { label: 'Daily survival', detail: `${today()}  ·  the same survival run for everyone today`, action: () => this.dailyRun() },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
       { label: 'Multiplayer', detail: 'Co-op and Rivals (PvP), on one screen or online', action: () => this.scene.restart({ sub: 'coop' }) },
       {
@@ -238,23 +279,25 @@ export class MenuScene extends Phaser.Scene {
     this.tweens.add({ targets: this.notice, alpha: 0, delay: 2200, duration: 500 });
   }
 
-  /** Starting over throws away a run in progress, so that takes a second press. */
+  /** Throwing away a run in progress takes a second press of the same row within a few seconds. */
+  private confirmed(what: string, message: string): boolean {
+    if (this.confirmWhat === what && this.time.now <= this.confirmNewUntil) return true;
+    this.confirmWhat = what;
+    this.confirmNewUntil = this.time.now + 3000;
+    this.say(message);
+    return false;
+  }
+
   private dailyRun(): void {
-    if (loadRun() && this.time.now > this.confirmNewUntil) {
-      this.confirmNewUntil = this.time.now + 3000;
-      this.say('You have a survival run in progress. Select Daily survival again to abandon it.');
-      return;
-    }
+    if (peekRun('survival') && !this.confirmed('daily', 'You have a survival run in progress. Select Daily survival again to abandon it.')) return;
+    setCoopSession(null);
     startDailyRun();
     this.scene.start('Hub');
   }
 
   private newGame(coop = false): void {
-    if (loadRun() && this.time.now > this.confirmNewUntil) {
-      this.confirmNewUntil = this.time.now + 3000;
-      this.say(`You have a survival run in progress. Select ${coop ? 'Co-op survival' : 'Survival Mode'} again to abandon it.`);
-      return;
-    }
+    const row = coop ? 'Co-op survival' : 'New survival run';
+    if (peekRun('survival') && !this.confirmed(row, `You have a survival run in progress. Select ${row} again to abandon it.`)) return;
     if (!coop) {
       setCoopSession(null);
       startNewRun();
@@ -269,14 +312,39 @@ export class MenuScene extends Phaser.Scene {
     });
   }
 
+  /** The campaign: a new one, or back to where it was. One player only. */
+  private newCampaign(): void {
+    if (peekRun('campaign') && !this.confirmed('campaign', 'You have a campaign in progress. Select New campaign again to start over.')) return;
+    setCoopSession(null);
+    startCampaign();
+    this.scene.start('Hub');
+  }
+
+  private continueCampaign(): void {
+    useSlot('campaign');
+    const run = loadRun();
+    if (!run) return this.say('There is no campaign in progress.');
+    setCoopSession(null);
+    if (run.active) abandonMission(run, cfgFor(run), payMul);
+    continueRun(this, run);
+  }
+
+  private retryCampaign(): void {
+    if (peekRun('campaign') && !this.confirmed('retry', 'This goes back to the start of the chapter. Select it again to do that.')) return;
+    if (!retryChapter()) return this.say('There is no chapter to go back to.');
+    setCoopSession(null);
+    this.scene.start('Hub');
+  }
+
   private continueGame(): void {
+    useSlot('survival');
     const run = loadRun();
     if (!run) {
       this.say('There is no survival run in progress.');
       return;
     }
     // Quit in the middle of a job last time: that job counts as walked away from.
-    if (run.active) abandonMission(run, RUN_CFG, payMul);
+    if (run.active) abandonMission(run, cfgFor(run), payMul);
     // A co-op run: the players say which devices are theirs (again, after a reload).
     if (run.coop && !coopSession()) {
       this.join((players) => {
