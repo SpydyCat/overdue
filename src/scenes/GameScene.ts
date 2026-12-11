@@ -66,6 +66,8 @@ import type { RivalsMatch } from '../logic/pvp';
 import { inRect, newEscort, seesRect, startRun, updateEscort, updateRun, type Escort } from '../logic/escort';
 import { hazardBonus, hazardOf } from '../logic/hazard';
 import { hitsLock, lockDamage } from '../logic/lock';
+import { meleeStrike, pickMeleeTarget } from '../logic/melee';
+import { MELEE_BY_ID, STARTING_MELEE, type MeleeData } from '../data/melee';
 import {
   brief,
   completeStep,
@@ -1335,6 +1337,10 @@ export class GameScene extends Phaser.Scene {
       this.gadget = gc.singleMap;
       this.gadgetLeft = GADGET[gc.singleMap].consumable ? GADGET[gc.singleMap].carry : gc.taser.charges;
     }
+    // The melee slot. A single map gives you the knife.
+    const meleeId = this.kit ? kit.melee : STARTING_MELEE;
+    this.me.melee = meleeId ? (MELEE_BY_ID[meleeId] ?? null) : null;
+    this.me.meleeOut = false;
     this.loadGuns();
     this.hand = 'primary';
 
@@ -1854,6 +1860,8 @@ export class GameScene extends Phaser.Scene {
         this.input.setDefaultCursor('none');
         saveRangeKit(kit);
         this.loadGuns();
+        this.me.melee = kit.melee ? (MELEE_BY_ID[kit.melee] ?? null) : null;
+        this.me.meleeOut = false;
         this.player.armed = !!this.guns[this.hand];
         const g = this.guns[this.hand];
         if (g) raise(g.gun, g.stats);
@@ -2023,12 +2031,15 @@ export class GameScene extends Phaser.Scene {
   protected doMissionActions(did: (a: ActionId) => boolean): void {
     if (did('interact')) this.interactPressed();
     if (did('reload')) this.reload();
-    if (did('swap')) this.draw(this.hand === 'primary' ? 'secondary' : 'primary');
+    if (did('swap')) this.cycleWeapon();
     if (did('primary')) this.draw('primary');
     if (did('secondary')) this.draw('secondary');
-    // The bayonet and the kick may share a button: a stab if there is someone to stab, else a kick.
-    const stabbed = did('bayonet') && this.bayonetStab();
-    if (did('kick') && !stabbed) this.useUpgrade('kick');
+    if (did('melee')) this.drawMelee();
+    // The quick melee attack and the kick may share a button: a kick when there is a door to kick
+    // and nobody to hit, else a swing.
+    const kick = did('kick');
+    const swung = did('bayonet') && this.quickMelee(kick);
+    if (kick && !swung) this.useUpgrade('kick');
     if (did('gadget')) this.useGadget();
     if (did('fireMode')) this.toggleFireMode();
     if (did('sneak')) this.sneaking = !this.sneaking;
@@ -2036,7 +2047,10 @@ export class GameScene extends Phaser.Scene {
     if (did('pulse')) this.useUpgrade('pulse');
     if (did('slowmo')) this.useUpgrade('slowmo');
     if (did('dressing')) this.useUpgrade('dressing');
-    if (did('fire')) this.shotBuffer = 0.12;
+    if (did('fire')) {
+      if (this.me.meleeOut) this.meleeSwing();
+      else this.shotBuffer = 0.12;
+    }
   }
 
   /** The aim point for this frame: the mouse, or a point out along the right stick. */
@@ -2056,10 +2070,11 @@ export class GameScene extends Phaser.Scene {
     return g && this.player.armed ? g : null;
   }
 
-  /** Switch weapons: the new one has to be raised before it fires. */
+  /** Switch weapons (and put the melee weapon away): the new one has to be raised before it fires. */
   protected draw(kind: WeaponSlot): void {
-    if (!this.player.alive || this.hand === kind) return;
+    if (!this.player.alive || (this.hand === kind && !this.me.meleeOut)) return;
     if (this.kit && !carriedSlots(this.kit).includes(kind)) return; // a slot you have not bought holds nothing
+    this.me.meleeOut = false;
     this.hand = kind;
     const g = this.guns[kind];
     this.player.armed = !!g;
@@ -2069,6 +2084,117 @@ export class GameScene extends Phaser.Scene {
     }
     this.aimT = 0;
     this.redraw(this.player, this.playerGfx, this.me.palette);
+  }
+
+  /** The melee slot (3): put the gun away and take the melee weapon out. */
+  protected drawMelee(): void {
+    if (!this.player.alive || !this.me.melee || this.me.meleeOut) return;
+    this.me.meleeOut = true;
+    this.player.armed = false;
+    this.aimT = 0;
+    this.shotBuffer = 0;
+    this.redraw(this.player, this.playerGfx, this.me.palette);
+  }
+
+  /** Swap (Q, pad Y): the next of the primary, the secondary and the melee weapon that you carry. */
+  protected cycleWeapon(): void {
+    const guns = WEAPON_SLOTS.filter((s) => !this.kit || carriedSlots(this.kit).includes(s));
+    const order: (WeaponSlot | 'melee')[] = [...guns, ...(this.me.melee ? ['melee' as const] : [])];
+    const now = this.me.meleeOut ? 'melee' : this.hand;
+    const next = order[(order.indexOf(now) + 1) % order.length];
+    if (next === 'melee') this.drawMelee();
+    else this.draw(next);
+  }
+
+  /**
+   * V: a quick swing without changing weapons. The bayonet if the gun in your hands has one, else the
+   * melee weapon. Returns false if it did nothing, so a kick on the same button can go instead.
+   */
+  protected quickMelee(kick: boolean): boolean {
+    if (!this.me.meleeOut && this.held?.stats.bayonet) return this.bayonetStab();
+    const w = this.me.melee;
+    if (!w) return false;
+    if (kick && this.upgrades.includes('kick') && !pickMeleeTarget(this.player.pos, this.player.facing, this.meleeTargets(), w)) {
+      const door = this.doors.some((d) => !d.open && Math.hypot(d.door.centre.x - this.player.pos.x, d.door.centre.y - this.player.pos.y) <= CONFIG.doors.interactRadius);
+      if (door) return false;
+    }
+    return this.meleeSwing();
+  }
+
+  /** Who a swing can land on: guards and dogs (not stashed bodies). */
+  protected meleeTargets(): { char: Character; enemy: EnemyView }[] {
+    return this.enemies.filter((e) => !this.evidence.hidden.has(e.guard.char)).map((e) => ({ char: e.guard.char, enemy: e }));
+  }
+
+  /**
+   * Swing the melee weapon at the nearest guard in reach in front of you. A knife or machete kills
+   * from behind and wounds from the front; a baton or sap knocks out from behind and stuns from the
+   * front. Returns false if you cannot swing right now.
+   */
+  protected meleeSwing(): boolean {
+    const w = this.me.melee;
+    if (!w || !this.player.alive || !isStanding(this.me.down) || this.player.downFor > 0 || this.meleeCooldown > 0) return false;
+    this.meleeCooldown = w.cooldown;
+    const o = { ...this.player.pos };
+    const facing = this.player.facing;
+    this.swing(o, facing, w);
+    const victim = pickMeleeTarget(o, facing, this.meleeTargets(), w);
+    if (!victim) return true;
+    const c = victim.char;
+    const e = victim.enemy;
+    const g = e.guard;
+    const at = { ...c.pos };
+    const helpless = g.state === 'tied' || g.state === 'surrender';
+    const r = meleeStrike(w, c, o, helpless, { zones: c.zones?.defs ?? ZONES, areas: c.zones?.areas ?? AREAS, impactRadius: CONFIG.body.impactRadius, wounds: CONFIG.wounds, rng: this.rng });
+    if (r.kind === 'kill') {
+      this.recordKill(c);
+      this.floatText(at, w.id === 'knife' ? 'STAB' : 'CUT DOWN', '#ff5555');
+      this.splatter(at, 3);
+      this.snd.hit(this.heard(at));
+    } else if (r.kind === 'wound') {
+      if (r.lethal) this.recordKill(c);
+      this.floatText(at, r.lethal ? `${ZONE_LABEL[r.zone]}!` : ZONE_LABEL[r.zone], '#ff5555');
+      this.splatter(at, r.lethal ? 3 : 1);
+      this.snd.hit(this.heard(at));
+      if (c.alive) {
+        this.snd.hurt(this.heard(at));
+        if (r.dropWeapon && c.armed) this.dropWeapon(c);
+        this.shake(e, CONFIG.morale.wounded);
+        onAttacked(g, o);
+      }
+    } else if (r.kind === 'knockout') {
+      this.knockedDown.add(c);
+      this.floatText(at, 'KNOCKED OUT', '#7fd3ff');
+      this.snd.blocked(this.heard(at));
+    } else if (r.kind === 'stun') {
+      this.knockedDown.add(c);
+      this.floatText(at, 'DOWN', '#7fd3ff');
+      this.snd.blocked(this.heard(at));
+      this.shake(e, CONFIG.morale.knockedDown);
+      onAttacked(g, o);
+    } else {
+      this.floatText(at, r.zone ? 'BLOCKED' : 'SHIELD', r.zone ? '#ffe08a' : '#bfe4ff');
+      this.snd.blocked(this.heard(at));
+      onAttacked(g, o);
+    }
+    this.emitNoise({ pos: at, radius: w.noise * CONFIG.tileSize, source: 'player' });
+    this.afterHit(c);
+    return true;
+  }
+
+  /** A melee swing: a quick arc in front of whoever swung, and a whoosh. */
+  protected swing(at: Vec2, facing: number, w: MeleeData): void {
+    this.rec(['sw', r1(at.x), r1(at.y), r2(facing), w.reach, w.lethal ? 0xe8e8e8 : 0x9fc4ff]);
+    this.drawSwing(at, facing, w.reach, w.lethal ? 0xe8e8e8 : 0x9fc4ff);
+  }
+  protected drawSwing(at: Vec2, facing: number, reach: number, color: number): void {
+    sfx.swing(this.heard(at));
+    const arc = this.add.graphics().setDepth(7);
+    arc.lineStyle(2, color, 0.8);
+    arc.beginPath();
+    arc.arc(at.x, at.y, 14 + reach * 0.6, facing - 0.6, facing + 0.6);
+    arc.strokePath();
+    this.tweens.add({ targets: arc, alpha: 0, duration: 160, onComplete: () => arc.destroy() });
   }
 
   protected reload(): void {
@@ -2237,8 +2363,8 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         8,
-        `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} bayonet  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('swap')} weapon | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
-          `Pad: LS move  RS aim  ${pd('fire')} shoot  ${pd('aim')} aim  ${pd('sprint')} sprint  ${pd('sneak')} sneak | ${pd('interact')} use  ${pd('reload')} reload  ${pd('swap')} swap  ${pd('bayonet')} stab  ${pd('kick')} kick  ${pd('gadget')} gadget  ${pd('fireMode')} mode | ${pd('map')} map  ${pd('back')} back`,
+        `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} melee  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('melee')}/${k('swap')} weapon | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
+          `Pad: LS move  RS aim  ${pd('fire')} shoot  ${pd('aim')} aim  ${pd('sprint')} sprint  ${pd('sneak')} sneak | ${pd('interact')} use  ${pd('reload')} reload  ${pd('swap')} swap  ${pd('bayonet')} melee  ${pd('kick')} kick  ${pd('gadget')} gadget  ${pd('fireMode')} mode | ${pd('map')} map  ${pd('back')} back`,
         { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' },
       )
       .setOrigin(1, 0)
@@ -3790,6 +3916,7 @@ export class GameScene extends Phaser.Scene {
     this.guns[g.kind] = g;
     this.drops[i].view.destroy();
     this.drops.splice(i, 1);
+    if (this.me.meleeOut) return; // it goes on your back: the melee weapon stays in your hands
     if (this.hand === g.kind) {
       this.player.armed = true;
       raise(g.gun, g.stats);
@@ -4109,6 +4236,7 @@ export class GameScene extends Phaser.Scene {
       vx: r1(p.body.velocity.x),
       vy: r1(p.body.velocity.y),
       hand: p.hand,
+      ...(p.melee ? { ml: p.melee.id, ...(p.meleeOut ? { mo: 1 as const } : {}) } : {}),
       dn: [p.down.downed ? 1 : 0, r1(p.down.bleedFor), p.down.out ? 1 : 0],
       w: { ...p.char.wounds, bleed: r2(p.char.wounds.bleed), zones: [...p.char.wounds.zones] },
       ar,
@@ -4444,6 +4572,8 @@ export class GameScene extends Phaser.Scene {
       if (a) a.durability = dur;
     }
     p.hand = s.hand === 'primary' ? 'primary' : 'secondary';
+    p.melee = s.ml ? (MELEE_BY_ID[s.ml] ?? null) : null;
+    p.meleeOut = !!s.mo && !!p.melee;
     const made = this.netGuns.get(p) ?? {};
     for (const k of WEAPON_SLOTS) {
       const st = s.guns?.[k];
@@ -4471,7 +4601,7 @@ export class GameScene extends Phaser.Scene {
     p.char.deathCause = s.dc;
     p.body.velocity.set(s.vx, s.vy); // the crosshair widens while moving
     this.netHold.set(p, s.ht);
-    this.netLook(p.char, `${p.hand}|${p.down.downed ? 1 : 0}`, () => {
+    this.netLook(p.char, `${p.hand}|${p.meleeOut ? 1 : 0}|${p.down.downed ? 1 : 0}`, () => {
       this.redraw(p.char, p.gfx, p.palette);
       p.view.setDepth(!p.char.alive || p.down.downed ? 2 : 5);
     });
@@ -4595,6 +4725,8 @@ export class GameScene extends Phaser.Scene {
         return this.drawStain(e[1], e[2], e[3], e[4], e[5]);
       case 'wi':
         return this.drawWire({ x: e[1], y: e[2] }, { x: e[3], y: e[4] });
+      case 'sw':
+        return this.drawSwing({ x: e[1], y: e[2] }, e[3], e[4], e[5]);
       case 'ev':
         return this.playMoment(e[1], { x: e[2], y: e[3] });
       case 'stp':
@@ -4699,7 +4831,7 @@ export class GameScene extends Phaser.Scene {
     g.fillCircle(1, 1, 14);
     if (c.shield && !(c.shield.up && !dead)) this.drawShield(g, c.shield.arc, false); // let go of: on the floor beside them
     for (const z of sorted) {
-      if (z.kind === 'head' && c.armed && !dead && !c.zones) this.drawGun(g, c);
+      if (z.kind === 'head' && !dead && !c.zones && (c.armed || this.slotOf(c)?.meleeOut)) this.drawGun(g, c);
       const hurt = c.wounds.zones.includes(z.id);
       const color = hurt ? CONFIG.colors.wounded : dead ? CONFIG.colors.dead : palette[z.kind];
       g.fillStyle(color, dead && !hurt ? 0.85 : 1);
@@ -4750,7 +4882,7 @@ export class GameScene extends Phaser.Scene {
     sprite.under.fillStyle(0x000000, 0.3); // a soft shadow under everyone
     sprite.under.fillCircle(1, 1, 14);
     sprite.gun.clear();
-    if (c.armed && !dead) this.drawGun(sprite.gun, c);
+    if ((c.armed || slot?.meleeOut) && !dead) this.drawGun(sprite.gun, c);
     sprite.set({ hurt: c.wounds.zones, pose: dead ? 'dead' : slot?.down.downed ? 'down' : 'stand' });
     if (dead) {
       this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
@@ -4763,6 +4895,14 @@ export class GameScene extends Phaser.Scene {
     let color: number = CONFIG.colors.weapon;
     let length = 11;
     const slot = this.slotOf(c);
+    if (slot?.meleeOut && slot.melee) {
+      // The melee weapon: a short blade, a baton or a sap, held out in front.
+      g.fillStyle(slot.melee.color, 1);
+      g.lineStyle(1, 0x000000, 0.6);
+      g.fillRect(10, slot.melee.lethal ? -1 : -1.5, slot.melee.length, slot.melee.lethal ? 2 : 3);
+      g.strokeRect(10, slot.melee.lethal ? -1 : -1.5, slot.melee.length, slot.melee.lethal ? 2 : 3);
+      return;
+    }
     if (slot) {
       const held = slot.guns[slot.hand];
       if (held) {
@@ -4942,7 +5082,7 @@ export class GameScene extends Phaser.Scene {
       g.strokePath();
     }
     if (this.me.down.out) return; // out of the mission: no crosshair
-    const color = !this.player.alive || this.me.down.downed ? 0x777777 : this.player.armed ? (this.coop ? this.me.mark : 0xffffff) : 0xff6b6b;
+    const color = !this.player.alive || this.me.down.downed ? 0x777777 : this.player.armed || this.me.meleeOut ? (this.coop ? this.me.mark : 0xffffff) : 0xff6b6b;
     g.lineStyle(2, color, 0.9);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       g.lineBetween(aim.x + dx * gap, aim.y + dy * gap, aim.x + dx * (gap + 7), aim.y + dy * (gap + 7));
@@ -5031,7 +5171,10 @@ export class GameScene extends Phaser.Scene {
     const alarm = (this.mission.alarmRaised ? 'ALARM RAISED' : 'no alarm') + (this.keycard ? '  |  KEYCARD' : '');
     const g = this.guns[this.hand];
     const name = this.hand === 'primary' ? `1 ${SLOT_LABEL.primary}` : `2 ${SLOT_LABEL.secondary}`;
-    const gunLine = g
+    const melee = this.me.melee;
+    const gunLine = this.me.meleeOut && melee
+      ? `3 Melee ${melee.name}  ${melee.lethal ? 'lethal' : 'knocks out'}${this.meleeCooldown > 0 ? '  ...' : ''}`
+      : g
       ? `${name} ${g.stats.caliber.name} ${AMMO_VARIANTS[g.stats.ammo].short}  ${g.gun.mag}${g.gun.spare ? `+${g.gun.spare}` : ''}/${g.gun.reserve}` +
         `  ${firingMode(g.gun, g.stats).toUpperCase()}${g.gun.reloading > 0 ? '  RELOADING' : g.gun.readyLeft > 0 ? '  raising' : ''}`
       : `${name}: DROPPED  [walk over it]`;
@@ -5051,6 +5194,7 @@ export class GameScene extends Phaser.Scene {
         return '';
       })
       .filter(Boolean);
+    if (melee && !this.me.meleeOut) up.unshift(`${kbName(this.binds.kb.bayonet)} ${melee.name.toLowerCase()}`);
     if (this.gadget) {
       const gname = GADGET[this.gadget].name;
       up.unshift(this.gadget === 'medkit' ? `G ${gname} x${this.gadgetLeft} (hold)` : this.gadget === 'taser' ? `G taser ${this.gadgetLeft} shots` : `G ${gname} x${this.gadgetLeft}`);

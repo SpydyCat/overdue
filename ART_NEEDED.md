@@ -130,6 +130,9 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
 | Gadget icons | Workbench, HUD, pawn screen | Text only for every gadget: frag, flashbang, taser, medkit, door charge | One icon set, about 16 x 16 px, in the style of the weapon icons |
+| Melee icons | Workbench Melee tab, pawn shop, HUD | Text only: knife, machete, baton, sap | Four icons in the same set as the gadgets, about 16 x 16 px |
+| Melee weapons in hand | A player holding the melee slot (3) | A thin bar in front of the body: grey for the knife and machete, black for the baton, brown for the sap (`GameScene.drawGun`) | Small top-down sprites held out in front: a combat knife (8 px), a machete (15 px), a police baton (13 px), a leather sap (7 px) |
+| Melee swing | In front of whoever swings | A pale arc that fades in 0.16 s (white for blades, blue for blunt) | A 3-frame swipe smear, one for a slash and one for a blunt swing |
 | Menu backdrop | Main menu | A grid drawn in code with a few wall blocks | A still of a building at night from above, or a dim city street |
 | Game over screen | After death or eviction | Text only | An eviction notice or a toe tag card, with the days survived written on it |
 | Logo | Main menu | The word "OVERDUE" in the UI font | A logo: a stamped "OVERDUE" like on a final rent demand |
@@ -150,6 +153,9 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | A round of Rivals starting | Nothing | A short countdown beep or a radio click |
 | Winning a round of Rivals | The cash register (the mission payout sound) | A short win sting that is not about money |
 | Losing a round, or the match | Nothing | A low, short lose sting |
+| A melee swing | A synthesized noise whoosh (`sfx.swing`) | A short whoosh, lighter for the knife and sap, heavier for the machete and baton |
+| A knife or machete landing | The bullet flesh hit | A stab and a cut |
+| A baton or sap landing | The armor-blocked thud | A dull blunt thump, and a grunt as they drop |
 | The alarm | A synthesized sawtooth tone (`sfx.alarm`) | A building alarm bell or a siren loop that can fade out |
 | A civilian screaming | The player's hurt sound pitched up | Two or three short panicked screams, male and female |
 | Menu and UI clicks | A synthesized blip (`sfx.ui`) | A soft click and a confirm sound |

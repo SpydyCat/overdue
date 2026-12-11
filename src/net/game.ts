@@ -125,6 +125,8 @@ export interface SnapPlayer extends SnapChar {
   vx: number;
   vy: number;
   hand: 'primary' | 'secondary';
+  ml?: string; // the melee weapon they carry (its id)
+  mo?: 1; // the melee weapon is in their hands instead of a gun
   dn: [0 | 1, number, 0 | 1]; // downed, bleedFor, out
   w: Wounds;
   ar: Record<string, number>; // armor durability by zone
@@ -206,6 +208,7 @@ export type FxEvent =
   | ['sp', number, number, number]
   | ['st', number, number, number, number, number]
   | ['wi', number, number, number, number]
+  | ['sw', number, number, number, number, number] // a melee swing: x, y, facing, reach, colour
   | ['ev', string, number, number]
   | ['stp', number, number];
 

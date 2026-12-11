@@ -1,4 +1,5 @@
 // The firing range: its map, the sandbox kit (every part free), and the hit readout. No Phaser here.
+import { MELEE } from '../data/melee';
 import { RANGE_LAYOUT, RANGE_TARGETS } from '../data/range';
 import { COSMETICS, PARTS } from '../data/weaponParts';
 import type { Building } from './building';
@@ -50,6 +51,7 @@ export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponSlot | 'r
   kit.builds = { primary: starterBuild('rifle'), secondary: starterBuild('pistol') };
   kit.owned = PARTS.map((p) => p.id);
   kit.cosmetics = COSMETICS.map((c) => c.id);
+  kit.meleeOwned = MELEE.map((m) => m.id);
   kit.ammo = {};
   // Saves from before the rifle and pistol became one gun kept them under those names.
   const old: Record<WeaponSlot, 'rifle' | 'pistol'> = { primary: 'rifle', secondary: 'pistol' };

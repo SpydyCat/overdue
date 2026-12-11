@@ -282,4 +282,8 @@ export const sfx = {
   slowmo(): void {
     tone(0.5, 400, 120, 0.2, 'sine');
   },
+  /** A melee swing cutting the air (synthesized: no recording yet). */
+  swing(vol = 1): void {
+    burst(0.12, 1800, 1.2, 0.18 * vol, 'bandpass');
+  },
 };

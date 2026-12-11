@@ -4,6 +4,7 @@ import type { ZoneKind } from '../config';
 import { ARMOR, ARMOR_BY_ID, ARMOR_RULES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
 import { GADGET } from '../data/gadgets';
+import { MELEE_BY_ID, STARTING_MELEE } from '../data/melee';
 import { COSMETIC, COSMETICS, PART, PARTS, NOT_STARTING_PARTS, migrateCosmeticId, type RifleLayout } from '../data/weaponParts';
 import {
   WEAPON_SLOTS,
@@ -35,6 +36,8 @@ export interface Kit {
   suppressorShots: Record<string, number>; // part id -> shots fired through it
   gadgets: Record<string, number>; // gadget id -> how many you own (the taser: 1 if owned)
   gadget: string | null; // the one in your gadget slot
+  meleeOwned: string[]; // melee weapon ids you own (data/melee.ts)
+  melee: string | null; // the one in your melee slot
 }
 
 export interface ShopConfig {
@@ -71,6 +74,8 @@ export function newKit(cfg: ShopConfig): Kit {
     suppressorShots: {},
     gadgets: {},
     gadget: null,
+    meleeOwned: [STARTING_MELEE],
+    melee: STARTING_MELEE,
   };
 }
 
@@ -367,6 +372,37 @@ export function sellGadget(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Re
   return ok();
 }
 
+// ---------------------------------------------------------------- melee slot
+
+/** Buy a melee weapon. It goes in the melee slot straight away. */
+export function buyMelee(kit: Kit, w: Wallet, id: string): Result {
+  const m = MELEE_BY_ID[id];
+  if (!m) return no('Unknown weapon');
+  if (kit.meleeOwned.includes(id)) return no('Already owned');
+  if (w.cash < m.price) return no(`Not enough cash ($${m.price})`);
+  w.cash -= m.price;
+  kit.meleeOwned.push(id);
+  kit.melee = id;
+  return ok(`Bought ${m.name} (in your melee slot)`);
+}
+
+/** Carry a melee weapon you own, or none (null). */
+export function equipMelee(kit: Kit, id: string | null): Result {
+  if (id !== null && !kit.meleeOwned.includes(id)) return no('Not owned');
+  kit.melee = id;
+  return ok();
+}
+
+/** The pawn shop buys melee weapons back. */
+export function sellMelee(kit: Kit, w: Wallet, id: string, cfg: ShopConfig): Result {
+  const m = MELEE_BY_ID[id];
+  if (!m || !kit.meleeOwned.includes(id)) return no('Not owned');
+  kit.meleeOwned = kit.meleeOwned.filter((x) => x !== id);
+  if (kit.melee === id) kit.melee = kit.meleeOwned[0] ?? null;
+  w.cash += sellPrice(m.price, cfg);
+  return ok();
+}
+
 // ---------------------------------------------------------------- after a mission
 
 export interface KitUsage {
@@ -437,5 +473,10 @@ export function migrateKit(kit: Kit): Kit {
   for (const c of COSMETICS) if (c.default) cos.add(c.id);
   for (const slot of WEAPON_SLOTS) for (const c of Object.values(kit.builds[slot].cosmetics)) cos.add(c.id);
   kit.cosmetics = [...cos];
+  // Kits from before the melee slot get the knife every run now starts with.
+  if (!Array.isArray(kit.meleeOwned)) kit.meleeOwned = [STARTING_MELEE];
+  kit.meleeOwned = kit.meleeOwned.filter((id) => MELEE_BY_ID[id]);
+  if (kit.melee === undefined) kit.melee = kit.meleeOwned[0] ?? null;
+  if (kit.melee !== null && !kit.meleeOwned.includes(kit.melee)) kit.melee = kit.meleeOwned[0] ?? null;
   return kit;
 }

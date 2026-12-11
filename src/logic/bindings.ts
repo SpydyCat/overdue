@@ -19,8 +19,9 @@ export const ACTIONS = [
   { id: 'swap', label: 'Swap weapon', pad: true },
   { id: 'primary', label: 'Primary weapon', pad: true },
   { id: 'secondary', label: 'Secondary weapon', pad: true },
+  { id: 'melee', label: 'Melee weapon', pad: true },
   { id: 'fireMode', label: 'Fire mode', pad: true },
-  { id: 'bayonet', label: 'Bayonet', pad: true },
+  { id: 'bayonet', label: 'Melee attack (quick)', pad: true },
   { id: 'gadget', label: 'Gadget (hold for medkit)', pad: true },
   { id: 'kick', label: 'Door kick (upgrade)', pad: true },
   { id: 'decoy', label: 'Decoy (upgrade)', pad: true },
@@ -59,6 +60,7 @@ export function defaultBindings(): Bindings {
       swap: key(81), // Q
       primary: key(49), // 1
       secondary: key(50), // 2
+      melee: key(51), // 3
       fireMode: key(66), // B
       bayonet: key(86), // V
       gadget: key(71), // G
@@ -85,10 +87,11 @@ export function defaultBindings(): Bindings {
       swap: 3,
       primary: null,
       secondary: null,
+      melee: null, // the pad reaches it with swap (Y), which cycles through the melee slot too
       fireMode: 11,
       bayonet: 1,
       gadget: 5,
-      kick: 1, // shares B with the bayonet: a stab when there is someone to stab, else a kick
+      kick: 1, // shares B with the quick melee attack: a swing when there is no door to kick
       decoy: 12,
       pulse: 15,
       slowmo: 14,

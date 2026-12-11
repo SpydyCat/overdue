@@ -267,7 +267,7 @@ Added on 2026-12-10. The full list of ideas, with what was built and what is bac
 | U7: Economy rebalance | Done | Hazard pay for specialists, cameras, dogs and security doors; rent grows 33% a cycle; runs pay the fee the board shows. |
 | U8: Art log | Done | Every placeholder and out-of-place asset logged in `ART_NEEDED.md`. |
 
-**After U8.** Any gun can shoot the padlock off a locked door (numbers in `CONFIG.doors.lock`, rules in `logic/lock.ts`). On rescue jobs the freed hostage follows you until they see the extraction pad, then runs for it on their own; the job is done when the hostage reaches the pad, not when you do (co-op: nobody may be left bleeding out). Numbers in `CONFIG.mission.hostage`, rules in `logic/escort.ts`.
+**After U8.** Any gun can shoot the padlock off a locked door (numbers in `CONFIG.doors.lock`, rules in `logic/lock.ts`). On rescue jobs the freed hostage follows you until they see the extraction pad, then runs for it on their own; the job is done when the hostage reaches the pad, not when you do (co-op: nobody may be left bleeding out). Numbers in `CONFIG.mission.hostage`, rules in `logic/escort.ts`. A melee slot (3) holds a knife (every run starts with one), machete, baton or sap: kills without ammo, or knockouts with the blunt ones (see Melee weapons in `WEAPONS_AND_ARMOR.md`).
 
 ## Out of scope
 

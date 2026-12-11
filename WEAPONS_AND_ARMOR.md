@@ -337,6 +337,28 @@ Cosmetics change appearance only and never affect stats. Bought once, they can b
 
 **Old saves.** Runs, presets and range builds from before the rifle and pistol became one gun load with the rifle as the primary and the pistol as the secondary; every old part becomes the shared part that replaced it (a pistol brace becomes the Brace stock, pistol sights become optics, the rifle's underbarrel laser and light move to the rail).
 
+## Melee weapons
+
+One melee slot, beside the two gun slots. No ammo. Every run starts with the knife in it; the others are bought at the workbench (Melee tab) and sold at the pawn shop. Single maps carry the knife; the firing range bench lets you carry any of them.
+
+**Using it.** Press 3 to put your gun away and hold the melee weapon, then shoot (left click, RT) to swing. Swap (Q, pad Y) cycles primary, secondary and melee. V (pad B) swings it at any time without putting your gun away; if the gun in your hands has a bayonet, V stabs with that instead. A swing hits the nearest guard or dog in reach in front of you.
+
+**What a swing does.**
+
+- From behind, or on someone already down, stunned, asleep, tied up or giving up: a lethal weapon kills; a blunt one knocks them out cold (they can be tied up or dragged, and a colleague who finds them can shake them awake).
+- From the front: a lethal weapon cuts a random body zone, weighted by area like a bullet (head and chest kill, limbs wound); armor stops it if it would slow a round by at least the weapon's pierce. A blunt weapon knocks them down for a moment; hit them again while they are down to knock them out.
+- A raised riot shield stops any swing from the front.
+- Blunt weapons never kill, however often they land.
+
+| Weapon | Price | Kind | Reach | Swings/s | Noise | From the front | From behind |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Knife | $40 (start) | Lethal | 30 px | 1.8 | 0.5 tiles | Severity 2 cut; tier 2 armor and up stops it | Kill |
+| Machete | $160 | Lethal | 42 px | 1.1 | 1.5 tiles | Severity 3 cut, heavy bleeding; tier 3 armor and up stops it | Kill |
+| Baton | $90 | Knocks out | 38 px | 1.3 | 1.5 tiles | Down 2.5 s | Out cold 60 s |
+| Sap | $140 | Knocks out | 26 px | 2.0 | 0.5 tiles | Down 0.8 s | Out cold 90 s |
+
+Stats live in `src/data/melee.ts`; the rules in `src/logic/melee.ts`.
+
 ## Armor rules
 
 There is one armor piece per body zone: head, chest, arms and legs. Each piece comes in four tiers. Chest armor also covers the stomach. **Higher tiers always make the player louder and slower**, in every zone.

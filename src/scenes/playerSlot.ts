@@ -7,6 +7,7 @@ import { standingState, type DownState } from '../logic/coop';
 import type { Character } from '../logic/character';
 import type { ActionId } from '../logic/bindings';
 import type { Kit } from '../logic/kit';
+import type { MeleeData } from '../data/melee';
 import type { Vec2 } from '../logic/movement';
 import type { WeaponSlot } from '../logic/weapons';
 import { PadReader } from '../ui/controls';
@@ -26,6 +27,9 @@ export class PlayerSlot {
   stillFor = 0; // s standing still (bipods)
   stepTimer = 0;
   meleeCooldown = 0;
+  /** The melee slot: the weapon carried this mission, and whether it is in their hands instead of a gun. */
+  melee: MeleeData | null = null;
+  meleeOut = false;
   armorPen = { speedMul: 1, noiseMul: 1, swayMul: 1 };
   beamPoly: Vec2[] | null = null; // flashlight beam this frame
   visionPoly: Vec2[] | null = null; // what they can see this frame

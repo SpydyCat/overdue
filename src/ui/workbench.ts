@@ -16,6 +16,9 @@ import {
   carriedSlots,
   equipGadget,
   sellGadget,
+  buyMelee,
+  equipMelee,
+  sellMelee,
   buyPart,
   cosmeticIn,
   equipArmor,
@@ -54,13 +57,14 @@ import { addPreset, deletePreset, loadPresets } from './profileStore';
 import { borrow, buyRevive, buyUpgrade, money, rentAmount, repay, sellRevive, sharkWillLend, type RunState } from '../logic/run';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
+import { MELEE, MELEE_BY_ID } from '../data/melee';
 import { SLOT_LABEL, barrelRange, computeStats, layoutProblems, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { vitalOutcomes } from '../logic/combat';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 
-export type Tab = WeaponSlot | 'presets' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
+export type Tab = WeaponSlot | 'melee' | 'presets' | 'armor' | 'ammo' | 'gadgets' | 'upgrades' | 'pawn' | 'loans';
 const isGun = (t: Tab): t is WeaponSlot => t === 'primary' || t === 'secondary';
 
 const pct = (f: number) => `${f >= 0 ? '+' : ''}${Math.round(f * 100)}%`;
@@ -539,6 +543,11 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
           <div><button data-sellammo="${key}">Sell a box ${money(ammoBoxPrice(cal, v) * CONFIG.shop.sellShare)}</button></div></div>`;
       })
       .join('');
+    const melee = kit.meleeOwned
+      .map((id) => MELEE_BY_ID[id])
+      .filter(Boolean)
+      .map((m) => `<div class="opt"><div class="name">${esc(m.name)}${kit.melee === m.id ? ' <span class="muted">in your melee slot</span>' : ''}</div><div><button data-sellmelee="${m.id}">Sell ${money(sellPrice(m.price, CONFIG.shop))}</button></div></div>`)
+      .join('');
     const gadgets = GADGETS.filter((g) => (kit.gadgets[g.id] ?? 0) > 0)
       .map((g) => `<div class="opt"><div class="name">${esc(g.name)} <span class="muted">x${kit.gadgets[g.id]}</span></div><div><button data-sellgadget="${g.id}">Sell one ${money(sellPrice(g.price, CONFIG.shop))}</button></div></div>`)
       .join('');
@@ -551,7 +560,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const rentNight = run?.reckoning ? `<p class="down">Rent night: ${money(run.reckoning.rent)} due, ${money(Math.max(0, run.reckoning.rent - wallet.cash))} still to find.</p>` : '';
     return `<div class="col opts">${rentNight}<p class="muted">Emergency cash: the pawn shop pays ${CONFIG.shop.sellShare * 100}% of the price. Worn armor comes off when you sell it.</p>
       <h2>Whole guns</h2>${guns || '<p class="muted">Nothing fitted worth selling.</p>'}
-      <h2>Spare parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}<h2>Gadgets</h2>${gadgets || '<p class="muted">None.</p>'}</div>`;
+      <h2>Spare parts</h2>${parts || '<p class="muted">Nothing spare.</p>'}<h2>Armor</h2>${armor || '<p class="muted">None.</p>'}<h2>Ammo</h2>${ammo || '<p class="muted">No full boxes.</p>'}<h2>Gadgets</h2>${gadgets || '<p class="muted">None.</p>'}<h2>Melee</h2>${melee || '<p class="muted">None.</p>'}</div>`;
   }
 
   function loansTab(): string {
@@ -608,6 +617,22 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     return `<div class="col opts"><p class="muted">Sidegrades that change how you play. Bought once, kept for the rest of the run.</p>${rows}</div>`;
   }
 
+  // ---------------------------------------------------------------- melee tab
+
+  function meleeTab(): string {
+    const rows = MELEE.map((m) => {
+      const have = kit.meleeOwned.includes(m.id);
+      const inSlot = kit.melee === m.id;
+      const buy = have ? '<span class="up">Owned</span>' : `<button data-buymelee="${m.id}" ${wallet.cash < m.price ? 'disabled' : ''}>Buy ${money(m.price)}</button>`;
+      const carry = have && !inSlot ? `<button data-melee="${m.id}">Carry</button>` : inSlot ? '<span class="up">Carried</span>' : '';
+      const tag = m.lethal ? '<span class="down">lethal</span>' : '<span class="up">knocks out</span>';
+      const stats = `<span class="muted">reach ${m.reach} px · ${(1 / m.cooldown).toFixed(1)} swings/s · noise ${m.noise} tiles</span>`;
+      return `<div class="opt ${inSlot ? 'fitted' : ''}"><div class="name">${esc(m.name)} ${tag} ${stats}<small>${esc(m.effect)}</small></div><div>${carry} ${range ? '' : buy}</div></div>`;
+    }).join('');
+    const now = kit.melee ? MELEE_BY_ID[kit.melee]?.name ?? 'empty' : 'empty';
+    return `<div class="col opts"><p class="muted">One melee slot. No ammo. In a mission press 3 to hold it and shoot to swing, or V to swing it without putting your gun away (a bayonet on the gun in your hands goes first). From behind, or on someone already down, a lethal weapon kills and a blunt one knocks them out cold. Carried: <b>${esc(now)}</b></p>${rows}</div>`;
+  }
+
   // ---------------------------------------------------------------- gadgets tab
 
   function gadgetsTab(): string {
@@ -656,11 +681,13 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       ? [
           ['primary', 'Primary'],
           ['secondary', 'Secondary'],
+          ['melee', 'Melee'],
           ['presets', 'Presets'],
         ]
       : [
           ['primary', 'Primary'],
           ['secondary', kit.secondarySlot ? 'Secondary' : 'Secondary (locked)'],
+          ['melee', 'Melee'],
           ['presets', 'Presets'],
           ['ammo', 'Ammo'],
           ['armor', 'Armor'],
@@ -677,7 +704,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats"><div class="statbox">${statsTable(tab)}</div>${saveForm(tab)}</div>`;
     } else {
       body =
-        tab === 'presets' ? presetsTab() : tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
+        tab === 'melee' ? meleeTab() : tab === 'presets' ? presetsTab() : tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
     }
     const info = range ? '<span class="muted">Every part is free on the range</span>' : `<span class="cash">${money(wallet.cash)}</span>`;
     const note = range ? 'Esc: back to shooting' : `Day ${wallet.day} · parts sell back for ${CONFIG.shop.sellShare * 100}%`;
@@ -783,6 +810,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     else if (d.buygadget) report(buyGadget(kit, wallet, d.buygadget), sfx.cash);
     else if (d.gadget !== undefined) report(equipGadget(kit, d.gadget || null), sfx.gear);
     else if (d.sellgadget) report(sellGadget(kit, wallet, d.sellgadget, CONFIG.shop), sfx.cash);
+    else if (d.buymelee) report(buyMelee(kit, wallet, d.buymelee), sfx.cash);
+    else if (d.melee !== undefined) report(equipMelee(kit, d.melee || null), sfx.gear);
+    else if (d.sellmelee) report(sellMelee(kit, wallet, d.sellmelee, CONFIG.shop), sfx.cash);
     else if (d.sellammo) {
       const [cal, v] = d.sellammo.split(':');
       report(sellAmmo(kit, wallet, cal, v, CONFIG.shop), sfx.cash);
