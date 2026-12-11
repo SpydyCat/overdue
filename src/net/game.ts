@@ -156,6 +156,7 @@ export interface SnapCiv extends SnapChar {
 
 export interface SnapHostage extends SnapChar {
   fr: 0 | 1; // freed
+  rn?: 0 | 1; // has seen the extraction and is running for it
 }
 
 export interface SnapMsg {

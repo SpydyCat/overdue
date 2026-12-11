@@ -305,6 +305,11 @@ export const CONFIG = {
     keycardReach: 22, // px: walk this close to a dropped keycard to take it
     guardOpenRadius: 30, // px, a moving guard opens a closed door this close
     blockedRadius: 20, // px, a door will not close on someone standing in it
+    /** Shooting the padlock off (logic/lock.ts). Hits to break it: 9mm 3, 5.56 or 10mm 2, 7.62 or .44 1, a close buckshot shell 1. */
+    lock: {
+      hp: 400, // damage (power x velocity / 100) a padlock takes
+      radius: 8, // px from the door's centre that counts as the lock
+    },
   },
 
   /** Enemy morale (logic/morale.ts). Morale runs 0..100; a guard breaks below the breaking point. */
@@ -549,7 +554,8 @@ export const CONFIG = {
     fuseSeconds: 6, // from planting to the blast
     blastRadius: 96, // px, anyone in the open within this dies, you included
     blastNoiseRadius: 1100, // px, every guard in this radius hears it
-    hostage: { followDistance: 44, speed: 175, repathDistance: 32, extractRadius: 110 },
+    /** The freed hostage follows you until they see the extraction pad, then runs for it. The job is done when they reach it. */
+    hostage: { followDistance: 44, speed: 175, repathDistance: 32, runSpeed: 230, sightRange: 14 /* tiles */ },
   },
 
   exit: {

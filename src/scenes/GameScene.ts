@@ -63,8 +63,9 @@ import {
 } from '../net/game';
 import { anyoneStanding, bleed, coopPayMul, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
 import type { RivalsMatch } from '../logic/pvp';
-import { newEscort, updateEscort, type Escort } from '../logic/escort';
+import { inRect, newEscort, seesRect, startRun, updateEscort, updateRun, type Escort } from '../logic/escort';
 import { hazardBonus, hazardOf } from '../logic/hazard';
+import { hitsLock, lockDamage } from '../logic/lock';
 import {
   brief,
   completeStep,
@@ -243,6 +244,8 @@ interface DoorView {
   img: Phaser.GameObjects.Image | null; // the door art; null without the art sheets
   lock: 'none' | 'locked' | 'security';
   blown: boolean; // blown off its hinges by a door charge: open for good
+  lockHp?: number; // what is left of a padlock that has been shot (CONFIG.doors.lock.hp when fresh)
+  told?: boolean; // a security door has said once that bullets will not open it
 }
 
 /** Doors draw with the walls: above the fog, so a closed door reads as a door and not fogged floor. */
@@ -1202,7 +1205,7 @@ export class GameScene extends Phaser.Scene {
       this.floatText(best.door.centre, 'KEYCARD', '#6fe0ff');
     } else if (best.lock === 'locked') {
       this.emitNoise({ pos: { ...best.door.centre }, radius: CONFIG.doors.rattleNoise * CONFIG.tileSize, source: 'player' });
-      return this.floatText(best.door.centre, 'LOCKED: hold E to pick', '#ffd34d');
+      return this.floatText(best.door.centre, 'LOCKED: hold E to pick, or shoot the lock', '#ffd34d');
     }
     if (best.open) {
       const c = best.door.centre;
@@ -1920,7 +1923,7 @@ export class GameScene extends Phaser.Scene {
     const act = this.interaction();
     if (this.me.dragging && !act) return this.dropBody(this.me);
     if (!act) this.toggleNearestDoor();
-    else if (act.kind === 'pick' && this.holdTime === 0) this.floatText(act.at, 'LOCKED: hold E to pick', '#ffd34d');
+    else if (act.kind === 'pick' && this.holdTime === 0) this.floatText(act.at, 'LOCKED: hold E to pick, or shoot the lock', '#ffd34d');
   }
 
   protected toggleMap(): void {
@@ -2839,7 +2842,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** The planted charge's fuse and the freed hostage following you. */
+  /** The planted charge's fuse, and the freed hostage following you until they see the way out. */
   protected updateObjectiveWorld(dt: number): void {
 
     const eq = this.equipment;
@@ -2854,12 +2857,19 @@ export class GameScene extends Phaser.Scene {
 
     const h = this.hostage;
     if (h && h.char.alive && h.freed && h.char.downFor <= 0) {
+      const hc = CONFIG.mission.hostage;
       const speedMul = CONFIG.wounds.leg.speedMulPerPoint ** h.char.wounds.leg;
+      const exit = this.room.exit;
+      // Once they see the extraction they stop following and run for it.
+      if (!h.escort.running && exit && this.mission.status === 'active' && seesRect(h.char.pos, exit, hc.sightRange * CONFIG.tileSize, (a, b) => hasLineOfSight(a, b, this.blockers))) {
+        startRun(h.escort);
+        this.floatText({ x: h.char.pos.x, y: h.char.pos.y - 22 }, 'RUNNING FOR THE EXTRACTION', '#8fe388');
+      }
       const lead = this.nearestPlayer(h.char.pos, this.standing()) ?? this.player;
-      const v = updateEscort(h.escort, h.char.pos, lead.pos, this.world.findPath, {
-        ...CONFIG.mission.hostage,
-        waypointReach: CONFIG.ai.waypointReach,
-      }, speedMul);
+      const v =
+        h.escort.running && exit
+          ? updateRun(h.escort, h.char.pos, exit, this.world.findPath, { runSpeed: hc.runSpeed, waypointReach: CONFIG.ai.waypointReach }, speedMul)
+          : updateEscort(h.escort, h.char.pos, lead.pos, this.world.findPath, { ...hc, waypointReach: CONFIG.ai.waypointReach }, speedMul);
       h.body.setVelocity(v.x * this.worldScale, v.y * this.worldScale);
       this.openDoorsInWay(h.char.pos, v);
       if (v.x !== 0 || v.y !== 0) h.char.facing = Math.atan2(v.y, v.x);
@@ -3627,6 +3637,31 @@ export class GameScene extends Phaser.Scene {
     this.emitNoise({ pos: { ...d.door.centre }, radius: CONFIG.firearms.impactNoise * 2 * CONFIG.tileSize, source: 'impact' });
   }
 
+  /**
+   * A player's round stopped on a closed door. On the padlock it wears the lock down, and enough
+   * breaks it off: the door stays shut but opens now. A security door's lock will not give.
+   */
+  protected shootLock(b: Bullet, at: Vec2): void {
+    if (!this.slotById(b.ownerId)) return;
+    const cfg = CONFIG.doors.lock;
+    const d = this.doors.find((x) => !x.open && x.lock !== 'none' && hitsLock(at, x.door, cfg));
+    if (!d) return;
+    const dmg = lockDamage(b.round);
+    if (dmg <= 0) return; // rubber, a beanbag or a dart just bounces off
+    this.fadeCircle(at.x, at.y, 4, 0xffe08a, 0.9, 2.5, 200);
+    if (d.lock === 'security') {
+      if (!d.told) this.floatText(d.door.centre, 'REINFORCED: bullets will not open it', '#bbbbbb');
+      d.told = true;
+      return;
+    }
+    this.snd.blocked(this.heard(at));
+    d.lockHp = (d.lockHp ?? cfg.hp) - dmg;
+    if (d.lockHp > 0) return this.floatText(d.door.centre, 'CLANK', '#ffd34d');
+    d.lock = 'none';
+    this.drawDoor(d);
+    this.floatText(d.door.centre, 'LOCK SHOT OFF', '#ffa23d');
+  }
+
   protected updateBullets(dt: number): void {
     const chars = this.allCharacters();
     for (const b of this.bullets) {
@@ -3651,6 +3686,7 @@ export class GameScene extends Phaser.Scene {
       const r = this.impactNoise.get(b);
       if (r) this.emitNoise({ pos: ev.point, radius: r, source: 'impact' });
       if (b.round.breach) this.breachDoor(ev.point);
+      else this.shootLock(b, ev.point);
       return;
     }
     if (ev.type === 'graze' || ev.type === 'hit' || ev.type === 'blocked' || ev.type === 'shield') {
@@ -3788,12 +3824,19 @@ export class GameScene extends Phaser.Scene {
     if (readyToExtract(m) && !this.exitArmed) {
       this.exitArmed = true;
       this.moment('exit', { x: 0, y: 0 });
-      this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 20 }, 'Get to the extraction', '#8fe388');
+      this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 20 }, this.hostage ? 'Get the hostage to the extraction' : 'Get to the extraction', '#8fe388');
+    }
+    if (this.hostage) {
+      // Rescue: done when the hostage reaches the extraction, wherever you are.
+      if (this.exitArmed && this.hostageOut()) {
+        extract(m);
+        this.showResult();
+      }
+      return;
     }
     const exit = this.room.exit;
     const p = this.player.pos;
     if (!this.exitArmed || !exit || p.x < exit.x || p.x > exit.x + exit.w || p.y < exit.y || p.y > exit.y + exit.h) return;
-    if (this.hostage && !this.hostageWithYou()) return; // the HUD says to wait
     extract(m);
     this.showResult();
   }
@@ -3814,23 +3857,30 @@ export class GameScene extends Phaser.Scene {
     if (readyToExtract(m) && !this.exitArmed) {
       this.exitArmed = true;
       this.moment('exit', { x: 0, y: 0 });
-      this.floatText({ x: lead.pos.x, y: lead.pos.y - 20 }, 'Get to the extraction, together', '#8fe388');
+      this.floatText({ x: lead.pos.x, y: lead.pos.y - 20 }, this.hostage ? 'Get the hostage to the extraction' : 'Get to the extraction, together', '#8fe388');
     }
     const exit = this.room.exit;
     if (!this.exitArmed || !exit) return;
-    // Everyone still in the mission has to be on the pad (a downed teammate: get them up first).
-    const onPad = (p: Vec2) => p.x >= exit.x && p.x <= exit.x + exit.w && p.y >= exit.y && p.y <= exit.y + exit.h;
     const team = this.inMission();
-    if (!team.length || !team.every((p) => isStanding(p.down) && onPad(p.char.pos))) return;
-    if (this.hostage && !this.hostageWithYou()) return; // the HUD says to wait
+    if (this.hostage) {
+      // Rescue: done when the hostage reaches the extraction and nobody is left bleeding out.
+      if (this.hostageOut() && team.length && team.every((p) => isStanding(p.down))) {
+        extract(m);
+        this.showResult();
+      }
+      return;
+    }
+    // Everyone still in the mission has to be on the pad (a downed teammate: get them up first).
+    if (!team.length || !team.every((p) => isStanding(p.down) && inRect(p.char.pos, exit))) return;
     extract(m);
     this.showResult();
   }
 
-  protected hostageWithYou(): boolean {
+  /** Rescue: the freed hostage is standing on the extraction pad. */
+  protected hostageOut(): boolean {
     const h = this.hostage;
-    if (!h || !h.char.alive) return false;
-    return this.inMission().some((p) => Math.hypot(h.char.pos.x - p.char.pos.x, h.char.pos.y - p.char.pos.y) <= CONFIG.mission.hostage.extractRadius);
+    const exit = this.room.exit;
+    return !!h && !!exit && h.char.alive && h.freed && inRect(h.char.pos, exit);
   }
 
   /** The fee on success; a share of it if you aborted at the exit; nothing otherwise. */
@@ -3867,7 +3917,10 @@ export class GameScene extends Phaser.Scene {
   protected objectiveHint(): string {
     const m = this.mission;
     if (this.equipment?.fuse != null) return `${hint(m)} ${Math.max(0, this.equipment.fuse).toFixed(1)}s`;
-    if (readyToExtract(m) && this.hostage && !this.hostageWithYou()) return 'Wait for the hostage to catch up';
+    if (readyToExtract(m) && this.hostage?.escort.running) {
+      if (this.hostageOut()) return this.coop ? 'The hostage is out: get your teammate up' : 'The hostage is out';
+      return 'The hostage is running for the extraction: cover them';
+    }
     const time = this.timeLeft !== null ? `  [${Math.floor(this.timeLeft / 60)}:${String(Math.floor(this.timeLeft % 60)).padStart(2, '0')}]` : '';
     if (currentStep(m).id === 'clear') {
       const left = this.enemies.filter((e) => e.guard.char.alive && e.guard.state !== 'tied' && e.guard.state !== 'surrender').length;
@@ -4090,7 +4143,7 @@ export class GameScene extends Phaser.Scene {
         ...(this.evidence.hidden.has(e.guard.char) ? { hid: 1 as const } : {}),
       })),
       civs: this.civilians.map((c) => ({ ...this.snapChar(c.civ.char), st: c.civ.state })),
-      hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0 } : null,
+      hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0, ...(this.hostage.escort.running ? { rn: 1 as const } : {}) } : null,
       doors: this.doors.map((d) => (d.blown ? '4' : d.open ? '1' : d.lock === 'security' ? '3' : d.lock === 'locked' ? '2' : '0')).join(''),
       kc: this.keycard ? [2] : this.keycardDrop ? [1, r1(this.keycardDrop.pos.x), r1(this.keycardDrop.pos.y)] : [0],
       cams: this.cams.map((c) => [r2(c.facing), CAM_STATES.indexOf(c.state), r2(c.awareness)]),
@@ -4287,6 +4340,7 @@ export class GameScene extends Phaser.Scene {
         h.freed = true;
         h.ropes.destroy();
       }
+      h.escort.running = s.hostage.rn === 1;
       this.netLook(h.char, '', () => {
         this.redraw(h.char, h.gfx, CONFIG.colors.hostage);
         h.view.setDepth(h.char.alive ? 5 : 2);

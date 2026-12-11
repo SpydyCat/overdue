@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { MISSION_TYPES, type MissionCode } from '../src/data/missionTags';
 import { OBJECTIVES } from '../src/data/objectives';
-import { newEscort, updateEscort } from '../src/logic/escort';
+import { inRect, newEscort, seesRect, startRun, updateEscort, updateRun } from '../src/logic/escort';
 import {
   brief,
   completeStep,
@@ -126,5 +126,33 @@ describe('escort', () => {
   it('waits when there is no path', () => {
     const v = updateEscort(newEscort(), { x: 0, y: 0 }, { x: 300, y: 0 }, () => null, { ...cfg, waypointReach: 6 });
     expect(v).toEqual({ x: 0, y: 0 });
+  });
+
+  const exit = { x: 400, y: 0, w: 32, h: 32 };
+  const clear = () => true;
+
+  it('spots the extraction only within sight range and with a clear line to it', () => {
+    const range = cfg.sightRange * CONFIG.tileSize;
+    expect(seesRect({ x: 300, y: 16 }, exit, range, clear)).toBe(true);
+    expect(seesRect({ x: 400 - range - 40, y: 16 }, exit, range, clear)).toBe(false);
+    expect(seesRect({ x: 300, y: 16 }, exit, range, () => false)).toBe(false);
+    // A wall hides the centre but not a corner: still seen.
+    expect(seesRect({ x: 300, y: 16 }, exit, range, (_a, b) => b.y < 16)).toBe(true);
+  });
+
+  it('once running, ignores the leader and runs to the extraction, faster than it follows, then stops on it', () => {
+    const e = newEscort();
+    let pos = { x: 100, y: 16 };
+    startRun(e);
+    expect(e.running).toBe(true);
+    const first = updateRun(e, pos, exit, straight, { runSpeed: cfg.runSpeed, waypointReach: 6 });
+    expect(Math.hypot(first.x, first.y)).toBeCloseTo(cfg.runSpeed);
+    expect(cfg.runSpeed).toBeGreaterThan(cfg.speed);
+    for (let i = 0; i < 240; i++) {
+      const v = updateRun(e, pos, exit, straight, { runSpeed: cfg.runSpeed, waypointReach: 6 });
+      pos = { x: pos.x + v.x / 60, y: pos.y + v.y / 60 };
+    }
+    expect(inRect(pos, exit)).toBe(true);
+    expect(updateRun(e, pos, exit, straight, { runSpeed: cfg.runSpeed, waypointReach: 6 })).toEqual({ x: 0, y: 0 });
   });
 });

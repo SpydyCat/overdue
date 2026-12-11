@@ -31,6 +31,7 @@ To match the sheets already in `public/art/`: straight top-down, light from the 
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
 | Padlock on a locked door | The middle of a locked door | A small yellow padlock shape, drawn by `GameScene.drawLock` | A tiny padlock or a lock plate seen from above, about 8 px, readable over the door plank |
+| A padlock shot off | On the floor by the door, once a lock is shot off | Nothing: the padlock just disappears, with sparks and "LOCK SHOT OFF" | A broken padlock lying on the floor beside the door, about 6 px, and a small spark burst for each hit |
 | Security door | Every door into the objective room, on some jobs | The normal door plank tinted red, with a red plate and a cyan keypad stripe | A heavy steel door plank (32 x 6 px closed, lying along the wall when open) with a card reader |
 | Keycard | On its carrier (a badge) and on the floor once dropped | A cyan rectangle, with a pulsing ring on the floor | A small access card, about 9 x 6 px, with a clip; a soft glint for the floor version |
 | Door charge | Stuck to a door until it blows | A blinking red dot | A small rectangular charge with a blinking LED, about 8 x 5 px |
@@ -145,6 +146,7 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | A door charge counting down | Silence | Fast beeps for the 2 s fuse |
 | A door charge going off | The grenade explosion | A sharp, shorter breaching bang with wood splintering |
 | A keycard opening a door | The door opening | A short beep and a lock clunk |
+| A bullet hitting a padlock, and the lock breaking off | The armor-blocked thud for each hit, nothing extra when it breaks | A metallic clank, then a lock snapping and dropping to the floor |
 | A round of Rivals starting | Nothing | A short countdown beep or a radio click |
 | Winning a round of Rivals | The cash register (the mission payout sound) | A short win sting that is not about money |
 | Losing a round, or the match | Nothing | A low, short lose sting |

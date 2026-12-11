@@ -261,11 +261,13 @@ Added on 2026-12-10. The full list of ideas, with what was built and what is bac
 | U1: Cut extraction mode | Done | The desert extraction mode is gone. Survival Mode is the game. |
 | U2: Rent-day reckoning | Done | When the last job before rent leaves you short, you get one evening to borrow from the loan shark or pawn gear, then pay or give up. |
 | U3: New enemies | Done | Riot shield guards, heavies, marksmen and security cameras with a console to loop them. |
-| U4: Breaching | Done | Locked doors (pick, kick, breaching rounds), security doors with a keycard carrier, and a door charge gadget. Not built from N2: a kick that only hits the far side, peeking under a door. |
+| U4: Breaching | Done | Locked doors (pick, kick, breaching rounds, or shoot the padlock off with any gun), security doors with a keycard carrier, and a door charge gadget. Not built from N2: a kick that only hits the far side, peeking under a door. |
 | U5: New maps | Done | Hospital, casino and docks: 17 new rooms, guard dogs on the docks. |
 | U6: Rivals (PvP) | Done | 2 to 4 players, free-for-all or teams, on one screen or online, optional guards, first to 2, 3 or 5 rounds. |
 | U7: Economy rebalance | Done | Hazard pay for specialists, cameras, dogs and security doors; rent grows 33% a cycle; runs pay the fee the board shows. |
 | U8: Art log | Done | Every placeholder and out-of-place asset logged in `ART_NEEDED.md`. |
+
+**After U8.** Any gun can shoot the padlock off a locked door (numbers in `CONFIG.doors.lock`, rules in `logic/lock.ts`). On rescue jobs the freed hostage follows you until they see the extraction pad, then runs for it on their own; the job is done when the hostage reaches the pad, not when you do (co-op: nobody may be left bleeding out). Numbers in `CONFIG.mission.hostage`, rules in `logic/escort.ts`.
 
 ## Out of scope
 

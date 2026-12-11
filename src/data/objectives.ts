@@ -48,11 +48,11 @@ export const OBJECTIVES: Record<MissionKind, ObjectiveData> = {
   },
   rescue: {
     kind: 'rescue',
-    brief: 'Free the hostage and bring them out alive.',
+    brief: 'Free the hostage and get them to the extraction alive. Once they see it, they run for it.',
     basePay: 520,
     steps: [
       { id: 'free', hint: 'Find the hostage and untie them (hold E)' },
-      { id: 'extract', hint: 'Bring the hostage to the extraction' },
+      { id: 'extract', hint: 'Lead the hostage out: once they see the extraction, they run for it' },
     ],
   },
   wipeout: {

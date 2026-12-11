@@ -65,7 +65,9 @@ Status: **Built** = in the game, **Planned** = being built in this update, **Bac
 | Mechanic | What it does | Status |
 | --- | --- | --- |
 | Rent-day reckoning | One last chance on rent day: borrow or pawn to cover the gap | Built (U2) |
-| Locked doors and lockpicks | Pick (quiet, slow), kick, shoot (breaching rounds) or charge a locked door | Built (U4) |
+| Locked doors and lockpicks | Pick (quiet, slow), kick, blow it open with breaching rounds, or charge a locked door | Built (U4) |
+| Shooting locks | Any gun can shoot the padlock off a locked door: aim at the middle of the door. 9mm takes 3 hits, 5.56 or 10mm 2, 7.62 or .44 one, a close buckshot shell one; rubber and darts bounce off. The door stays shut but opens now. Loud, and security doors will not give | Built (after U8) |
+| Hostage runs for the extraction | A freed hostage follows you until they see the extraction pad (14 tiles, clear line), then stops following and runs for it, faster than they follow. The rescue is done when the hostage reaches the pad, wherever you are (co-op: nobody left bleeding out) | Built (after U8) |
 | Door charge gadget | Blows a door off its hinges and stuns everyone just behind it | Built (U4) |
 | Keycards | One guard carries the card to the security doors around the objective; he drops it when he goes down | Built (U4) |
 | Security cameras and the camera console | Cameras call the guards; loop them from the console (in a security room when there is one) | Built (U3) |
