@@ -547,7 +547,12 @@ export const CONFIG = {
   /** The campaign, "Final Notice" (data/campaign.ts): the run rules above, with these changes. */
   campaign: {
     storyPayMul: 1.5, // story jobs pay this many times a normal contract (they are the campaign's only work)
-    rentGrowth: 1.25, // gentler than survival, so the story can be finished
+    /**
+     * No rent day, rent night or living costs: this share of every job's pay goes to the rent the
+     * moment you are paid, and the rest is yours to spend on your kit.
+     */
+    rentShare: 0.7,
+    ammoBoxes: 3, // ammo is supplied: every job starts with this many boxes for each gun you carry
     briefExtraMs: 5000, // a story job's brief stays up this much longer than a normal one
   },
 

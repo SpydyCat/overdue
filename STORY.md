@@ -1,6 +1,6 @@
 # Overdue: Final Notice
 
-The story for the campaign mode. The campaign plays on the same days and rent as Survival, but it is on rails: the contract board holds the story's next job and nothing else. The full in-game text (letters, calls, briefs, endings) is in `src/data/campaign.ts`; this document is the outline it follows.
+The story for the campaign mode. The campaign plays on Survival's days, workbench and factions, but it is on rails: the contract board holds the story's next job and nothing else, and the rent pays itself out of what the jobs earn. The full in-game text (letters, calls, briefs, endings) is in `src/data/campaign.ts`; this document is the outline it follows.
 
 Names and places are placeholders. Change any of them in `src/data/campaign.ts` and the game follows.
 
@@ -112,11 +112,12 @@ A last line depends on your reputation: feared (people cross the street when the
 
 ## How it plays
 
-- The campaign keeps the Survival rules that make the rent bite: days, rent every three days, living costs, wounds, the workbench, the loan shark and factions. Rent rises more gently than in Survival (25% a cycle instead of 33%).
-- It has far less freedom than Survival. The board holds one job each day, the story's next, and nothing else: no other contracts, no loan shark jobs and no heat. Story jobs pay 1.5 times a normal contract, and they are your only income.
+- There is no rent system to manage: no rent day, no rent night, no eviction and no living costs. The rent is still in the story, but 70% of every job's pay goes to it the moment you are paid. What is left is spending money for your kit at the workbench.
+- With no rent to find, there is no pawn shop and no loan shark. Ammo is supplied: every job starts with three boxes for each gun you carry, of whatever it loads. The workbench sells gun parts, the secondary slot, melee weapons, armor, gadgets and upgrades. Wounds still cost money to treat.
+- It has far less freedom than Survival. The board holds one job each day, the story's next, and nothing else: no other contracts and no heat. Story jobs pay 1.5 times a normal contract, and they are your only income.
 - With one job a day, the story runs Easy on days 1 and 2, Medium on days 3 and 4, Hard from day 5 and Veteran for the finale on day 8, within the limits Survival's board has on those days.
 - After the three calls there is no work at all until you call one of them back.
-- Failing a story job costs the day, with no pay and the rent still coming, and the job comes back the next day. Failing is what makes the rent hard.
-- Dying, eviction or the loan shark ends the campaign, but you can retry from the start of the chapter. Chapter 4 starts once you have made your call, so a retry never undoes it.
+- When a job goes wrong (failed, aborted at the exit, or dead), the result screen offers to start it again on the spot (R, or Y on a pad). Nothing from the failed try counts: the kit, wounds and day are as they were when you took the job.
+- Or you go home: a failed job costs the day, with no pay, and comes back the next day. Dying and going home ends the campaign, but you can retry from the start of the chapter. Chapter 4 starts once you have made your call, so a retry never undoes it.
 - Messages arrive in the flat. They open on their own when you come home, and the desk keeps the story so far, a chapter at a time.
 - The campaign is for one player. Co-op and online stay in Survival and single maps.

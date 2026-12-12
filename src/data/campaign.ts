@@ -91,7 +91,7 @@ export const STORY_JOBS: StoryJob[] = [
     card: "Steal a hard drive from Meridian's lettings office",
     brief: "Meridian's lettings office on Pike Street. My client wants to know who is buying up Saint Agnes. The answer is on a hard drive in there. Bring it out.",
     after: ['drive-done'],
-    fail: "That went sideways, soldier. The job will keep till tomorrow. The rent won't.",
+    fail: "That went sideways, soldier. The job will keep till tomorrow.",
   },
   {
     id: 'smoke',
@@ -282,7 +282,7 @@ export const BEATS: Beat[] = [
       },
       {
         who: 'ruth',
-        text: "They made me sign. I'm sorry, love. Thirty years I ran this building, and now I hand out their letters.\n\nPay them on time. They're looking for reasons.\n\nRuth, 1A",
+        text: "They made me sign. I'm sorry, love. Thirty years I ran this building, and now I hand out their letters.\n\nPay them on time. They're looking for reasons. Bring me the rent out of every job you're paid for and I'll see they have it before they ask.\n\nRuth, 1A",
       },
       {
         who: 'marlow',

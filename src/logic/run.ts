@@ -2,6 +2,7 @@
 //
 // Each day you take one contract from the board. The mission takes the day. At the end of a
 // rent day the rent is taken from your cash, or the run ends in eviction. Dying ends the run.
+// The campaign has no rent day: most of each job's pay goes to the rent as it comes in.
 // The board for any day comes from the run seed, so a run is reproducible from its seed.
 import { CLIENTS } from '../data/clients';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
@@ -38,8 +39,11 @@ export interface RunConfig {
   hazard?: (seed: SeedInfo) => number;
   /** Two-player runs: what a death costs, and the second mouth to feed. */
   coop?: CoopRunConfig;
-  /** The campaign: story jobs (the only jobs it offers) pay this many times a normal contract. */
-  campaign?: { storyPayMul: number };
+  /**
+   * The campaign: story jobs (the only jobs it offers) pay this many times a normal contract, and
+   * there is no rent day: `rentShare` of every job's pay goes to the rent as it comes in.
+   */
+  campaign?: { storyPayMul: number; rentShare: number };
 }
 
 export interface CoopRunConfig {
@@ -182,6 +186,8 @@ export interface RunState {
   reckoning?: Reckoning | null;
   /** A campaign run: the story's progress (logic/campaign.ts). Survival runs have none. */
   campaign?: CampaignState | null;
+  /** Campaign: what the jobs have paid toward the rent so far. */
+  rentPaid?: number;
 }
 
 export interface CoopRun {
@@ -359,8 +365,19 @@ export function newCampaignRun(runSeed: string, cfg: RunConfig, payMul: (d: Diff
   const run = newRun(runSeed, cfg, payMul, shop, 1);
   run.campaign = newCampaign();
   run.board = storyBoard(run, cfg, payMul);
-  run.log = [`Day 1. Meridian Holdings wants ${money(rentAmount(0, cfg))} rent by the end of day ${cfg.rentEvery}.`];
+  run.rentPaid = 0;
+  const share = Math.round((cfg.campaign?.rentShare ?? 0) * 100);
+  run.log = [`Day 1. ${share}% of every job's pay goes to the rent; the rest is yours to spend.`];
   return run;
+}
+
+/**
+ * Campaign: how a job's pay splits between the rent and what you keep. Outside the campaign you
+ * keep all of it (the rent is due on rent day instead).
+ */
+export function splitPay(payout: number, cfg: RunConfig): { rent: number; keep: number } {
+  const rent = Math.round(payout * (cfg.campaign?.rentShare ?? 0));
+  return { rent, keep: payout - rent };
 }
 
 /** A story job as a contract: the same fee rules as any contract, times the story bonus. */
@@ -478,12 +495,20 @@ export function finishMission(
     run.cash += outcome.payout - off;
     addLog(run, `Day ${run.day}: shark job done; ${money(off)} off the debt.`, cfg);
     if (run.debt.owed <= 0) run.debt = null;
-  } else if (outcome.success) {
-    run.cash += outcome.payout;
-    addLog(run, `Day ${run.day}: job done for ${c.client}, +${money(outcome.payout)}.`, cfg);
-  } else if (outcome.aborted) {
-    run.cash += outcome.payout;
-    addLog(run, `Day ${run.day}: aborted the job, kept ${money(outcome.payout)}.`, cfg);
+  } else if (outcome.success || outcome.aborted) {
+    // In the campaign most of it goes straight to the rent.
+    const { rent, keep } = splitPay(outcome.payout, cfg);
+    run.cash += keep;
+    if (cfg.campaign) run.rentPaid = (run.rentPaid ?? 0) + rent;
+    addLog(
+      run,
+      rent > 0
+        ? `Day ${run.day}: ${outcome.success ? 'job done' : 'aborted'}, paid ${money(outcome.payout)}: ${money(rent)} rent, ${money(keep)} to spend.`
+        : outcome.success
+          ? `Day ${run.day}: job done for ${c.client}, +${money(outcome.payout)}.`
+          : `Day ${run.day}: aborted the job, kept ${money(outcome.payout)}.`,
+      cfg,
+    );
   } else {
     addLog(run, `Day ${run.day}: job failed (${outcome.reason ?? 'no reason'}). No pay.`, cfg);
   }
@@ -502,6 +527,8 @@ export function abandonMission(run: RunState, cfg: RunConfig, payMul: (d: Diffic
 
 /** Evening: pay rent if due, then move to the next day. */
 export function endDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => number): void {
+  // The campaign has no rent day and no living costs: the rent came out of the job's pay.
+  if (cfg.campaign) return closeDay(run, cfg, payMul);
   // Living costs come out every evening (you can go into debt; rent day is what evicts you).
   const upkeep = dailyUpkeep(run, cfg);
   run.cash = Math.round((run.cash - upkeep) * 100) / 100;
@@ -535,6 +562,16 @@ export function settleRent(run: RunState, cfg: RunConfig, payMul: (d: Difficulty
   payRent(run, r.rent, cfg);
   closeDay(run, cfg, payMul);
   return { ok: true };
+}
+
+/**
+ * A campaign saved on rent night, from before the campaign stopped having a rent day: the night
+ * passes as if the rent were paid (the cash is kept).
+ */
+export function skipRentNight(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => number): void {
+  if (!run.reckoning) return;
+  run.reckoning = null;
+  closeDay(run, cfg, payMul);
 }
 
 /** Rent night: give up the flat. The run ends in eviction, counting that day. */

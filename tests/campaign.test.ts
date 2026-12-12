@@ -18,14 +18,14 @@ import {
   storyResult,
   storyStatus,
 } from '../src/logic/campaign';
-import { acceptContract, borrow, finishMission, newCampaignRun, storyBoard, type MissionOutcome, type RunConfig, type RunState } from '../src/logic/run';
+import { acceptContract, finishMission, newCampaignRun, splitPay, storyBoard, type MissionOutcome, type RunConfig, type RunState } from '../src/logic/run';
+import { carriedSlots, loadedKey, loadoutRounds, newKit, supplyAmmo } from '../src/logic/kit';
+import { boxSize } from '../src/data/calibers';
 
 const CFG: RunConfig = {
   ...CONFIG.run,
-  loan: CONFIG.loan,
   factions: CONFIG.factions,
-  rentGrowth: CONFIG.campaign.rentGrowth,
-  campaign: { storyPayMul: CONFIG.campaign.storyPayMul },
+  campaign: { storyPayMul: CONFIG.campaign.storyPayMul, rentShare: CONFIG.campaign.rentShare },
 };
 const payMul = (d: DifficultyCode) => CONFIG.difficulty[d].payMul;
 const win: MissionOutcome = { success: true, payout: 1000, died: false, reason: null };
@@ -41,11 +41,9 @@ function playStory(run: RunState, outcome: MissionOutcome): void {
   finishMission(run, outcome, CFG, payMul);
 }
 
-/** Skip ahead to a day, rent paid, with nothing else changed. */
+/** Skip ahead to a day, with nothing else changed. */
 function toDay(run: RunState, day: number): void {
   run.day = day;
-  run.rentDay = day + 1;
-  run.cash = 100000;
   run.board = storyBoard(run, CFG, payMul);
 }
 
@@ -164,7 +162,6 @@ describe('campaign progress', () => {
         }
         expect(run.board).toHaveLength(1);
         expect(run.board[0].story).toBe(stepJob(run.campaign!)!.id);
-        run.cash = Math.max(run.cash, 5000); // rent is not what this is about
         // Fail one job in three, to see the failed job come back alone.
         playStory(run, fails++ % 3 === 2 ? lose : win);
       }
@@ -172,15 +169,64 @@ describe('campaign progress', () => {
     }
   });
 
-  it('the loan shark lends in the campaign but puts no job of his on the board', () => {
+  it('has no rent day, rent night or living costs: broke and failing, the days still go on', () => {
     const run = campaign();
-    expect(borrow(run, 300, CONFIG.loan).ok).toBe(true);
+    run.cash = 0;
+    for (let d = 1; d <= 3 * CONFIG.run.rentEvery + 1; d++) {
+      expect(run.day).toBe(d);
+      playStory(run, lose);
+      expect(run.reckoning ?? null).toBeNull();
+      expect(run.over).toBeNull();
+      expect(run.cash).toBe(0);
+      expect(run.board.map((c) => c.story)).toEqual(['drive']);
+    }
+  });
+
+  it("most of a job's pay goes to the rent; the rest is yours to spend", () => {
+    const run = campaign();
+    const start = run.cash;
+    const { rent, keep } = splitPay(win.payout, CFG);
+    expect(rent).toBe(Math.round(win.payout * CONFIG.campaign.rentShare));
+    expect(rent).toBeGreaterThan(keep);
+    expect(rent + keep).toBe(win.payout);
+    playStory(run, win);
+    expect(run.cash).toBe(start + keep);
+    expect(run.rentPaid).toBe(rent);
+    // Aborting at the exit: the part pay splits the same way.
+    const { rent: r2, keep: k2 } = splitPay(250, CFG);
+    playStory(run, { success: false, aborted: true, payout: 250, died: false, reason: 'aborted' });
+    expect(run.cash).toBe(start + keep + k2);
+    expect(run.rentPaid).toBe(rent + r2);
+    // Survival keeps all of it.
+    expect(splitPay(1000, { ...CFG, campaign: undefined })).toEqual({ rent: 0, keep: 1000 });
+  });
+
+  it('puts no shark job on the board, in debt or not', () => {
+    const run = campaign();
+    run.debt = { owed: 900, dueDay: 2 };
     for (let d = 0; d < 3; d++) {
-      run.cash = Math.max(run.cash, 5000);
       playStory(run, lose);
       expect(run.board).toHaveLength(1);
       expect(run.board.some((c) => c.shark)).toBe(false);
     }
+  });
+
+  it('supplies ammo: every gun you carry starts a job with its boxes, shared when they load the same', () => {
+    const kit = newKit(CONFIG.shop);
+    const boxes = CONFIG.campaign.ammoBoxes;
+    const key = loadedKey(kit.builds.primary);
+    kit.ammo[key] = 3;
+    supplyAmmo(kit, boxes);
+    expect(loadoutRounds(kit).primary).toBe(boxes * boxSize('9mm'));
+    // A second gun on the same rounds: twice as many, split between them.
+    kit.secondarySlot = true;
+    expect(carriedSlots(kit)).toHaveLength(2);
+    supplyAmmo(kit, boxes);
+    expect(loadoutRounds(kit)).toEqual({ primary: boxes * boxSize('9mm'), secondary: boxes * boxSize('9mm') });
+    // Never takes rounds away.
+    kit.ammo[key] = 10000;
+    supplyAmmo(kit, boxes);
+    expect(kit.ammo[key]).toBe(10000);
   });
 
   it('a story job with no target faction still counts with the client', () => {
@@ -221,13 +267,12 @@ describe('campaign progress', () => {
     expect(run.board.map((c) => c.story)).toEqual(['pier']);
   });
 
-  it('the finale ends the story at once: no evening and no rent', () => {
+  it('the finale ends the story at once: no evening', () => {
     const run = campaign();
     const c = run.campaign!;
     c.step = 7;
     c.path = 'exchange';
     toDay(run, 13);
-    run.rentDay = 13; // rent would be due tonight
     run.cash = 0;
     expect(run.board.map((k) => k.story)).toEqual(['rally']);
     playStory(run, win);
@@ -235,7 +280,7 @@ describe('campaign progress', () => {
     expect(run.day).toBe(13);
     expect(run.reckoning ?? null).toBeNull();
     expect(run.over).toBeNull();
-    expect(run.cash).toBe(1000);
+    expect(run.cash).toBe(splitPay(win.payout, CFG).keep);
     expect(stepJob(c)).toBeNull();
   });
 

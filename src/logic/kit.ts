@@ -247,6 +247,20 @@ export function loadoutRounds(kit: Kit): Record<WeaponSlot, number> {
   return { primary: pool(p) - half, secondary: half };
 }
 
+/**
+ * Supplied ammo (the campaign): top up what each carried gun loads to `boxes` boxes, so every job
+ * starts with it. Two guns loading the same rounds get a share each. Never takes rounds away.
+ */
+export function supplyAmmo(kit: Kit, boxes: number): void {
+  const need: Record<string, number> = {};
+  for (const slot of carriedSlots(kit)) {
+    const b = kit.builds[slot];
+    const k = loadedKey(b);
+    need[k] = (need[k] ?? 0) + boxes * boxSize(buildCaliber(b).id);
+  }
+  for (const [k, n] of Object.entries(need)) kit.ammo[k] = Math.max(kit.ammo[k] ?? 0, n);
+}
+
 // ---------------------------------------------------------------- armor
 
 export function buyArmor(kit: Kit, w: Wallet, id: string): Result {

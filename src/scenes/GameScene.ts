@@ -20,7 +20,7 @@ import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo 
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { cfgFor, continueRun, loadRun, payMul } from '../ui/runStore';
 import { JOB_BY_ID, SPEAKERS } from '../data/campaign';
-import { abandonMission, finishMission, kitOf, modifierBonus, woundsOf, type RunState } from '../logic/run';
+import { abandonMission, finishMission, kitOf, modifierBonus, splitPay, woundsOf, type RunState } from '../logic/run';
 import {
   guardCanSee,
   isBroken,
@@ -2011,7 +2011,8 @@ export class GameScene extends Phaser.Scene {
           else this.scene.start('Menu');
         }
       } else if (this.mode === 'run') {
-        if (pad.pressed(PAD.A) || pad.pressed(PAD.MENU)) this.reportToRun();
+        if (this.canRestartJob() && (pad.pressed(PAD.Y) || did('reload'))) this.restartJob();
+        else if (pad.pressed(PAD.A) || pad.pressed(PAD.MENU)) this.reportToRun();
       }
       return;
     }
@@ -2292,6 +2293,22 @@ export class GameScene extends Phaser.Scene {
     }
     if (run) continueRun(this, run);
     else this.scene.start('Menu');
+  }
+
+  /** The campaign lets you start a job again on the spot when it went wrong (failed, aborted or dead). */
+  protected canRestartJob(): boolean {
+    const run = this.mode === 'run' && this.resultShown && this.mission.status !== 'success' ? loadRun() : null;
+    return !!run?.campaign && !!run.active;
+  }
+
+  /**
+   * The campaign, after a failure: the same job again from the top. Nothing from the failed attempt
+   * counts: the run still holds the job as taken, with the kit, wounds and day as they were.
+   */
+  protected restartJob(): void {
+    const run = loadRun();
+    if (!run?.active || !run.campaign) return;
+    this.scene.restart({ seed: run.active.seed, mode: 'run', recon: this.recon });
   }
 
   /** Run mode, after the result screen: pay out, end the day, go to the hub or game over. */
@@ -4077,6 +4094,20 @@ export class GameScene extends Phaser.Scene {
     const guards = this.enemies.filter((e) => !e.isTarget);
     const down = guards.filter((e) => !e.guard.char.alive).length;
     const money = (n: number) => `$${n}`.padStart(7);
+    // The campaign: most of the pay goes to the rent, and a job that went wrong can be started again.
+    const run = this.mode === 'run' ? loadRun() : null;
+    const story = !!run?.campaign;
+    const split = run && story ? splitPay(pay.total, cfgFor(run)) : null;
+    const payLines = split
+      ? [`Contract fee    ${money(pay.fee)}`, `To the rent     ${money(split.rent)}`, `Yours to spend  ${money(split.keep)}`]
+      : [`Contract fee    ${money(pay.fee)}`, `Payout          ${money(pay.total)}`];
+    const runFooter = ok
+      ? 'Enter: back to the board'
+      : story
+        ? `R: start the job again  |  Enter: ${this.player.alive ? 'go home (the job is back tomorrow)' : 'give up (back to the start of the chapter)'}${this.pad.connected ? '\npad: Y again  |  A go on' : ''}`
+        : !this.player.alive
+          ? 'Enter: the end of the road'
+          : 'Enter: back to the board';
     const lines = [
       ok ? 'MISSION COMPLETE' : this.aborted ? 'MISSION ABORTED' : 'MISSION FAILED',
       `${missionType(this.seed.mission).name} · ${DIFFICULTIES[this.seed.difficulty]}`,
@@ -4088,14 +4119,9 @@ export class GameScene extends Phaser.Scene {
       `Conduct         ${this.conductLine()}`,
       `Reputation      ${this.shiftLine()}`,
       '',
-      `Contract fee    ${money(pay.fee)}`,
-      `Payout          ${money(pay.total)}`,
+      ...payLines,
       '',
-      this.mode === 'run'
-        ? !this.player.alive
-          ? 'Enter: the end of the road'
-          : 'Enter: back to the board'
-        : `R replay  |  N new mission  |  Esc menu${this.pad.connected || this.coop ? '\npad: A replay  |  Y new mission  |  B menu' : ''}`,
+      this.mode === 'run' ? runFooter : `R replay  |  N new mission  |  Esc menu${this.pad.connected || this.coop ? '\npad: A replay  |  Y new mission  |  B menu' : ''}`,
     ];
     this.banner
       .setText(lines.join('\n'))

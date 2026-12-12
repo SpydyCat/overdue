@@ -86,6 +86,29 @@ describe('campaign saves', () => {
     expect(rs.loadRun()).toBe(back);
   });
 
+  it('a campaign saved on rent night, in debt to the shark, moves on: the night passes and the debt is gone', () => {
+    const r = rs.startCampaign();
+    r.cash = 640;
+    r.reckoning = { rent: 800, day: 3 };
+    r.day = 3;
+    r.debt = { owed: 650, dueDay: 4 };
+    delete r.rentPaid;
+    store.set('overdue.campaign', JSON.stringify(r));
+    const back = reload();
+    expect(back.reckoning).toBeNull();
+    expect(back.day).toBe(4);
+    expect(back.debt).toBeNull();
+    expect(back.cash).toBe(640); // kept, as spending money
+    expect(back.rentPaid).toBe(0);
+    expect(back.over).toBeNull();
+    expect(back.board.map((c) => c.story)).toEqual(['drive']);
+  });
+
+  it('the campaign has no loan shark', () => {
+    expect(rs.CAMPAIGN_CFG.loan).toBeUndefined();
+    expect(rs.CAMPAIGN_CFG.campaign?.rentShare).toBeGreaterThan(0.5); // most of the pay
+  });
+
   it('the campaign has no heat', () => {
     const r = rs.startCampaign();
     run.acceptContract(r, 0);

@@ -184,10 +184,12 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   const { kit, wallet } = ctx;
   const range = ctx.run === null;
   const run = ctx.run as RunState; // only read by the run's own tabs (loans, upgrades), never shown on the range
+  // The campaign: the jobs pay the rent, so no pawn shop or loan shark, and ammo is supplied.
+  const story = !range && !!ctx.run?.campaign;
   const root = document.createElement('div');
   root.className = 'wb';
   document.body.append(root);
-  let tab: Tab = startTab;
+  let tab: Tab = story && (startTab === 'ammo' || startTab === 'pawn' || startTab === 'loans') ? 'primary' : startTab;
   let slot: Slot | 'ammo' | 'cosmetics' = 'action';
   let preview: Build | null = null;
   let message = '';
@@ -269,7 +271,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const list = loadPresets();
     const intro = range
       ? 'Presets are kept on this browser across every run. Load one onto either gun to try it here, or save the gun you are building (under the stats on the Primary and Secondary tabs). In a run, the workbench buys and fits a preset in one click.'
-      : `Your saved builds, kept across runs. One click buys every part you are missing and fits the build to either gun. A build's price is the sum of its parts; parts you already own cost nothing, and both guns share them. Ammo is bought separately. Replaced parts stay in your kit (the pawn shop takes them).`;
+      : `Your saved builds, kept across runs. One click buys every part you are missing and fits the build to either gun. A build's price is the sum of its parts; parts you already own cost nothing, and both guns share them. ${story ? 'Ammo is supplied for every job. Replaced parts stay in your kit.' : 'Ammo is bought separately. Replaced parts stay in your kit (the pawn shop takes them).'}`;
     const html = `<div class="col opts"><p class="muted">${intro}</p><h2>Builds</h2>${list.length ? list.map(presetRow).join('') : '<p class="muted">None saved.</p>'}`;
     return `${html}</div><div class="col stats">${presetStats()}</div>`;
   }
@@ -431,7 +433,12 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const other = carriedSlots(kit).find((w) => w !== weapon);
     const shared = !!other && ammoKey(cal.id, b.ammo) === ammoKey(CALIBERS[PART[kit.builds[other].parts.chambering].caliber!].id, kit.builds[other].ammo);
     const share = other && shared && !range ? ` Your ${SLOT_LABEL[other].toLowerCase()} loads the same: the two guns split it.` : '';
-    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${range ? 'Unlimited on the range.' : `Every shot costs a round (a whole shell for shotguns). Boxes hold ${boxSize(cal.id)}.${share}`}</p>`;
+    const about = range
+      ? 'Unlimited on the range.'
+      : story
+        ? `Supplied for the story: every job starts with ${CONFIG.campaign.ammoBoxes} boxes (${CONFIG.campaign.ammoBoxes * boxSize(cal.id)} rounds) of whatever each gun loads. Load what you like.${share}`
+        : `Every shot costs a round (a whole shell for shotguns). Boxes hold ${boxSize(cal.id)}.${share}`;
+    let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${about}</p>`;
     html += AMMO_AVAILABLE[cal.id]
       .map((v) => {
         const variant = AMMO_VARIANTS[v];
@@ -439,9 +446,9 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
         const loaded = b.ammo === v;
         const box = ammoBoxPrice(cal.id, v);
         return `<div class="opt ${loaded ? 'fitted' : ''}" data-preview-ammo="${v}">
-          <div class="name">${variant.name} <span class="muted">${range ? '' : `${have} rounds · `}${money(pricePerRound(cal.id, v))}/round</span><small>${esc(variant.effect)}</small></div>
+          <div class="name">${variant.name} <span class="muted">${range ? '' : `${have} rounds`}${range || story ? '' : ' · '}${story ? '' : `${money(pricePerRound(cal.id, v))}/round`}</span><small>${esc(variant.effect)}</small></div>
           <div>${loaded ? '' : `<button data-load="${v}">Load</button>`}
-          ${range ? '' : `<button data-ammo="${cal.id}:${v}:1" ${wallet.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
+          ${range || story ? '' : `<button data-ammo="${cal.id}:${v}:1" ${wallet.cash < box ? 'disabled' : ''}>Box ${money(box)}</button>
           <button data-ammo="${cal.id}:${v}:5" ${wallet.cash < box * 5 ? 'disabled' : ''}>5 boxes</button>`}</div></div>`;
       })
       .join('');
@@ -571,7 +578,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
          after ${L.maxLateDays} days late his men come for you.</p>
          <button data-repay="all" ${wallet.cash < run.debt.owed ? 'disabled' : ''}>Repay all ${money(run.debt.owed)}</button>
          <button data-repay="100" ${wallet.cash < 100 ? 'disabled' : ''}>Repay $100</button>
-         <p class="muted">${run.campaign ? 'He has no work for you: pay him back out of what the story jobs pay.' : 'While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.'}</p>`
+         <p class="muted">While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.</p>`
       : '<p class="muted">You owe nothing. Keep it that way if you can.</p>';
     const rent = rentAmount(run.rentCycle, cfgFor(run));
     const most = sharkWillLend(run, L, rent);
@@ -685,18 +692,20 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
           ['melee', 'Melee'],
           ['presets', 'Presets'],
         ]
-      : [
-          ['primary', 'Primary'],
-          ['secondary', kit.secondarySlot ? 'Secondary' : 'Secondary (locked)'],
-          ['melee', 'Melee'],
-          ['presets', 'Presets'],
-          ['ammo', 'Ammo'],
-          ['armor', 'Armor'],
-          ['gadgets', 'Gadgets'],
-          ['upgrades', 'Upgrades'],
-          ['pawn', 'Pawn shop'],
-          ['loans', 'Loan shark'],
-        ];
+      : (
+          [
+            ['primary', 'Primary'],
+            ['secondary', kit.secondarySlot ? 'Secondary' : 'Secondary (locked)'],
+            ['melee', 'Melee'],
+            ['presets', 'Presets'],
+            ['ammo', 'Ammo'],
+            ['armor', 'Armor'],
+            ['gadgets', 'Gadgets'],
+            ['upgrades', 'Upgrades'],
+            ['pawn', 'Pawn shop'],
+            ['loans', 'Loan shark'],
+          ] as [Tab, string][]
+        ).filter(([t]) => !story || (t !== 'ammo' && t !== 'pawn' && t !== 'loans'));
     let body: string;
     if (tab === 'secondary' && !kit.secondarySlot) {
       body = lockedSlotTab();
@@ -707,7 +716,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       body =
         tab === 'melee' ? meleeTab() : tab === 'presets' ? presetsTab() : tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
     }
-    const info = range ? '<span class="muted">Every part is free on the range</span>' : `<span class="cash">${money(wallet.cash)}</span>`;
+    const info = range ? '<span class="muted">Every part is free on the range</span>' : `<span class="cash">${story ? 'To spend ' : ''}${money(wallet.cash)}</span>`;
     const note = range ? 'Esc: back to shooting' : `Day ${wallet.day} · parts sell back for ${CONFIG.shop.sellShare * 100}%`;
     root.innerHTML = `<header><h1>${range ? 'RANGE BENCH' : 'WORKBENCH'}</h1>${info}
       <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>

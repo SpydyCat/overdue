@@ -3,7 +3,7 @@ import type Phaser from 'phaser';
 // (private windows, cleared site data), so every access is guarded and the game works without it.
 import { CONFIG } from '../config';
 import type { DifficultyCode } from '../data/missionTags';
-import { isRunState, newCampaignRun, newRun, runSummary, storyBoard, type GameOver, type RunConfig, type RunState } from '../logic/run';
+import { isRunState, newCampaignRun, newRun, runSummary, skipRentNight, storyBoard, type GameOver, type RunConfig, type RunState } from '../logic/run';
 import { chapterOf, chapterTitle, isCampaignState, repairCampaign } from '../logic/campaign';
 import type { PathId } from '../data/campaign';
 import { baseCode, type SeedInfo } from '../logic/seed';
@@ -42,14 +42,15 @@ export const RUN_CFG = {
 };
 
 /**
- * The campaign's rules: the run's, with gentler rent and the story bonus. No heat: it only makes the
- * survival board harder, and the campaign's board is the story's fixed jobs.
+ * The campaign's rules: the run's, with the story bonus and no rent day (a share of every job's pay
+ * goes to the rent instead). No heat: it only makes the survival board harder, and the campaign's
+ * board is the story's fixed jobs. No loan shark: there is no rent to borrow for.
  */
 export const CAMPAIGN_CFG: RunConfig = {
   ...RUN_CFG,
   heat: undefined,
-  rentGrowth: CONFIG.campaign.rentGrowth,
-  campaign: { storyPayMul: CONFIG.campaign.storyPayMul },
+  loan: undefined,
+  campaign: { storyPayMul: CONFIG.campaign.storyPayMul, rentShare: CONFIG.campaign.rentShare },
 };
 
 /** The rules a run plays by (survival or campaign). */
@@ -163,6 +164,11 @@ function migrate(run: RunState): RunState {
     repairCampaign(run.campaign);
     run.coop = null; // the campaign is for one player
     run.heat = 0;
+    // Campaigns from when it had a rent day and the loan shark: the jobs pay the rent now, so a
+    // debt is forgiven and a rent night passes (the cash is yours to spend).
+    run.rentPaid ??= 0;
+    run.debt = null;
+    if (run.reckoning) skipRentNight(run, CAMPAIGN_CFG, payMul);
     // Campaigns saved when the board had other jobs next to the story's: only the story job now
     // (its recon comes with it). Not mid-job: that contract is settled when the run is continued.
     if (!run.active) {
@@ -201,8 +207,7 @@ export function loadCheckpoint(): RunState | null {
 }
 
 /**
- * Remember the morning a new chapter starts (not mid-job, not on rent night), so a death or an
- * eviction can go back to it.
+ * Remember the morning a new chapter starts (not mid-job), so a death can go back to it.
  */
 function checkpoint(run: RunState): void {
   const c = run.campaign;

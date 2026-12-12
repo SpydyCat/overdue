@@ -3,7 +3,7 @@ import { applyGrade } from '../ui/look';
 import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
-import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, storyBoard, treatWounds, woundsOf, type Contract, type RunState } from '../logic/run';
+import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, splitPay, storyBoard, treatWounds, woundsOf, type Contract, type RunState } from '../logic/run';
 import { beatPages, chapterBeats, chapterOf, chapterTitle, choosePath, needsChoice, readBeat, storyStatus } from '../logic/campaign';
 import { CHAPTERS, CHOICES, JOB_BY_ID, PATHS, SPEAKERS } from '../data/campaign';
 import { coopPayMul } from '../logic/coop';
@@ -15,7 +15,7 @@ import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
-import { carriedSlots, kitStats, loadoutRounds, wornArmor } from '../logic/kit';
+import { carriedSlots, kitStats, loadoutRounds, supplyAmmo, wornArmor } from '../logic/kit';
 import { SLOT_LABEL, computeStats, recipeBuild, type WeaponSlot } from '../logic/weapons';
 import { scaleLabel } from '../logic/morale';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
@@ -74,6 +74,7 @@ export class HubScene extends WalkScene {
       return;
     }
     this.run = run;
+    this.stock();
     this.panel = null;
     this.panelObjs = [];
     this.hudObjs = [];
@@ -81,8 +82,10 @@ export class HubScene extends WalkScene {
     applyGrade(this.cameras.main, CONFIG.look.menuGrade);
     // A new day starts you by the bed; a screen or a restart keeps you where you were.
     const spot = lastDay === run.day ? lastSpot ?? undefined : undefined;
-    // In the campaign the desk is where the story's messages are kept.
-    const stations = run.campaign ? FLAT_STATIONS.map((d) => (d.id === 'notes' ? { ...d, label: 'Desk: messages' } : d)) : FLAT_STATIONS;
+    // In the campaign the desk is where the story's messages are kept, and the phone is no use: no
+    // pawn shop or loan shark, as the jobs pay the rent.
+    const relabel: Record<string, string> = { notes: 'Desk: messages', pawn: 'Phone' };
+    const stations = run.campaign ? FLAT_STATIONS.map((d) => (relabel[d.id] ? { ...d, label: relabel[d.id] } : d)) : FLAT_STATIONS;
     this.buildPlace(FLAT_LAYOUT, stations, { ...CONFIG.place.flat, fallbackFloor: CONFIG.colors.floor }, spot);
     lastDay = run.day;
     this.events.once('shutdown', () => (lastSpot = this.where()));
@@ -151,8 +154,18 @@ export class HubScene extends WalkScene {
     }
   }
 
+  protected usable(s: Station): boolean {
+    return !(this.run.campaign && s.id === 'pawn');
+  }
+
+  /** Campaign: ammo is supplied, so the guns you carry are always stocked for the next job. */
+  private stock(): void {
+    if (this.run.campaign) supplyAmmo(this.run.kit, CONFIG.campaign.ammoBoxes);
+  }
+
   protected note(s: Station): string {
     const run = this.run;
+    if (s.id === 'pawn' && run.campaign) return 'the jobs pay the rent';
     if (s.id === 'board') {
       if (run.reckoning) return 'pay the rent first';
       if (!run.campaign) return `${run.board.length} jobs today`;
@@ -216,8 +229,9 @@ export class HubScene extends WalkScene {
       const text = this.text.bind(this);
       this.add.rectangle(W / 2, 30, W, 60, 0x0e0f12, 0.92);
       this.heading(20, 10, `DAY ${run.day}`, 26, '#ffffff');
-      text(22, 40, `Cash ${money(run.cash)}`, 14, run.cash < 0 ? '#ff6b6b' : '#8fe388');
-      text(150, 42, `living ${money(dailyUpkeep(run, cfgFor(run)))}/day`, 11, '#7c8491');
+      // The campaign's cash is spending money: the rent and living costs came out of the jobs' pay.
+      text(22, 40, `${run.campaign ? 'To spend' : 'Cash'} ${money(run.cash)}`, 14, run.cash < 0 ? '#ff6b6b' : '#8fe388');
+      if (!run.campaign) text(150, 42, `living ${money(dailyUpkeep(run, cfgFor(run)))}/day`, 11, '#7c8491');
 
       // Kit summary in the middle (one line per player in co-op).
       const kitLines = (who: number) => {
@@ -247,6 +261,16 @@ export class HubScene extends WalkScene {
       const last = run.log[run.log.length - 1];
       if (last) text(260, 42, last.length > 62 ? last.slice(0, 61) + '…' : last, 11, '#d8dde6');
 
+      if (run.campaign) {
+        // No rent day in the campaign: the rent comes out of each job's pay. No heat either: its
+        // jobs are fixed. Where the story is, instead.
+        const share = Math.round((cfgFor(run).campaign?.rentShare ?? 0) * 100);
+        const n = chapterOf(run.campaign);
+        text(W - 18, 8, `Rent: ${share}% of every fee`, 14, '#d8dde6').setOrigin(1, 0);
+        text(W - 18, 26, `paid so far ${money(run.rentPaid ?? 0)}`, 11, '#7c8491').setOrigin(1, 0);
+        text(W - 18, 41, `Chapter ${n}: ${chapterTitle(n)}`, 11, '#c9b26a').setOrigin(1, 0);
+        return;
+      }
       // Rent, debt and heat on the right.
       const rent = rentAmount(run.rentCycle, cfgFor(run));
       const left = daysUntilRent(run);
@@ -255,15 +279,9 @@ export class HubScene extends WalkScene {
       text(W - 18, 8, rentLine, 14, left === 0 || run.reckoning ? '#ff6b6b' : '#d8dde6').setOrigin(1, 0);
       text(W - 18, 26, short ? `${money(rent - run.cash)} short${run.reckoning ? ': borrow or pawn' : ''}` : 'you can cover it', 11, short ? '#ffa23d' : '#7c8491').setOrigin(1, 0);
       const shark = run.debt ? `shark ${money(run.debt.owed)} day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' LATE' : ''}` : '';
-      if (run.campaign) {
-        // No heat in the campaign: its jobs are fixed. Where the story is, instead.
-        const n = chapterOf(run.campaign);
-        text(W - 18, 41, [`Chapter ${n}: ${chapterTitle(n)}`, shark].filter(Boolean).join('  ·  '), 11, run.debt ? '#ff6b6b' : '#c9b26a').setOrigin(1, 0);
-      } else {
-        const heat = Math.round(run.heat ?? 0);
-        const hot = heat >= CONFIG.heat.tierAt[0];
-        text(W - 18, 41, `heat ${heat}${hot ? ' (harder jobs)' : ''}${shark ? `  ·  ${shark}` : ''}`, 11, run.debt ? '#ff6b6b' : hot ? '#ff9f43' : '#7c8491').setOrigin(1, 0);
-      }
+      const heat = Math.round(run.heat ?? 0);
+      const hot = heat >= CONFIG.heat.tierAt[0];
+      text(W - 18, 41, `heat ${heat}${hot ? ' (harder jobs)' : ''}${shark ? `  ·  ${shark}` : ''}`, 11, run.debt ? '#ff6b6b' : hot ? '#ff9f43' : '#7c8491').setOrigin(1, 0);
     });
   }
 
@@ -360,7 +378,9 @@ export class HubScene extends WalkScene {
     this.heading(bx, 130, who.name.toUpperCase(), 15, who.color);
     text(bx, 150, job.card, 12, '#8b93a1');
     this.add.text(bx, 176, `"${job.brief}"`, { fontFamily: 'monospace', fontSize: '13px', color: '#e8ecf1', wordWrap: { width: bw }, lineSpacing: 3 });
-    this.add.text(bx, 312, 'The story is the only work going. Fail and the day is lost, but the job is back tomorrow. Die and you start the chapter again.', {
+    const { rent, keep } = splitPay(contract.fee, cfgFor(run));
+    text(bx, 286, `Pays ${money(contract.fee)}: ${money(rent)} to the rent, ${money(keep)} yours to spend.`, 12, '#8fe388');
+    this.add.text(bx, 312, 'The story is the only work going. Fail, or die, and you can start the job again on the spot, or come home and try again tomorrow.', {
       fontFamily: 'monospace',
       fontSize: '11px',
       color: '#7c8491',
@@ -723,7 +743,10 @@ ${SPEAKERS[CHOICES.find((o) => o.path === c.path)!.who].name}`, 12, '#d8dde6');
     this.busy = true;
     openWorkbench(
       { kit: kitOf(this.run, who), wallet: this.run, run: this.run },
-      () => saveRun(this.run),
+      () => {
+        this.stock(); // a new gun or a different load is supplied at once
+        saveRun(this.run);
+      },
       () => {
         kb.enabled = true;
         kb.resetKeys();
@@ -796,6 +819,7 @@ ${SPEAKERS[CHOICES.find((o) => o.path === c.path)!.who].name}`, 12, '#d8dde6');
       });
       return;
     }
+    this.stock();
     const c = acceptContract(this.run, i);
     saveRun(this.run); // saved with the contract active, so quitting mid-mission counts as walking away
     lastDay = -1; // after the job you start the next day fresh
