@@ -6,20 +6,27 @@ import { contractFee } from '../src/logic/mission';
 import { BEAT_BY_ID, CHOICES, ENDINGS, EPILOGUE, JOB_BY_ID, PATHS, SPEAKERS, STORY_JOBS, STORY_STEPS } from '../src/data/campaign';
 import {
   beatPages,
+  chapterBeats,
   chapterOf,
   choosePath,
   epilogueLine,
   needsChoice,
   newCampaign,
   readBeat,
+  repairCampaign,
   stepJob,
-  storyJobToday,
   storyResult,
   storyStatus,
 } from '../src/logic/campaign';
-import { acceptContract, finishMission, newCampaignRun, newRun, withStoryJob, type MissionOutcome, type RunConfig, type RunState } from '../src/logic/run';
+import { acceptContract, borrow, finishMission, newCampaignRun, storyBoard, type MissionOutcome, type RunConfig, type RunState } from '../src/logic/run';
 
-const CFG: RunConfig = { ...CONFIG.run, rentGrowth: CONFIG.campaign.rentGrowth, campaign: { storyPayMul: CONFIG.campaign.storyPayMul } };
+const CFG: RunConfig = {
+  ...CONFIG.run,
+  loan: CONFIG.loan,
+  factions: CONFIG.factions,
+  rentGrowth: CONFIG.campaign.rentGrowth,
+  campaign: { storyPayMul: CONFIG.campaign.storyPayMul },
+};
 const payMul = (d: DifficultyCode) => CONFIG.difficulty[d].payMul;
 const win: MissionOutcome = { success: true, payout: 1000, died: false, reason: null };
 const lose: MissionOutcome = { success: false, payout: 0, died: false, reason: 'The hostage was killed' };
@@ -39,7 +46,7 @@ function toDay(run: RunState, day: number): void {
   run.day = day;
   run.rentDay = day + 1;
   run.cash = 100000;
-  run.board = withStoryJob(run, run.board.filter((c) => !c.story).concat([]), CFG, payMul);
+  run.board = storyBoard(run, CFG, payMul);
 }
 
 describe('campaign data', () => {
@@ -56,29 +63,30 @@ describe('campaign data', () => {
     for (const b of Object.values(BEAT_BY_ID)) for (const p of b.pages) expect(SPEAKERS[p.who], `${b.id} speaker`).toBeTruthy();
   });
 
-  it('chapters and first days only go forward, and only the last step ends the story', () => {
+  it('chapters only go forward, and only the last step ends the story', () => {
     let chapter = 0;
-    let day = 0;
     STORY_STEPS.forEach((s, i) => {
       const jobs = typeof s === 'string' ? [JOB_BY_ID[s]] : PATHS.map((p) => JOB_BY_ID[s[p]]);
       for (const j of jobs) {
         expect(j.chapter).toBeGreaterThanOrEqual(chapter);
-        expect(j.fromDay).toBeGreaterThanOrEqual(day);
         expect(!!j.finale).toBe(i === STORY_STEPS.length - 1);
       }
       chapter = jobs[0].chapter;
-      day = jobs[0].fromDay;
     });
   });
 
-  it('story jobs never come before the board allows their difficulty', () => {
+  it('no story job is harder than the survival board allows on the earliest day it can come up', () => {
+    // One job a day and nothing else on the board: step i comes up on day i + 1 at the earliest.
     const order = Object.keys(DIFFICULTIES);
-    for (const j of STORY_JOBS) {
-      const caps = CONFIG.run.dayCaps.filter((c) => c.fromDay <= j.fromDay);
+    STORY_STEPS.forEach((s, i) => {
+      const caps = CONFIG.run.dayCaps.filter((c) => c.fromDay <= i + 1);
       const cap = caps[caps.length - 1];
-      expect(order.indexOf(j.seed.difficulty), j.id).toBeLessThanOrEqual(order.indexOf(cap.maxDifficulty));
-      expect(MISSION_TYPES[j.seed.mission], j.id).toBeTruthy();
-    }
+      for (const id of typeof s === 'string' ? [s] : PATHS.map((p) => s[p])) {
+        const j = JOB_BY_ID[id];
+        expect(order.indexOf(j.seed.difficulty), j.id).toBeLessThanOrEqual(order.indexOf(cap.maxDifficulty));
+        expect(MISSION_TYPES[j.seed.mission], j.id).toBeTruthy();
+      }
+    });
   });
 
   it('each story seed builds the place the story says it is', () => {
@@ -101,33 +109,33 @@ describe('campaign data', () => {
 });
 
 describe('campaign progress', () => {
-  it('starts with the letter and the first job on the board, paying the story bonus', () => {
+  it('starts with the letter and the first job alone on the board, paying the story bonus', () => {
     const run = campaign();
     expect(run.campaign!.inbox).toEqual(['intro', 'ch1']);
     expect(run.coop).toBeNull();
     const story = run.board.filter((c) => c.story);
     expect(story).toHaveLength(1);
-    expect(run.board).toHaveLength(CONFIG.run.boardSize);
+    expect(run.board).toHaveLength(1);
     const job = JOB_BY_ID.drive;
     expect(story[0]).toMatchObject({ story: 'drive', client: 'Marlow', seed: job.seed, faction: 'exchange' });
     const base = contractFee(job.seed.mission, payMul(job.seed.difficulty), story[0].hazard ?? 0);
     expect(story[0].fee).toBe(Math.round(base * CONFIG.campaign.storyPayMul));
   });
 
-  it('a done story job moves the story on; the next one waits for its day', () => {
+  it('a done story job moves the story on, and the next one is alone on the next day\'s board', () => {
     const run = campaign();
     playStory(run, win);
     expect(run.campaign!.step).toBe(1);
     expect(run.campaign!.inbox).toContain('drive-done');
+    expect(run.history[0].story).toBe('drive'); // the game-over recap names the story job
     expect(run.day).toBe(2);
-    expect(run.board.find((c) => c.story)?.story).toBe('smoke');
+    expect(run.board.map((c) => c.story)).toEqual(['smoke']);
     playStory(run, win);
     expect(run.campaign!.inbox).toEqual(expect.arrayContaining(['smoke-done', 'voss-call', 'ch2']));
-    // Day 3: Voss's job is not until day 4.
     expect(run.day).toBe(3);
     expect(stepJob(run.campaign!)?.id).toBe('felix');
-    expect(run.board.some((c) => c.story)).toBe(false);
-    expect(storyStatus(run.campaign!, run.day)).toContain('day 4');
+    expect(run.board.map((c) => c.story)).toEqual(['felix']);
+    expect(storyStatus(run.campaign!)).toContain('Recovery');
   });
 
   it('a failed story job costs the day, and the job is back tomorrow with a word from the client', () => {
@@ -137,19 +145,49 @@ describe('campaign progress', () => {
     expect(run.campaign!.inbox).toContain('fail-drive');
     expect(beatPages('fail-drive')!.pages[0]).toEqual({ who: 'marlow', text: JOB_BY_ID.drive.fail });
     expect(run.day).toBe(2);
-    expect(run.board.find((c) => c.story)?.story).toBe('drive');
+    expect(run.board.map((c) => c.story)).toEqual(['drive']);
     readBeat(run.campaign!, 'fail-drive');
     expect(run.campaign!.inbox).not.toContain('fail-drive');
     expect(run.campaign!.read).not.toContain('fail-drive');
   });
 
-  it('a normal job does not move the story', () => {
+  it('the board never offers anything but the story job, all the way to the end', () => {
+    for (const path of PATHS) {
+      const run = campaign();
+      let fails = 0;
+      while (!run.campaign!.ending) {
+        expect(run.over).toBeNull();
+        if (needsChoice(run.campaign!)) {
+          expect(run.board).toEqual([]); // no work until you call someone back
+          choosePath(run.campaign!, path);
+          run.board = storyBoard(run, CFG, payMul);
+        }
+        expect(run.board).toHaveLength(1);
+        expect(run.board[0].story).toBe(stepJob(run.campaign!)!.id);
+        run.cash = Math.max(run.cash, 5000); // rent is not what this is about
+        // Fail one job in three, to see the failed job come back alone.
+        playStory(run, fails++ % 3 === 2 ? lose : win);
+      }
+      expect(run.campaign!.ending).toBe(path);
+    }
+  });
+
+  it('the loan shark lends in the campaign but puts no job of his on the board', () => {
     const run = campaign();
-    const i = run.board.findIndex((c) => !c.story);
-    acceptContract(run, i);
-    finishMission(run, win, CFG, payMul);
-    expect(run.campaign!.step).toBe(0);
-    expect(run.board.find((c) => c.story)?.story).toBe('drive');
+    expect(borrow(run, 300, CONFIG.loan).ok).toBe(true);
+    for (let d = 0; d < 3; d++) {
+      run.cash = Math.max(run.cash, 5000);
+      playStory(run, lose);
+      expect(run.board).toHaveLength(1);
+      expect(run.board.some((c) => c.shark)).toBe(false);
+    }
+  });
+
+  it('a story job with no target faction still counts with the client', () => {
+    const run = campaign();
+    expect(JOB_BY_ID.drive.target).toBeUndefined();
+    playStory(run, win);
+    expect(run.standing.exchange).toBe(CONFIG.factions.jobDone);
   });
 
   it('the three calls wait for your choice, which sets the side for the rest of the story', () => {
@@ -157,7 +195,8 @@ describe('campaign progress', () => {
     c.step = 6;
     expect(needsChoice(c)).toBe(true);
     expect(stepJob(c)).toBeNull();
-    expect(chapterOf(c)).toBe(4);
+    // Still chapter 3 until you call back: a retry of chapter 4 must not undo the call.
+    expect(chapterOf(c)).toBe(3);
     c.inbox = ['three-calls'];
     readBeat(c, 'three-calls');
     expect(c.inbox).toEqual(['three-calls']); // stays until you call someone back
@@ -166,31 +205,20 @@ describe('campaign progress', () => {
     expect(c.inbox).toEqual(['ch4', 'side-lantern']);
     expect(c.read).toContain('three-calls');
     expect(stepJob(c)?.id).toBe('armory');
+    expect(chapterOf(c)).toBe(4);
     expect(choosePath(c, 'exchange')).toBe(false); // cannot be undone
     c.step = 7;
     expect(stepJob(c)?.id).toBe('lodge');
   });
 
-  it('the story job never takes the loan shark\'s slot', () => {
-    const run = newRun('SHARK1', CFG, payMul, CONFIG.shop);
-    run.campaign = newCampaign();
-    for (let at = 0; at < run.board.length; at++) {
-      const board = run.board.map((c, i) => (i === at ? { ...c, shark: true } : c));
-      const out = withStoryJob(run, board, CFG, payMul);
-      expect(out[at].shark).toBe(true);
-      expect(out.filter((c) => c.story)).toHaveLength(1);
-    }
-  });
-
-  it('choosing a side puts its job on today\'s board, in the story slot', () => {
+  it('choosing a side puts its job on the empty board', () => {
     const run = campaign();
     run.campaign!.step = 6;
-    toDay(run, 11);
-    expect(run.board.some((c) => c.story)).toBe(false);
+    toDay(run, 7);
+    expect(run.board).toEqual([]);
     choosePath(run.campaign!, 'halberd');
-    run.board = withStoryJob(run, run.board, CFG, payMul);
-    expect(run.board.filter((c) => c.story).map((c) => c.story)).toEqual(['pier']);
-    expect(storyJobToday(run.campaign!, 11)?.id).toBe('pier');
+    run.board = storyBoard(run, CFG, payMul);
+    expect(run.board.map((c) => c.story)).toEqual(['pier']);
   });
 
   it('the finale ends the story at once: no evening and no rent', () => {
@@ -201,7 +229,7 @@ describe('campaign progress', () => {
     toDay(run, 13);
     run.rentDay = 13; // rent would be due tonight
     run.cash = 0;
-    expect(run.board.find((k) => k.story)?.story).toBe('rally');
+    expect(run.board.map((k) => k.story)).toEqual(['rally']);
     playStory(run, win);
     expect(c.ending).toBe('exchange');
     expect(run.day).toBe(13);
@@ -215,6 +243,30 @@ describe('campaign progress', () => {
     const c = newCampaign();
     expect(storyResult(c, 'ledger', true)).toBeNull();
     expect(c.step).toBe(0);
+  });
+
+  it('a chapter\'s messages are read again from its card to the next (chapter 1 with the letter)', () => {
+    const c = newCampaign();
+    for (const id of ['intro', 'ch1', 'drive-done', 'smoke-done', 'voss-call', 'ch2', 'felix-done']) readBeat(c, id);
+    expect(chapterBeats(c, 1)).toEqual(['intro', 'ch1', 'drive-done', 'smoke-done', 'voss-call']);
+    expect(chapterBeats(c, 2)).toEqual(['ch2', 'felix-done']);
+    expect(chapterBeats(c, 3)).toEqual([]);
+  });
+
+  it('an old or edited save is tidied so its inbox can never stick', () => {
+    const c = newCampaign();
+    c.inbox = ['intro', 'no-such-beat', 'fail-no-such-job', 'fail-drive'];
+    c.read = ['gone'];
+    c.path = 'nobody' as never;
+    repairCampaign(c);
+    expect(c.inbox).toEqual(['intro', 'fail-drive']);
+    expect(c.read).toEqual([]);
+    expect(c.path).toBeNull();
+    // Waiting for the call with the three calls lost: they come back.
+    c.step = 6;
+    c.inbox = [];
+    repairCampaign(c);
+    expect(c.inbox).toEqual(['three-calls']);
   });
 
   it('the last line follows your reputation', () => {

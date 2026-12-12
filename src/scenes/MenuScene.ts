@@ -91,7 +91,7 @@ export class MenuScene extends Phaser.Scene {
       ...continueCampaign,
       {
         label: 'New campaign',
-        detail: `Final Notice: five chapters, three endings${camp ? '  ·  ends the campaign in progress' : ''}`,
+        detail: `Final Notice: five chapters, three endings${done.bestDays ? `  ·  fastest ${done.bestDays} days` : ''}${camp ? '  ·  ends the campaign in progress' : ''}`,
         action: () => this.newCampaign(),
       },
       ...(checkpoint?.campaign
@@ -127,7 +127,14 @@ export class MenuScene extends Phaser.Scene {
       ...continueCampaign,
       {
         label: 'Campaign',
-        detail: `Final Notice: the story mode${done.endings.length ? `  ·  endings ${done.endings.length}/${PATHS.length}` : ''}`,
+        detail: (() => {
+          const extra = [
+            ...(!camp && checkpoint?.campaign ? [`retry chapter ${chapterOf(checkpoint.campaign)}`] : []),
+            ...(done.endings.length ? [`endings ${done.endings.length}/${PATHS.length}`] : []),
+          ];
+          // Short when there is more to say, so the line stays on the button.
+          return extra.length ? ['Final Notice', ...extra].join('  ·  ') : 'Final Notice: the story mode';
+        })(),
         action: () => this.scene.restart({ sub: 'campaign' }),
       },
       {

@@ -3,8 +3,8 @@ import type Phaser from 'phaser';
 // (private windows, cleared site data), so every access is guarded and the game works without it.
 import { CONFIG } from '../config';
 import type { DifficultyCode } from '../data/missionTags';
-import { isRunState, newCampaignRun, newRun, runSummary, type GameOver, type RunConfig, type RunState } from '../logic/run';
-import { chapterOf, chapterTitle, isCampaignState } from '../logic/campaign';
+import { isRunState, newCampaignRun, newRun, runSummary, storyBoard, type GameOver, type RunConfig, type RunState } from '../logic/run';
+import { chapterOf, chapterTitle, isCampaignState, repairCampaign } from '../logic/campaign';
 import type { PathId } from '../data/campaign';
 import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
@@ -41,8 +41,16 @@ export const RUN_CFG = {
   coop: { deathMedicalBill: CONFIG.coop.deathMedicalBill, upkeepShare: CONFIG.coop.upkeepShare, shop: CONFIG.shop },
 };
 
-/** The campaign's rules: the run's, with gentler rent and the story bonus. */
-export const CAMPAIGN_CFG: RunConfig = { ...RUN_CFG, rentGrowth: CONFIG.campaign.rentGrowth, campaign: { storyPayMul: CONFIG.campaign.storyPayMul } };
+/**
+ * The campaign's rules: the run's, with gentler rent and the story bonus. No heat: it only makes the
+ * survival board harder, and the campaign's board is the story's fixed jobs.
+ */
+export const CAMPAIGN_CFG: RunConfig = {
+  ...RUN_CFG,
+  heat: undefined,
+  rentGrowth: CONFIG.campaign.rentGrowth,
+  campaign: { storyPayMul: CONFIG.campaign.storyPayMul },
+};
 
 /** The rules a run plays by (survival or campaign). */
 export const cfgFor = (run: RunState | null): RunConfig => (run?.campaign ? CAMPAIGN_CFG : RUN_CFG);
@@ -120,35 +128,54 @@ write('overdue.runlog', null);
 export function loadRun(): RunState | null {
   if (current && !current.over) return current;
   const saved = read(SLOT_KEY[slot]);
-  current = isRunState(saved) && !saved.over ? saved : null;
-  if (current?.campaign && !isCampaignState(current.campaign)) current.campaign = null;
-  if (current) {
-    // Saves from before these existed.
-    current.morality ??= 0;
-    current.wounds ??= { arm: 0, leg: 0, torso: 0, stomach: 0 };
-    current.wounds.stomach ??= 0;
-    current.kit.gadgets ??= {};
-    current.kit.gadget ??= null;
-    current.recon ??= {};
-    current.heat ??= 0;
-    current.upgrades ??= [];
-    current.debt ??= null;
-    current.revive ??= false;
-    current.history ??= [];
-    current.daily ??= null;
-    current.standing ??= { lantern: 0, halberd: 0, exchange: 0 };
-    // The rifle and pistol became one gun (and fixed barrels became profiles cut to length).
-    migrateKit(current.kit);
-    current.coop ??= null;
-    if (current.coop) {
-      const p = current.coop.partner;
-      p.wounds ??= { arm: 0, leg: 0, torso: 0, stomach: 0 };
-      p.kit.gadgets ??= {};
-      p.kit.gadget ??= null;
-      migrateKit(p.kit);
+  current = isRunState(saved) && !saved.over ? migrate(saved) : null;
+  return current;
+}
+
+/** Bring a saved run up to date: fields added since it was saved, and the campaign's board. */
+function migrate(run: RunState): RunState {
+  // Saves from before these existed.
+  run.morality ??= 0;
+  run.wounds ??= { arm: 0, leg: 0, torso: 0, stomach: 0 };
+  run.wounds.stomach ??= 0;
+  run.kit.gadgets ??= {};
+  run.kit.gadget ??= null;
+  run.recon ??= {};
+  run.heat ??= 0;
+  run.upgrades ??= [];
+  run.debt ??= null;
+  run.revive ??= false;
+  run.history ??= [];
+  run.daily ??= null;
+  run.standing ??= { lantern: 0, halberd: 0, exchange: 0 };
+  // The rifle and pistol became one gun (and fixed barrels became profiles cut to length).
+  migrateKit(run.kit);
+  run.coop ??= null;
+  if (run.coop) {
+    const p = run.coop.partner;
+    p.wounds ??= { arm: 0, leg: 0, torso: 0, stomach: 0 };
+    p.kit.gadgets ??= {};
+    p.kit.gadget ??= null;
+    migrateKit(p.kit);
+  }
+  if (run.campaign && !isCampaignState(run.campaign)) run.campaign = null;
+  if (run.campaign) {
+    repairCampaign(run.campaign);
+    run.coop = null; // the campaign is for one player
+    run.heat = 0;
+    // Campaigns saved when the board had other jobs next to the story's: only the story job now
+    // (its recon comes with it). Not mid-job: that contract is settled when the run is continued.
+    if (!run.active) {
+      const want = storyBoard(run, CAMPAIGN_CFG, payMul);
+      const was = run.board.findIndex((c) => c.story && c.story === want[0]?.story);
+      const fine = run.board.length === want.length && (want.length === 0 || was === 0);
+      if (!fine) {
+        run.recon = was >= 0 && run.recon[was] ? { 0: run.recon[was] } : {};
+        run.board = want;
+      }
     }
   }
-  return current;
+  return run;
 }
 
 export function saveRun(run: RunState): void {
@@ -190,9 +217,9 @@ export function retryChapter(): RunState | null {
   const cp = loadCheckpoint();
   if (!cp) return null;
   useSlot('campaign');
-  current = cp;
-  write(SLOT_KEY.campaign, cp);
-  return cp;
+  current = migrate(cp);
+  write(SLOT_KEY.campaign, current);
+  return current;
 }
 
 export interface CampaignDone {

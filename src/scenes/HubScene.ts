@@ -3,14 +3,14 @@ import { applyGrade } from '../ui/look';
 import { buildingFor } from '../buildingFor';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_PARAMS, missionType } from '../data/missionTags';
-import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, treatWounds, withStoryJob, woundsOf, type RunState } from '../logic/run';
-import { beatPages, chapterOf, chapterTitle, choosePath, readBeat, storyStatus } from '../logic/campaign';
-import { CHAPTERS, CHOICES, JOB_BY_ID, SPEAKERS } from '../data/campaign';
+import { acceptContract, buyRecon, dailyUpkeep, daysUntilRent, evict, kitOf, money, rentAmount, runPlayers, settleRent, sharkWillLend, storyBoard, treatWounds, woundsOf, type Contract, type RunState } from '../logic/run';
+import { beatPages, chapterBeats, chapterOf, chapterTitle, choosePath, needsChoice, readBeat, storyStatus } from '../logic/campaign';
+import { CHAPTERS, CHOICES, JOB_BY_ID, PATHS, SPEAKERS } from '../data/campaign';
 import { coopPayMul } from '../logic/coop';
 import { coopSession, setCoopSession } from '../ui/coopSession';
 import { openCoopJoin } from '../ui/coopJoin';
 import { formatSeed } from '../logic/seed';
-import { cfgFor, continueRun, loadBest, loadRun, payMul, saveRun } from '../ui/runStore';
+import { cfgFor, continueRun, loadBest, loadCampaignDone, loadRun, payMul, saveRun } from '../ui/runStore';
 import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
@@ -81,7 +81,9 @@ export class HubScene extends WalkScene {
     applyGrade(this.cameras.main, CONFIG.look.menuGrade);
     // A new day starts you by the bed; a screen or a restart keeps you where you were.
     const spot = lastDay === run.day ? lastSpot ?? undefined : undefined;
-    this.buildPlace(FLAT_LAYOUT, FLAT_STATIONS, { ...CONFIG.place.flat, fallbackFloor: CONFIG.colors.floor }, spot);
+    // In the campaign the desk is where the story's messages are kept.
+    const stations = run.campaign ? FLAT_STATIONS.map((d) => (d.id === 'notes' ? { ...d, label: 'Desk: messages' } : d)) : FLAT_STATIONS;
+    this.buildPlace(FLAT_LAYOUT, stations, { ...CONFIG.place.flat, fallbackFloor: CONFIG.colors.floor }, spot);
     lastDay = run.day;
     this.events.once('shutdown', () => (lastSpot = this.where()));
     this.drawHud();
@@ -123,7 +125,9 @@ export class HubScene extends WalkScene {
   protected use(s: Station): void {
     switch (s.id) {
       case 'board':
-        this.openPanel(this.run.reckoning ? 'rent' : 'board');
+        // The campaign has no work until you call someone back: the board sends you to the calls.
+        if (!this.run.reckoning && this.run.campaign && needsChoice(this.run.campaign)) this.openStory();
+        else this.openPanel(this.run.reckoning ? 'rent' : 'board');
         break;
       case 'clinic':
         this.openPanel(s.id);
@@ -149,7 +153,12 @@ export class HubScene extends WalkScene {
 
   protected note(s: Station): string {
     const run = this.run;
-    if (s.id === 'board') return run.reckoning ? 'pay the rent first' : `${run.board.length} jobs today`;
+    if (s.id === 'board') {
+      if (run.reckoning) return 'pay the rent first';
+      if (!run.campaign) return `${run.board.length} jobs today`;
+      const job = run.board[0]?.story;
+      return job ? `story: ${JOB_BY_ID[job].title}` : needsChoice(run.campaign) ? 'call someone back first' : '';
+    }
     if (s.id === 'pawn' && run.debt) return `owe ${money(run.debt.owed)}`;
     if (s.id === 'notes' && run.campaign) {
       const n = run.campaign.inbox.length;
@@ -245,10 +254,16 @@ export class HubScene extends WalkScene {
       const short = run.cash < rent;
       text(W - 18, 8, rentLine, 14, left === 0 || run.reckoning ? '#ff6b6b' : '#d8dde6').setOrigin(1, 0);
       text(W - 18, 26, short ? `${money(rent - run.cash)} short${run.reckoning ? ': borrow or pawn' : ''}` : 'you can cover it', 11, short ? '#ffa23d' : '#7c8491').setOrigin(1, 0);
-      const heat = Math.round(run.heat ?? 0);
-      const hot = heat >= CONFIG.heat.tierAt[0];
-      const extra = run.debt ? `  ·  shark ${money(run.debt.owed)} day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' LATE' : ''}` : '';
-      text(W - 18, 41, `heat ${heat}${hot ? ' (harder jobs)' : ''}${extra}`, 11, run.debt ? '#ff6b6b' : hot ? '#ff9f43' : '#7c8491').setOrigin(1, 0);
+      const shark = run.debt ? `shark ${money(run.debt.owed)} day ${run.debt.dueDay}${run.day > run.debt.dueDay ? ' LATE' : ''}` : '';
+      if (run.campaign) {
+        // No heat in the campaign: its jobs are fixed. Where the story is, instead.
+        const n = chapterOf(run.campaign);
+        text(W - 18, 41, [`Chapter ${n}: ${chapterTitle(n)}`, shark].filter(Boolean).join('  ·  '), 11, run.debt ? '#ff6b6b' : '#c9b26a').setOrigin(1, 0);
+      } else {
+        const heat = Math.round(run.heat ?? 0);
+        const hot = heat >= CONFIG.heat.tierAt[0];
+        text(W - 18, 41, `heat ${heat}${hot ? ' (harder jobs)' : ''}${shark ? `  ·  ${shark}` : ''}`, 11, run.debt ? '#ff6b6b' : hot ? '#ff9f43' : '#7c8491').setOrigin(1, 0);
+      }
     });
   }
 
@@ -266,7 +281,11 @@ export class HubScene extends WalkScene {
       ({ board: () => this.drawBoard(), clinic: () => this.drawClinic(), notes: () => this.drawNotes(), who: () => this.drawWho(), rent: () => this.drawRent(), story: () => this.drawStory() })[p]();
       const hint =
         p === 'board'
-          ? '1-3 or click to take a contract  ·  E / Esc to step away'
+          ? this.run.campaign
+            ? this.run.board.length
+              ? 'Enter or click the card to take the job  ·  E / Esc to step away'
+              : 'E / Esc to step away'
+            : '1-3 or click to take a contract  ·  E / Esc to step away'
           : p === 'who'
             ? '1-2 or click: whose kit  ·  E / Esc to step away'
             : p === 'story' && this.reading.length
@@ -307,64 +326,98 @@ export class HubScene extends WalkScene {
     const gap = 17;
     const x0 = (W - (cw * 3 + gap * 2)) / 2;
     this.panelBox(x0 - 16, 88, cw * 3 + gap * 2 + 32, 286);
+    if (run.campaign) return this.drawStoryBoard(x0, cw * 3 + gap * 2, cw);
     this.heading(x0, 100, "TODAY'S CONTRACTS");
     text(x0 + 210, 100, '(one per day)', 12, '#5f6672');
-    if (run.campaign) {
-      // What the story job is, or when the next one comes.
-      const job = run.board.find((c) => c.story)?.story;
-      const line = job ? `STORY: ${JOB_BY_ID[job].card}` : storyStatus(run.campaign, run.day);
-      this.fitText(text(x0 + cw * 3 + gap * 2, 101, line, 11, '#ffd34d').setOrigin(1, 0), cw * 3 + gap * 2 - 330);
-    }
-    run.board.forEach((c, i) => {
-      const x = x0 + i * (cw + gap);
-      const y = 128;
-      const story = c.story ? JOB_BY_ID[c.story] : undefined;
-      if (story) this.add.rectangle(x + cw / 2, y + 105, cw + 6, 216).setStrokeStyle(2, 0xffd34d);
-      const card = uiBox(this, c.shark ? 'cardRed' : DIFF_CARD[c.seed.difficulty], x + cw / 2, y + 105, cw, 210, UI.card).setInteractive({ useHandCursor: true });
-      const type = missionType(c.seed.mission);
-      text(x + 14, y + 5, c.shark ? `${i + 1}  THE SHARK'S JOB` : story ? `${i + 1}  STORY · CHAPTER ${story.chapter}` : `${i + 1}`, 12, story ? '#ffd34d' : '#d8dde6');
-      text(x + 14, y + 30, story ? story.title : type.name, 18, story ? '#ffe08a' : '#ffffff');
-      const site = buildingFor(c.seed, runPlayers(run));
-      text(x + 14, y + 56, `${c.client} · ${site.typeName}`, 12, '#8b93a1');
-      if (story) text(x + 14, y + 71, type.name, 10, '#c9b26a');
-      else if (c.faction && c.target) {
-        const target = FACTION_BY_ID[c.target];
-        text(x + 14, y + 71, `${c.rival ? 'RIVAL JOB · ' : ''}against the ${target.short}`, 10, c.rival ? '#ff9f43' : '#7c8491');
-      }
-      if (c.seed.params.length) text(x + cw - 14, y + 5, c.seed.params.map((p) => MISSION_PARAMS[p]).join(' · '), 11, '#ffb870').setOrigin(1, 0);
-      text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
-      text(x + 14, y + 114, money(Math.round(c.fee * coopPayMul(runPlayers(run), CONFIG.coop.scaling))), 22, '#8fe388');
-      if (c.hazard) text(x + 14, y + 140, `incl. hazard pay +${Math.round(c.hazard * 100)}%`, 10, '#ffb74d');
-      text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
-      text(x + cw - 14, y + 184, `${site.size} site`, 11, '#8b93a1').setOrigin(1, 0);
-      // Recon: buy intel on this job before taking it.
-      const bought = run.recon[i] ?? [];
-      if (bought.includes('guards')) {
-        const intel = this.guardIntel(c.seed);
-        const step = intel.length > 4 ? 13 : 16;
-        intel.forEach((line, k) => this.fitText(text(x + 140, y + 86 + k * step, line, 11, k ? '#8b93a1' : '#d8dde6'), cw - 150));
-      }
-      RECON.forEach((r, k) => {
-        const have = bought.includes(r.id);
-        const bx = x + 14 + k * 130;
-        const by = y + 152;
-        const b = uiBox(this, 'chip', bx + 60, by + 9, 120, 20, have ? UI.chipDone : UI.chip);
-        text(bx + 60, by + 9, have ? `${r.name} ✓` : `${r.name} ${money(r.price)}`, 11, have ? '#8fe388' : '#d8dde6').setOrigin(0.5);
-        if (!have) {
-          b.setInteractive({ useHandCursor: true });
-          b.on('pointerdown', () => {
-            if (buyRecon(run, i, r.id, r.price).ok) {
-              sfx.cash();
-              this.refresh();
-            }
-          });
-        }
-      });
-      card.on('pointermove', () => this.selected !== i && this.select(i));
-      card.on('pointerdown', () => this.take(i));
-      this.cards.push(card);
-    });
+    run.board.forEach((c, i) => this.drawCard(c, i, x0 + i * (cw + gap), 128, cw));
     this.select(Math.min(this.selected, run.board.length - 1));
+  }
+
+  /**
+   * The campaign's board: the story job and nothing else, with its client's brief beside it. Before
+   * you call someone back there is no job, only the calls waiting at the desk.
+   */
+  private drawStoryBoard(x0: number, w: number, cw: number): void {
+    const run = this.run;
+    const c = run.campaign!;
+    const text = this.text.bind(this);
+    const n = chapterOf(c);
+    this.heading(x0, 100, "TODAY'S JOB");
+    this.fitText(text(x0 + w, 101, `CHAPTER ${n}: ${chapterTitle(n).toUpperCase()}`, 11, '#ffd34d').setOrigin(1, 0), w - 160);
+    const contract = run.board[0];
+    const job = contract?.story ? JOB_BY_ID[contract.story] : undefined;
+    if (!contract || !job) {
+      const line = needsChoice(c) ? 'Nobody has work for you until you call one of them back.' : storyStatus(c) || 'No work today.';
+      text(x0 + w / 2, 200, line, 15, '#e8ecf1').setOrigin(0.5);
+      if (needsChoice(c)) this.chip(x0 + w / 2, 250, 240, 'Go to the desk: three calls', true, () => this.openStory(), '#ffd34d');
+      this.select(0);
+      return;
+    }
+    this.drawCard(contract, 0, x0, 128, cw);
+    const bx = x0 + cw + 28;
+    const bw = w - cw - 28;
+    const who = SPEAKERS[job.client];
+    this.heading(bx, 130, who.name.toUpperCase(), 15, who.color);
+    text(bx, 150, job.card, 12, '#8b93a1');
+    this.add.text(bx, 176, `"${job.brief}"`, { fontFamily: 'monospace', fontSize: '13px', color: '#e8ecf1', wordWrap: { width: bw }, lineSpacing: 3 });
+    this.add.text(bx, 312, 'The story is the only work going. Fail and the day is lost, but the job is back tomorrow. Die and you start the chapter again.', {
+      fontFamily: 'monospace',
+      fontSize: '11px',
+      color: '#7c8491',
+      wordWrap: { width: bw },
+    });
+    this.select(0);
+  }
+
+  /** One contract card, with its recon chips. */
+  private drawCard(c: Contract, i: number, x: number, y: number, cw: number): void {
+    const run = this.run;
+    const text = this.text.bind(this);
+    const story = c.story ? JOB_BY_ID[c.story] : undefined;
+    if (story) this.add.rectangle(x + cw / 2, y + 105, cw + 6, 216).setStrokeStyle(2, 0xffd34d);
+    const card = uiBox(this, c.shark ? 'cardRed' : DIFF_CARD[c.seed.difficulty], x + cw / 2, y + 105, cw, 210, UI.card).setInteractive({ useHandCursor: true });
+    const type = missionType(c.seed.mission);
+    text(x + 14, y + 5, c.shark ? `${i + 1}  THE SHARK'S JOB` : story ? `${i + 1}  STORY · CHAPTER ${story.chapter}` : `${i + 1}`, 12, story ? '#ffd34d' : '#d8dde6');
+    text(x + 14, y + 30, story ? story.title : type.name, 18, story ? '#ffe08a' : '#ffffff');
+    const site = buildingFor(c.seed, runPlayers(run));
+    text(x + 14, y + 56, `${c.client} · ${site.typeName}`, 12, '#8b93a1');
+    if (story) text(x + 14, y + 71, type.name, 10, '#c9b26a');
+    else if (c.faction && c.target) {
+      const target = FACTION_BY_ID[c.target];
+      text(x + 14, y + 71, `${c.rival ? 'RIVAL JOB · ' : ''}against the ${target.short}`, 10, c.rival ? '#ff9f43' : '#7c8491');
+    }
+    if (c.seed.params.length) text(x + cw - 14, y + 5, c.seed.params.map((p) => MISSION_PARAMS[p]).join(' · '), 11, '#ffb870').setOrigin(1, 0);
+    text(x + 14, y + 86, DIFFICULTIES[c.seed.difficulty], 15, DIFF_COLOR[c.seed.difficulty]);
+    text(x + 14, y + 114, money(Math.round(c.fee * coopPayMul(runPlayers(run), CONFIG.coop.scaling))), 22, '#8fe388');
+    if (c.hazard) text(x + 14, y + 140, `incl. hazard pay +${Math.round(c.hazard * 100)}%`, 10, '#ffb74d');
+    text(x + 14, y + 184, formatSeed(c.seed), 11, '#5f6672');
+    text(x + cw - 14, y + 184, `${site.size} site`, 11, '#8b93a1').setOrigin(1, 0);
+    // Recon: buy intel on this job before taking it.
+    const bought = run.recon[i] ?? [];
+    if (bought.includes('guards')) {
+      const intel = this.guardIntel(c.seed);
+      const step = intel.length > 4 ? 13 : 16;
+      intel.forEach((line, k) => this.fitText(text(x + 140, y + 86 + k * step, line, 11, k ? '#8b93a1' : '#d8dde6'), cw - 150));
+    }
+    RECON.forEach((r, k) => {
+      const have = bought.includes(r.id);
+      const bx = x + 14 + k * 130;
+      const by = y + 152;
+      const b = uiBox(this, 'chip', bx + 60, by + 9, 120, 20, have ? UI.chipDone : UI.chip);
+      text(bx + 60, by + 9, have ? `${r.name} ✓` : `${r.name} ${money(r.price)}`, 11, have ? '#8fe388' : '#d8dde6').setOrigin(0.5);
+      if (!have) {
+        b.setInteractive({ useHandCursor: true });
+        b.on('pointerdown', () => {
+          if (buyRecon(run, i, r.id, r.price).ok) {
+            sfx.cash();
+            this.refresh();
+          }
+        });
+      }
+    });
+    card.on('pointermove', () => this.selected !== i && this.select(i));
+    card.on('pointerdown', () => this.take(i));
+    this.cards.push(card);
   }
 
   private drawClinic(): void {
@@ -408,8 +461,14 @@ export class HubScene extends WalkScene {
     // Recent events and your best.
     this.heading(x0 + 18, 116, 'RECENTLY');
     run.log.slice(-10).forEach((line, i, all) => text(x0 + 18, 138 + i * 18, line.length > 44 ? line.slice(0, 43) + '…' : line, 12, i === all.length - 1 ? '#d8dde6' : '#7c8491'));
-    const best = loadBest();
-    text(x0 + 18, 372, best ? `Best: ${best.days} days` : 'Best: none yet', 12, '#7c8491');
+    if (run.campaign) {
+      // The survival best means nothing here: the campaign's own record instead.
+      const done = loadCampaignDone();
+      text(x0 + 18, 372, `Final Notice  ·  endings found ${done.endings.length} of ${PATHS.length}${done.bestDays ? `  ·  fastest ${done.bestDays} days` : ''}`, 12, '#7c8491');
+    } else {
+      const best = loadBest();
+      text(x0 + 18, 372, best ? `Best: ${best.days} days` : 'Best: none yet', 12, '#7c8491');
+    }
 
     // Reputation: Fear .. Professionalism.
     const rep = run.morality ?? 0;
@@ -485,16 +544,14 @@ export class HubScene extends WalkScene {
     else this.closePanel();
   }
 
-  /** Call one of them back (1-3). Puts that side's job on today's board if it is time. */
+  /** Call one of them back (1-3). Puts that side's job on today's board. */
   private choose(i: number): void {
     const c = this.run.campaign;
     const o = CHOICES[i];
     if (!c || !o || !this.choicePage() || !choosePath(c, o.path)) return;
-    const before = this.run.board.findIndex((k) => k.story);
-    this.run.board = withStoryJob(this.run, this.run.board, cfgFor(this.run), payMul);
-    const at = this.run.board.findIndex((k) => k.story);
-    if (at >= 0 && at !== before) delete this.run.recon[at]; // recon was for the job that was there
-    saveRun(this.run);
+    this.run.board = storyBoard(this.run, cfgFor(this.run), payMul);
+    this.run.recon = {};
+    saveRun(this.run); // the start of the next chapter: a retry comes back to after the call
     sfx.ui();
     this.reading = [...c.inbox];
     this.page = 0;
@@ -533,27 +590,32 @@ export class HubScene extends WalkScene {
       } else text(x0 + w - 24, 392, 'Enter: next', 11, '#8b93a1').setOrigin(1, 0);
       return;
     }
-    // Nothing new: where the story stands.
+    // Nothing new: where the story stands, and every chapter so far to read again.
     const n = chapterOf(c);
     this.panelBox(x0, 96, w, 318);
-    this.heading(x0 + 24, 110, `FINAL NOTICE  ·  CHAPTER ${n}: ${chapterTitle(n).toUpperCase()}`, 15, '#ffd34d');
+    this.heading(x0 + 24, 110, `CHAPTER ${n}: ${chapterTitle(n).toUpperCase()}`, 15, '#ffd34d');
     this.add.text(x0 + 24, 138, CHAPTERS[n - 1]?.line ?? '', { fontFamily: 'monospace', fontSize: '12px', color: '#8b93a1', wordWrap: { width: w - 48 } });
-    this.fitText(text(x0 + 24, 184, storyStatus(c, this.run.day), 13, '#e8ecf1'), w - 48);
+    this.fitText(text(x0 + 24, 180, storyStatus(c), 13, needsChoice(c) ? '#ffd34d' : '#e8ecf1'), w - 48);
     CHAPTERS.forEach((ch, k) => {
+      const y = 222 + k * 28;
       const state = ch.n < n ? 'done' : ch.n === n ? 'now' : '';
-      text(x0 + 24, 216 + k * 20, `${ch.n}. ${ch.title}`, 12, state === 'now' ? '#ffffff' : state ? '#8fe388' : '#5f6672');
-      if (state) text(x0 + 220, 216 + k * 20, state === 'now' ? 'now' : 'done', 11, state === 'now' ? '#ffd34d' : '#6fdc6f');
+      text(x0 + 24, y - 7, `${ch.n}. ${ch.title}`, 12, state === 'now' ? '#ffffff' : state ? '#8fe388' : '#5f6672');
+      if (state) text(x0 + 200, y - 6, state === 'now' ? 'now' : 'done', 11, state === 'now' ? '#ffd34d' : '#6fdc6f');
+      const beats = chapterBeats(c, ch.n);
+      if (beats.length) this.chip(x0 + 310, y, 120, 'Read again', true, () => this.replayBeats(beats));
     });
-    if (c.path) text(x0 + 300, 216, `You called back: ${SPEAKERS[CHOICES.find((o) => o.path === c.path)!.who].name}`, 12, '#d8dde6');
-    const from = c.read.lastIndexOf(`ch${n}`);
-    const again = from >= 0 ? c.read.slice(from) : c.read.slice(-3);
-    this.chip(x0 + 130, 360, 220, "Read this chapter's messages", again.length > 0, () => {
-      this.reading = [...again];
-      this.page = 0;
-      this.replay = true;
-      this.openPanel('story');
-    });
-    this.chip(x0 + 370, 360, 220, 'Reputation and factions', true, () => this.openPanel('notes'));
+    if (c.path) text(x0 + 400, 215, `You called back:
+${SPEAKERS[CHOICES.find((o) => o.path === c.path)!.who].name}`, 12, '#d8dde6');
+    if (needsChoice(c) && c.inbox.includes('three-calls')) this.chip(x0 + 520, 222, 220, 'Answer the three calls', true, () => this.openStory(), '#ffd34d');
+    this.chip(x0 + w - 140, 384, 220, 'Reputation and factions', true, () => this.openPanel('notes'));
+  }
+
+  /** Read a chapter's messages again (nothing changes). */
+  private replayBeats(ids: string[]): void {
+    this.reading = [...ids];
+    this.page = 0;
+    this.replay = true;
+    this.openPanel('story');
   }
 
   /** A chip button: dim and dead when not `enabled`. */

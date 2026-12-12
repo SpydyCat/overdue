@@ -1,6 +1,6 @@
 # Overdue: Final Notice
 
-The story for the campaign mode. The campaign plays on the same days, rent and contract board as Survival, with one story job pinned to the board at a time. The full in-game text (letters, calls, briefs, endings) is in `src/data/campaign.ts`; this document is the outline it follows.
+The story for the campaign mode. The campaign plays on the same days and rent as Survival, but it is on rails: the contract board holds the story's next job and nothing else. The full in-game text (letters, calls, briefs, endings) is in `src/data/campaign.ts`; this document is the outline it follows.
 
 Names and places are placeholders. Change any of them in `src/data/campaign.ts` and the game follows.
 
@@ -112,10 +112,11 @@ A last line depends on your reputation: feared (people cross the street when the
 
 ## How it plays
 
-- The campaign uses the Survival rules: days, rent every three days, living costs, wounds, the workbench, the loan shark, heat and factions. Rent rises more gently than in Survival (25% a cycle instead of 33%).
-- Each story job sits in the first slot of the board, marked STORY, and pays 1.5 times a normal contract. The other slots are ordinary jobs for rent money.
-- Each story job has a first day it can appear, so the story keeps pace with the board's difficulty (Easy in the first days, Hard from day 7, Veteran from day 12). Before then the desk tells you who will call and when.
-- Failing a story job costs the day, as any failed job does, but the job comes back the next day.
-- Dying, eviction or the loan shark ends the campaign, but you can retry from the start of the chapter.
-- Messages arrive in the flat. They open on their own when you come home, and the desk keeps the story so far.
+- The campaign keeps the Survival rules that make the rent bite: days, rent every three days, living costs, wounds, the workbench, the loan shark and factions. Rent rises more gently than in Survival (25% a cycle instead of 33%).
+- It has far less freedom than Survival. The board holds one job each day, the story's next, and nothing else: no other contracts, no loan shark jobs and no heat. Story jobs pay 1.5 times a normal contract, and they are your only income.
+- With one job a day, the story runs Easy on days 1 and 2, Medium on days 3 and 4, Hard from day 5 and Veteran for the finale on day 8, within the limits Survival's board has on those days.
+- After the three calls there is no work at all until you call one of them back.
+- Failing a story job costs the day, with no pay and the rent still coming, and the job comes back the next day. Failing is what makes the rent hard.
+- Dying, eviction or the loan shark ends the campaign, but you can retry from the start of the chapter. Chapter 4 starts once you have made your call, so a retry never undoes it.
+- Messages arrive in the flat. They open on their own when you come home, and the desk keeps the story so far, a chapter at a time.
 - The campaign is for one player. Co-op and online stay in Survival and single maps.

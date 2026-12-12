@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { applyGrade } from '../ui/look';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_TYPES, type MissionCode } from '../data/missionTags';
+import { JOB_BY_ID } from '../data/campaign';
 import { scaleLabel } from '../logic/morale';
 import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
 import { retryChapter, type BestScore } from '../ui/runStore';
@@ -67,7 +68,7 @@ export class GameOverScene extends Phaser.Scene {
       lines.forEach((l, i) => t(left, 250 + i * 20, l, 13, '#d8dde6', 0));
       t(W - left, 250, 'LAST DAYS', 13, '#8b93a1', 1);
       history.slice(-6).forEach((d, i) => {
-        const name = MISSION_TYPES[d.mission as MissionCode]?.name ?? d.mission;
+        const name = (d.story && JOB_BY_ID[d.story]?.title) || (MISSION_TYPES[d.mission as MissionCode]?.name ?? d.mission);
         const diff = DIFFICULTIES[d.difficulty as keyof typeof DIFFICULTIES] ?? d.difficulty;
         t(W - left, 270 + i * 18, `Day ${d.day}: ${name} (${diff}) ${d.result}${d.payout ? ` ${money(d.payout)}` : ''}`, 12, RESULT_COLOR[d.result], 1);
       });

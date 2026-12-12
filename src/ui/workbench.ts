@@ -571,7 +571,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
          after ${L.maxLateDays} days late his men come for you.</p>
          <button data-repay="all" ${wallet.cash < run.debt.owed ? 'disabled' : ''}>Repay all ${money(run.debt.owed)}</button>
          <button data-repay="100" ${wallet.cash < 100 ? 'disabled' : ''}>Repay $100</button>
-         <p class="muted">While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.</p>`
+         <p class="muted">${run.campaign ? 'He has no work for you: pay him back out of what the story jobs pay.' : 'While you owe him, one job on the board each day is his: harder, but most of its pay comes off the debt.'}</p>`
       : '<p class="muted">You owe nothing. Keep it that way if you can.</p>';
     const rent = rentAmount(run.rentCycle, cfgFor(run));
     const most = sharkWillLend(run, L, rent);

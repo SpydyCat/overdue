@@ -69,8 +69,6 @@ export interface StoryJob {
   faction?: string; // the client's faction, for standing
   target?: string; // whose people you hit
   seed: SeedInfo;
-  /** Not on the board before this day, so the story keeps pace with the board's difficulty. */
-  fromDay: number;
   card: string; // one line on the board card
   brief: string; // shown when the mission starts
   after: string[]; // beats queued when the job is done
@@ -90,7 +88,6 @@ export const STORY_JOBS: StoryJob[] = [
     client: 'marlow',
     faction: 'exchange',
     seed: seed('VYSPSF', 'ESY', 'NTLA'), // office, small
-    fromDay: 1,
     card: "Steal a hard drive from Meridian's lettings office",
     brief: "Meridian's lettings office on Pike Street. My client wants to know who is buying up Saint Agnes. The answer is on a hard drive in there. Bring it out.",
     after: ['drive-done'],
@@ -104,7 +101,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'exchange',
     target: 'lantern',
     seed: seed('HEJW4S', 'ESY', 'DSTYR'), // warehouse, small
-    fromDay: 2,
     card: 'Destroy the Syndicate stockpile by the rail yard',
     brief: 'Buildings on that list keep catching fire. The Lantern Syndicate does the lighting and Meridian pays. Their supply sits in a warehouse by the rail yard. Make it go away.',
     after: ['smoke-done', 'voss-call', 'ch2'],
@@ -119,7 +115,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'halberd',
     target: 'lantern',
     seed: seed('C82L4A', 'MDM', 'RSCU'), // motel, medium
-    fromDay: 4,
     card: "Rescue Meridian's accountant from the Bayview Motor Inn",
     brief: "Felix Hart, Meridian's accountant. The Ninth Street Crew grabbed him off the street and they're holding him at the Bayview Motor Inn. Halberd protects Meridian's people, and I'd rather not send a team. Get him to the car. Alive.",
     after: ['felix-done', 'dentist-call'],
@@ -132,7 +127,6 @@ export const STORY_JOBS: StoryJob[] = [
     client: 'dentist',
     faction: 'lantern',
     seed: seed('JYNVTR', 'MDM', 'SSNT'), // nightclub, medium
-    fromDay: 5,
     card: 'Kill Rook, who runs the Ninth Street door at Club Halcyon',
     brief: "Rook runs the Ninth Street Crew's door at Club Halcyon. He took Meridian's accountant without my blessing, and now Halberd is angry with all of us. Make an example of him.",
     after: ['rook-done', 'ch3', 'ivy-call'],
@@ -147,7 +141,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'exchange',
     target: 'halberd',
     seed: seed('9M8HCM', 'HRD', 'RSCU'), // hospital, medium
-    fromDay: 7,
     card: "Get Teo Alvarez out of St. Brigid's east wing",
     brief: "Halberd closed the east wing of St. Brigid's \"for renovation\". Teo is in there, guarded like a prisoner because he is one. Get him to the extraction alive.",
     after: ['teo-done'],
@@ -161,7 +154,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'exchange',
     target: 'halberd',
     seed: seed('4HDCJS', 'HRD', 'NTLB'), // casino, medium
-    fromDay: 8,
     card: "Steal Felix Hart's ledger from the Gilded Anchor",
     brief: "The Gilded Anchor. Felix Hart's second set of books is in the back. Every payment Meridian ever made. With it, nobody can pretend they didn't know. Bring me those documents.",
     after: ['ledger-done', 'three-calls'],
@@ -176,7 +168,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'halberd',
     target: 'lantern',
     seed: seed('MYLFG7', 'HRD', 'WPOT'), // docks, medium
-    fromDay: 10,
     card: 'Wipe out the Syndicate crew dug in at Pier 9',
     brief: "Pier 9. The Syndicate's enforcers are holed up with their stash. Nobody leaves. Halberd will tidy up after.",
     after: ['pier-done', 'ch5'],
@@ -191,7 +182,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'lantern',
     target: 'halberd',
     seed: seed('3S5CRK', 'HRD', 'DSTYR'), // compound, large
-    fromDay: 10,
     card: "Destroy Halberd's armory at the Fairmont compound",
     brief: "Halberd's armory, the compound in Fairmont. Every rifle they own sleeps there. Without it they are men in nice jackets. Wake the rifles up with fire.",
     after: ['armory-done', 'ch5'],
@@ -206,7 +196,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'exchange',
     target: 'halberd',
     seed: seed('NY6KS2', 'HRD', 'NTLC'), // office, large
-    fromDay: 10,
     card: 'Steal the finance director\'s laptop from Meridian Tower',
     brief: "Meridian Tower. The finance director's laptop has the transfer keys. Bring it out and the ledger stops being a story and becomes proof.",
     after: ['laptop-done', 'ch5'],
@@ -222,7 +211,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'halberd',
     target: 'lantern',
     seed: seed('5JZDF2', 'VTR', 'SSNT'), // cartel HQ, large (the smallest found: 24 guards)
-    fromDay: 12,
     card: 'Kill the Dentist in the Kiln',
     brief: 'The Kiln. The Dentist never leaves it. Go in and make sure he never does.',
     after: [],
@@ -238,7 +226,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'lantern',
     target: 'halberd',
     seed: seed('NX8NZ4', 'VTR', 'SSNT'), // ski lodge, large
-    fromDay: 12,
     card: 'Kill Mara Voss at Whitecap Lodge',
     brief: 'Whitecap Lodge. Mara Voss and her officers. Only she matters. Go and settle Harrow Pass.',
     after: [],
@@ -254,7 +241,6 @@ export const STORY_JOBS: StoryJob[] = [
     faction: 'exchange',
     target: 'halberd',
     seed: seed('WM3TWF', 'VTR', 'RSCU'), // political rally, large
-    fromDay: 12,
     card: "Get Ivy out from backstage at Crane's rally",
     brief: "Ivy is backstage at Crane's rally, under Halberd guard. She still has the ledger. Get her to the extraction, Sarge.",
     after: [],
@@ -266,7 +252,11 @@ export const STORY_JOBS: StoryJob[] = [
 
 export const JOB_BY_ID: Record<string, StoryJob> = Object.fromEntries(STORY_JOBS.map((j) => [j.id, j]));
 
-/** The story in order: one job per step; a step with a job per side waits for your call. */
+/**
+ * The story in order: one job per step, and the board offers nothing else. Step i is on the board
+ * from day i + 1 at the earliest (one job a day), so its difficulty must suit that day. A step with a
+ * job per side waits for your call.
+ */
 export const STORY_STEPS: (string | Record<PathId, string>)[] = [
   'drive',
   'smoke',
@@ -296,7 +286,7 @@ export const BEATS: Beat[] = [
       },
       {
         who: 'marlow',
-        text: "Heard you're back in the Bay, soldier. Heard you need work.\n\nI always need people who can walk into a building and walk out again. The board's on your wall. Mine's the job marked STORY.",
+        text: "Heard you're back in the Bay, soldier. Heard you need work.\n\nI always need people who can walk into a building and walk out again. I'll pin the job to the board on your wall. Do it right and there'll be another.",
       },
     ],
   },

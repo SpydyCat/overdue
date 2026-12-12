@@ -1,6 +1,6 @@
 // The campaign's progress: which story job is next, which messages wait to be read, which side you
 // took and how it ended. No Phaser and no storage. The words and jobs are in data/campaign.ts;
-// logic/run.ts puts the story job on the board and calls storyResult when one is played.
+// logic/run.ts makes the story job the only one on the board and calls storyResult when it is played.
 import {
   BEAT_BY_ID,
   CAMPAIGN_START,
@@ -8,6 +8,7 @@ import {
   CHOICES,
   EPILOGUE,
   JOB_BY_ID,
+  PATHS,
   SPEAKERS,
   STORY_STEPS,
   type PathId,
@@ -40,20 +41,20 @@ export function needsChoice(c: CampaignState): boolean {
   return !!s && typeof s !== 'string' && !c.path && !c.ending;
 }
 
-/** The chapter you are in (5 once the story is over). */
+/**
+ * The chapter you are in (5 once the story is over). Until you call someone back you are still in
+ * the chapter that ended with the three calls, so a retry of the next chapter never undoes the call.
+ */
 export function chapterOf(c: CampaignState): number {
-  const s = STORY_STEPS[Math.min(c.step, STORY_STEPS.length - 1)];
-  const id = typeof s === 'string' ? s : s[c.path ?? 'exchange'];
-  return JOB_BY_ID[id].chapter;
+  const i = Math.max(0, Math.min(c.step, STORY_STEPS.length - 1));
+  const s = STORY_STEPS[i];
+  if (typeof s === 'string') return JOB_BY_ID[s].chapter;
+  if (c.path) return JOB_BY_ID[s[c.path]].chapter;
+  const before = STORY_STEPS[i - 1];
+  return typeof before === 'string' ? JOB_BY_ID[before].chapter : JOB_BY_ID[s[PATHS[0]]].chapter;
 }
 
 export const chapterTitle = (n: number): string => CHAPTERS[n - 1]?.title ?? '';
-
-/** The story job offered today, if it is time for it. */
-export function storyJobToday(c: CampaignState, day: number): StoryJob | null {
-  const j = stepJob(c);
-  return j && day >= j.fromDay ? j : null;
-}
 
 function queue(c: CampaignState, ids: readonly string[]): void {
   for (const id of ids) if (BEAT_BY_ID[id] && !c.inbox.includes(id) && !c.read.includes(id)) c.inbox.push(id);
@@ -106,14 +107,24 @@ export function beatPages(id: string): { title: string; pages: { who: keyof type
 }
 
 /** One line on what to do next in the story. */
-export function storyStatus(c: CampaignState, day: number): string {
+export function storyStatus(c: CampaignState): string {
   if (c.ending) return 'The story is over.';
-  if (needsChoice(c)) return 'Three people want the ledger. Call one of them back (the desk).';
+  if (needsChoice(c)) return 'Three people want the ledger. Call one of them back at the desk: nobody has work for you until you do.';
   const j = stepJob(c);
   if (!j) return '';
-  const who = SPEAKERS[j.client].name;
-  if (day < j.fromDay) return `${who} will have work for you on day ${j.fromDay}. Take other jobs for the rent.`;
-  return `Story: "${j.title}" for ${who} is on the board.`;
+  return `"${j.title}" for ${SPEAKERS[j.client].name} is on the board.`;
+}
+
+/**
+ * The messages you have read in chapter `n`, in the order you read them: from its chapter card to
+ * the next one (chapter 1 also has what came before its card, the letter under the door).
+ */
+export function chapterBeats(c: CampaignState, n: number): string[] {
+  const at = (k: number) => c.read.indexOf(`ch${k}`);
+  const from = n === 1 ? 0 : at(n);
+  if (from < 0) return [];
+  const next = c.read.findIndex((id, i) => i > from && /^ch\d+$/.test(id) && Number(id.slice(2)) > n);
+  return c.read.slice(from, next < 0 ? undefined : next);
 }
 
 /** The ending's last line, by reputation. */
@@ -126,5 +137,20 @@ export function epilogueLine(reputation: number): string {
 /** Check a saved campaign looks right (old or hand-edited saves). */
 export function isCampaignState(x: unknown): x is CampaignState {
   const c = x as CampaignState;
-  return !!c && typeof c.step === 'number' && Array.isArray(c.inbox) && Array.isArray(c.read);
+  return !!c && Number.isInteger(c.step) && c.step >= 0 && Array.isArray(c.inbox) && Array.isArray(c.read);
+}
+
+/**
+ * Tidy a saved campaign: drop messages the game no longer has (so the inbox can never stick on one
+ * it cannot show), and a side or ending that is not one of ours.
+ */
+export function repairCampaign(c: CampaignState): CampaignState {
+  c.inbox = c.inbox.filter((id) => typeof id === 'string' && beatPages(id) !== null);
+  c.read = c.read.filter((id) => typeof id === 'string' && !!BEAT_BY_ID[id]);
+  c.path = PATHS.includes(c.path as PathId) ? c.path : null;
+  c.ending = PATHS.includes(c.ending as PathId) ? c.ending : null;
+  c.step = Math.min(c.step, STORY_STEPS.length);
+  // Waiting for your call: the three calls must be there to answer, or the story could never go on.
+  if (needsChoice(c) && !c.inbox.includes('three-calls')) c.inbox.push('three-calls');
+  return c;
 }
