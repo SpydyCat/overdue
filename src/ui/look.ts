@@ -264,6 +264,15 @@ export class LightMap {
   }
 
   /** A light that fades out over `ms` (a shot, a blast). Radius in px. */
+  /** Take the light map down (the power went out mid-mission). */
+  destroy(): void {
+    this.rt.destroy();
+    this.base.destroy();
+    this.glow.destroy();
+    this.beam.destroy();
+    this.flashes = [];
+  }
+
   flash(pos: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
     this.flashes.push({ pos: { ...pos }, radius, alpha, color, ms, left: ms });
   }

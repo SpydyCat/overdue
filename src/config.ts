@@ -544,8 +544,19 @@ export const CONFIG = {
     upkeepPerWound: 8, // painkillers per untreated wound point, per day
   },
 
-  /** The campaign, "Final Notice" (data/campaign.ts): the run rules above, with these changes. */
+  /** The campaign, "Hoshea" (data/campaign.ts): the run rules above, with these changes. */
   campaign: {
+    /** The Fear vs Mercy scale (-100 Fear .. +100 Mercy) in the story. */
+    bandAt: 20, // messages have a Fear version at Fear 20 or more, a Mercy version at Mercy 20 or more
+    renameAt: 60, // the first time a story job leaves the scale at Fear 60 or more, Baal renames him Joshua
+    finaleAt: 60, // at Fear 60 Joshua kills Baal, at Mercy 60 Hoshea spares him; in between, you choose
+    /** Story levels (hand-built maps, data/levels.ts). */
+    reachRadius: 2.2, // tiles from Baal at which the finale's scene plays
+    fuseSeconds: 2.5, // hold E on a fuse box or generator to cut the power
+    lockerSeconds: 1.5, // hold E on a gun locker or armory rack to refill your ammo
+    sleeperWake: 0.6, // a loud noise reaching a sleeping guard wakes him this many s later
+    sleeperHearing: 0.5, // a sleeper hears a noise within this share of its radius (they sleep deeply)
+    momentRadius: 3, // tiles from a level's ! mark at which its line comes up
     storyPayMul: 1.5, // story jobs pay this many times a normal contract (they are the campaign's only work)
     /**
      * No rent day, rent night or living costs: this share of every job's pay goes to the rent the

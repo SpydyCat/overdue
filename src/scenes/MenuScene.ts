@@ -5,8 +5,8 @@ import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
 import { cfgFor, continueRun, loadBest, loadCampaignDone, loadCheckpoint, loadRun, payMul, peekRun, retryChapter, startCampaign, startDailyRun, startNewRun, today, useSlot } from '../ui/runStore';
-import { chapterOf, chapterTitle } from '../logic/campaign';
-import { PATHS } from '../data/campaign';
+import { chapterOf, chapterTitle, nameOf } from '../logic/campaign';
+import { ENDING_IDS } from '../data/campaign';
 import { account, logOut, onAccountChange, onSavesReplaced, syncStatus, type SyncStatus } from '../ui/account';
 import { openAccountPrompt, type AccountMode } from '../ui/accountPrompt';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
@@ -83,15 +83,16 @@ export class MenuScene extends Phaser.Scene {
     const done = loadCampaignDone();
     const checkpoint = loadCheckpoint();
     const campLine = (r: NonNullable<typeof camp>) => {
+      // The save slot carries his name: Hoshea, or Joshua once Baal has renamed him.
       const n = chapterOf(r.campaign!);
-      return `Chapter ${n}: ${chapterTitle(n)}  ·  day ${r.day}  ·  $${r.cash.toLocaleString('en-US')}`;
+      return `${nameOf(r.campaign)}  ·  chapter ${n}: ${chapterTitle(n)}  ·  day ${r.day}  ·  $${r.cash.toLocaleString('en-US')}`;
     };
     const continueCampaign: MenuItem[] = camp?.campaign ? [{ label: 'Continue campaign', detail: campLine(camp), action: () => this.continueCampaign() }] : [];
     const campaignItems: MenuItem[] = [
       ...continueCampaign,
       {
         label: 'New campaign',
-        detail: `Final Notice: five chapters, three endings${done.bestDays ? `  ·  fastest ${done.bestDays} days` : ''}${camp ? '  ·  ends the campaign in progress' : ''}`,
+        detail: `Hoshea: four chapters, ten jobs, two endings${done.bestDays ? `  ·  fastest ${done.bestDays} days` : ''}${camp ? '  ·  ends the campaign in progress' : ''}`,
         action: () => this.newCampaign(),
       },
       ...(checkpoint?.campaign
@@ -130,10 +131,10 @@ export class MenuScene extends Phaser.Scene {
         detail: (() => {
           const extra = [
             ...(!camp && checkpoint?.campaign ? [`retry chapter ${chapterOf(checkpoint.campaign)}`] : []),
-            ...(done.endings.length ? [`endings ${done.endings.length}/${PATHS.length}`] : []),
+            ...(done.endings.length ? [`endings ${done.endings.length}/${ENDING_IDS.length}`] : []),
           ];
           // Short when there is more to say, so the line stays on the button.
-          return extra.length ? ['Final Notice', ...extra].join('  ·  ') : 'Final Notice: the story mode';
+          return extra.length ? ['Hoshea', ...extra].join('  ·  ') : 'Hoshea: the story mode';
         })(),
         action: () => this.scene.restart({ sub: 'campaign' }),
       },

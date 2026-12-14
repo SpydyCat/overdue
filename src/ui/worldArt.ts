@@ -69,6 +69,8 @@ export interface WorldArt {
   props: Phaser.Tilemaps.TilemapLayer; // furniture and cover: lit like the floor
   sprites: Phaser.GameObjects.Image[]; // cars, which do not fit the tile grid
   shadows: Phaser.GameObjects.Graphics;
+  /** Glass, fences and bars on hand-built maps (see-through, so not wall tiles). */
+  glass: Phaser.GameObjects.Graphics;
 }
 
 /** Optional swaps: another texture for the desert sheet, other ground tiles. */
@@ -122,7 +124,9 @@ export function buildWorldArt(
     return i >= 0 ? b.rooms[i].prefab : null;
   };
   const ch = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H ? rows[y][x] : ',');
-  const outdoor = (c: string) => c === ',' || c === '%' || c === 'P' || c === 'X';
+  const outdoor = (c: string) => c === ',' || c === '%' || c === 'P' || c === 'X' || c === '_' || c === '~' || c === ':';
+  // Hand-built maps: paving, water, glass and fences, and furniture marked apart from walls.
+  const glass = scene.add.graphics().setDepth(4).setMask(mask);
   const wallRefs = WALL[b.type] ?? WALL_DEFAULT;
   const doneCover = new Set<number>();
   const pairedLeft = new Set<number>();
@@ -156,12 +160,33 @@ export function buildWorldArt(
       const prefab = prefabAt(x, y);
       // Floor under everything (furniture and cover are drawn over it with transparency).
       const ground = siteArt ? (paved(x, y) ? [siteArt.asphalt] : siteArt.ground) : (opts.ground ?? GROUND);
-      const floorRefs = outdoor(c) ? ground : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
+      const floorRefs = c === '_' ? [SITE_ART.lot.asphalt] : outdoor(c) ? ground : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
       floor.putTileAt(gid(pick(floorRefs, r)), x, y);
       const ri = road ? roadIndex(road, W, H, x, y) : -1;
       if (ri >= 0 && c !== '#') putRoad(decals, ri, x, y);
       if (siteArt && outdoor(c) && c !== '%' && (ri >= 0 || paved(x, y)) && hash(code, 31337, x, y) < 0.012) pl.putTileAt(gid(OIL), x, y);
 
+      if (c === '~') {
+        wl.putTileAt(gid(WATER), x, y);
+        continue;
+      }
+      if (c === ':' || c === ';') {
+        // A fence outdoors, glass or bars indoors: a thin see-through line along the run.
+        const across = ch(x - 1, y) === c || ch(x + 1, y) === c || !(ch(x, y - 1) === c || ch(x, y + 1) === c);
+        glass.fillStyle(c === ':' ? 0x9aa5b1 : 0x9fd8ff, c === ':' ? 0.55 : 0.4);
+        if (across) glass.fillRect(x * ts, y * ts + ts * 0.4, ts, ts * 0.2);
+        else glass.fillRect(x * ts + ts * 0.4, y * ts, ts * 0.2, ts);
+        continue;
+      }
+      if (c === '=') {
+        const k = y * W + x;
+        if (pairedLeft.has(k - 1)) pl.putTileAt(gid(FURNITURE_DEFAULT.pair![1]), x, y);
+        else if (FURNITURE_DEFAULT.pair && ch(x + 1, y) === '=') {
+          pl.putTileAt(gid(FURNITURE_DEFAULT.pair[0]), x, y);
+          pairedLeft.add(k);
+        } else pl.putTileAt(gid(pick(FURNITURE_DEFAULT.single, r)), x, y);
+        continue;
+      }
       if (c === '#') {
         if (site?.water && !inBuilding(x, y)) {
           // Water round a highway site; the bridge's edge where the highway is.
@@ -275,7 +300,7 @@ export function buildWorldArt(
   };
   for (const w of walls) if (!isWater(w)) shadows.fillRect(w.x + 5, w.y + 7, w.w, w.h);
   wl.setTint(0xb4aeaa); // walls a shade darker than the sheet
-  return { floor, decals, walls: wl, props: pl, sprites, shadows };
+  return { floor, decals, walls: wl, props: pl, sprites, shadows, glass };
 }
 
 /**
@@ -308,6 +333,15 @@ export function staticLights(b: Building, code: string, walls: Rect[], isFloor: 
     const poly = visionPolygon(best, 0, { fov: Math.PI * 2, range: radius, nearRadius: radius, rayStep: (2 * Math.PI) / 180 }, walls);
     lights.push({ pos: best, radius, color, poly });
   };
+  // A hand-built map says where its lights are.
+  if (b.lamps) {
+    for (const l of b.lamps) {
+      const at = [(l.x + 0.5) * ts, (l.y + 0.5) * ts] as const;
+      if (l.street) add(at[0], at[1], L.streetLampRadius * ts, L.streetLamp);
+      else add(at[0], at[1], Math.hypot(cellW, cellH) * 0.5 * ts * L.lampRadius, L.lamp);
+    }
+    return lights;
+  }
   for (const r of b.rooms) {
     if (hash(code, 7919, r.id) < L.darkRoomChance) continue; // lights out in this room
     for (let cy = 0; cy < r.h; cy++) {

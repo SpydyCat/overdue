@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
-import { buildingFor } from '../buildingFor';
+import { buildingFor, isStoryCode, storyBuilding } from '../buildingFor';
+import { LEVEL_BY_PLAN } from '../data/levels';
+import { roomAt, type LevelSpec, type Moments, type StoryMap } from '../logic/plan';
+import { fillName, finaleDecider, jobBrief } from '../logic/campaign';
 import type { Building } from '../logic/building';
 import { armorZone, CONFIG } from '../config';
 import { GADGET } from '../data/gadgets';
@@ -19,7 +22,7 @@ import { SLOT_LABEL, WEAPON_SLOTS, computeStats, recipeBuild, starterBuild, weig
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { cfgFor, continueRun, loadRun, payMul } from '../ui/runStore';
-import { JOB_BY_ID, SPEAKERS } from '../data/campaign';
+import { FINALE, JOB_BY_ID, SPEAKERS } from '../data/campaign';
 import { abandonMission, finishMission, kitOf, modifierBonus, splitPay, woundsOf, type RunState } from '../logic/run';
 import {
   guardCanSee,
@@ -116,7 +119,7 @@ import { preloadUi, uiBox } from '../ui/uiKit';
 /** Objects at or above this depth are HUD: drawn by a second camera, without the screen filters. */
 const HUD_DEPTH = 986;
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
-import { noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
+import { applyShift, noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
 export type Palette = { chest: number; stomach: number; arm: number; leg: number; head: number };
 
@@ -694,6 +697,25 @@ export class GameScene extends Phaser.Scene {
   protected knockedDown = new Set<Character>(); // enemies you have knocked down at some point
   protected mourned = new Set<Character>(); // deaths already witnessed
   protected tiedFrom = new Map<Character, 'surrender' | 'down'>();
+  // ---- story levels (hand-built maps: logic/plan.ts, data/levels.ts)
+  protected storyMap: StoryMap | null = null;
+  protected level: LevelSpec | null = null;
+  protected joshua = false; // the campaign calls him Joshua
+  protected sleepers = new Set<Character>(); // asleep in their bunks since the start (not knocked out)
+  protected passive = new Set<Guard>(); // let you be while you look like a customer
+  protected provoked = false; // you gave the passive guards a reason
+  protected truce = false; // Baal spared: nobody raises a gun on the way out
+  protected fuseCut = false;
+  protected momentsDone = new Set<string>();
+  protected barked = new Set<Guard>();
+  protected startReserve = new Map<GunState, number>(); // ammo at the start, what a gun locker fills back to
+  protected baal: EnemyView | null = null;
+  protected baalReached = false;
+  protected storyEnd: 'killed' | 'spared' | null = null;
+  protected storyLineText: Phaser.GameObjects.Text | null = null;
+  protected sceneObjs: Phaser.GameObjects.GameObject[] = [];
+  protected sceneOpen = false;
+  protected sceneKeys: ((ev: KeyboardEvent) => void) | null = null;
   /** Bodies guards have found or will never find (stashed), and who is waking whom. */
   protected evidence: EvidenceState = newEvidence();
   /** Closets a body can be stashed in (pixel centres). */
@@ -871,6 +893,7 @@ export class GameScene extends Phaser.Scene {
       ballistics: CONFIG.ballistics,
     };
     const building = this.makeBuilding();
+    this.resetStory(building);
     this.objectiveRoomRect = null;
     const r = building.rooms[building.objectiveRoom];
     if (r) {
@@ -957,12 +980,16 @@ export class GameScene extends Phaser.Scene {
     this.setupLook(building);
     this.setDebug(this.debugVisible);
     this.showBriefing();
+    this.setupStory();
     if (this.online) this.setupOnline();
   }
 
   /** The map to play on. */
   protected makeBuilding(): Building {
-    return this.mode === 'range' ? rangeBuilding() : buildingFor(this.seed, this.players.length);
+    if (this.mode === 'range') return rangeBuilding();
+    // A story level: its hand-built map, from the start the job was taken with (job 10 has two).
+    if (isStoryCode(this.seed.base)) return storyBuilding(this.seed.base, this.mode === 'run' ? (loadRun()?.active?.start ?? 'P') : 'P');
+    return buildingFor(this.seed, this.players.length);
   }
 
   /** World art for the whole map. */
@@ -970,9 +997,9 @@ export class GameScene extends Phaser.Scene {
     buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6);
   }
 
-  /** Walls that get physics bodies up front. */
+  /** Walls that get physics bodies up front (glass and water too: they block movement). */
   protected staticWalls(): Rect[] {
-    return this.room.walls;
+    return this.room.solid;
   }
 
   /** The painted light map covers the whole map; the range goes without. */
@@ -1000,40 +1027,50 @@ export class GameScene extends Phaser.Scene {
     const params = this.seed.params;
     this.fxGfx = this.add.graphics().setDepth(985);
     if (params.includes('TIME')) this.timeLeft = CONFIG.modifiers.time.base + CONFIG.modifiers.time.perRoom * rooms;
-    if (params.includes('BLKT')) {
-      // The power is out: the cameras are dead, and a marksman's laser shows in the dark.
-      for (const c of this.cams) breakCamera(c);
-      this.laserGfx.setDepth(981);
-      // Guards see less far in the dark; each gets its own copy of their type to change.
-      // Guards carry flashlights: far sight along the beam, very little outside it.
-      const fl = CONFIG.modifiers.blackout.guardFlashlight;
-      for (const e of this.enemies) {
-        if (e.guard.type.melee) continue; // dogs carry no torch, and need none
-        e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
-        e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
-      }
-      this.darkRT = this.add.renderTexture(0, 0, CONFIG.view.width, CONFIG.view.height).setOrigin(0).setScrollFactor(0).setDepth(980);
-      this.lightBrush = this.make.graphics({}, false);
-      this.beamBrush = this.make.graphics({}, false);
-      this.sightBrush = this.make.graphics({}, false);
-      const { width: vw, height: vh } = CONFIG.view;
-      this.beamRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
-      this.unseenRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
-    }
+    if (params.includes('BLKT')) this.startBlackout();
     if (params.includes('RAIN')) this.rainGfx = this.add.graphics().setScrollFactor(0).setDepth(979);
     setLoop('ambience', params.includes('RAIN') ? 'rain' : null);
     this.events.once('shutdown', stopAllLoops);
+  }
+
+  /** The power goes out (a contract's blackout, or a fuse box cut mid-mission). */
+  protected startBlackout(): void {
+    // The power is out: the cameras are dead, and a marksman's laser shows in the dark.
+    for (const c of this.cams) breakCamera(c);
+    this.laserGfx.setDepth(981);
+    // Guards see less far in the dark; each gets its own copy of their type to change.
+    // Guards carry flashlights: far sight along the beam, very little outside it.
+    const fl = CONFIG.modifiers.blackout.guardFlashlight;
+    for (const e of this.enemies) {
+      if (e.guard.type.melee) continue; // dogs carry no torch, and need none
+      e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
+      e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
+    }
+    this.darkRT = this.add.renderTexture(0, 0, CONFIG.view.width, CONFIG.view.height).setOrigin(0).setScrollFactor(0).setDepth(980);
+    this.lightBrush = this.make.graphics({}, false);
+    this.beamBrush = this.make.graphics({}, false);
+    this.sightBrush = this.make.graphics({}, false);
+    const { width: vw, height: vh } = CONFIG.view;
+    this.beamRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
+    this.unseenRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
+    // Mid-mission: the room lights go out with it.
+    if (this.lightMap) {
+      this.lightMap.destroy();
+      this.lightMap = null;
+    }
   }
 
   protected showBriefing(): void {
     // A campaign story job: the client's brief first, then the usual objective line.
     const storyId = this.mode === 'run' ? loadRun()?.active?.story : undefined;
     const job = storyId ? JOB_BY_ID[storyId] : undefined;
-    const story = job ? `STORY  ·  CHAPTER ${job.chapter}: ${job.title.toUpperCase()}\n${SPEAKERS[job.client].name}: "${job.brief}"\n\n` : '';
+    const camp = job ? loadRun()?.campaign : null;
+    const words = job ? (job.client === 'nobody' ? jobBrief(camp, job) : `${SPEAKERS[job.client].name}: "${jobBrief(camp, job)}"`) : '';
+    const story = job ? `${job.epilogue ? 'EPILOGUE' : `JOB ${job.n}`}  ·  ${job.title.toUpperCase()}\n${words}\n\n` : '';
     const title =
       this.mode === 'range'
         ? 'FIRING RANGE\nTab: build your weapons (every part free) and save presets'
-        : `${story}${missionType(this.seed.mission).name.toUpperCase()}\n${brief(this.mission)}` +
+        : `${story}${missionType(this.seed.mission).name.toUpperCase()}\n${this.level?.lockdown ? 'Nobody else on the floor walks out: kill them all, then take the stairwell.' : brief(this.mission)}` +
           (this.doors.some((d) => d.lock === 'security') ? '\nA security door guards the objective. One guard carries the keycard (cyan badge).' : '');
     const text = this.add
       .text(CONFIG.view.width / 2, 70, title, {
@@ -1237,7 +1274,7 @@ export class GameScene extends Phaser.Scene {
           this.enemies.filter((e) => e.guard !== shooter && e.guard.char.alive).map((e) => e.guard.char.pos),
           CONFIG.enemy.hitRadius + CONFIG.ai.friendlyFireMargin,
         ),
-      findPath: (from, to) => findPath(this.room, this.room.walls, ts, from, to, clearance),
+      findPath: (from, to) => findPath(this.room, this.room.solid, ts, from, to, clearance),
       exitPoint: (from) => this.nearestExit(from),
       lightAt: (p) => this.lightLevel(p),
       findCover: (from, threat, radius) =>
@@ -1245,7 +1282,7 @@ export class GameScene extends Phaser.Scene {
           tileSize: ts,
           isFloor: (c, r) => c >= 0 && r >= 0 && c < this.room.cols && r < this.room.rows && !this.room.isWall(c, r),
           los: (a, b) => hasLineOfSight(a, b, this.blockers),
-          reachable: (a, b) => !!findPath(this.room, this.room.walls, ts, a, b, clearance),
+          reachable: (a, b) => !!findPath(this.room, this.room.solid, ts, a, b, clearance),
         }),
       randomFloorNear: (c, r) => {
         for (let i = 0; i < 20; i++) {
@@ -1254,7 +1291,7 @@ export class GameScene extends Phaser.Scene {
           const row = Math.floor(p.y / ts);
           if (this.room.isWall(col, row)) continue;
           const centre = { x: (col + 0.5) * ts, y: (row + 0.5) * ts };
-          if (findPath(this.room, this.room.walls, ts, c, centre, clearance)) return centre;
+          if (findPath(this.room, this.room.solid, ts, c, centre, clearance)) return centre;
         }
         return null;
       },
@@ -1420,6 +1457,12 @@ export class GameScene extends Phaser.Scene {
       }
       if (role?.scale) e.view.setScale(role.scale);
       if (spawn.keycard) this.giveKeycard(e);
+      // Story levels: asleep in a bunk until a loud noise; or a bouncer who lets customers be.
+      if (spawn.asleep) {
+        e.guard.char.downFor = 1e6;
+        this.sleepers.add(e.guard.char);
+      }
+      if (spawn.passive) this.passive.add(e.guard);
     });
   }
 
@@ -2333,6 +2376,8 @@ export class GameScene extends Phaser.Scene {
         aborted: this.aborted, usedRevive: this.players[0].usedRevive,
         wounds: carry(this.players[0].char),
         heat: this.missionHeat(),
+        alarm: m.alarmRaised,
+        ...(this.storyEnd ? { storyEnd: this.storyEnd } : {}),
         ...(p2 ? { partner: { died: died(p2), wounds: carry(p2.char) } } : {}) },
       cfgFor(run),
       payMul,
@@ -2435,6 +2480,7 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     if (this.isGuest) return this.guestUpdate(deltaMs);
+    if (this.sceneOpen) return; // Baal is talking
     if (!this.benchOpen) this.handleActions();
     if (this.resultShown || this.benchOpen) return; // world frozen on the result screen and at the range bench
     const dt = Math.min(deltaMs, 100) / 1000;
@@ -2508,6 +2554,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.updateObjective(wdt);
+    this.updateStory();
     this.updateGadget(dt, wdt);
     this.checkWipeout();
     this.updateBullets(wdt);
@@ -2800,6 +2847,11 @@ export class GameScene extends Phaser.Scene {
 
   protected updateEnemy(e: EnemyView, dt: number): void {
     if (this.mode === 'range') return this.updateTarget(e, dt);
+    if (e === this.baal) {
+      // Baal stays at his desk. He is unarmed.
+      e.body.setVelocity(0, 0);
+      return;
+    }
     const g = e.guard;
     if (!g.char.alive) {
       e.body.setVelocity(0, 0);
@@ -2852,6 +2904,7 @@ export class GameScene extends Phaser.Scene {
    * was after, else the nearest. Downed players are left alone; with nobody standing, nobody.
    */
   protected guardTarget(g: Guard): { pos: Vec2; alive: boolean } {
+    if (this.letsYouBe(g)) return { pos: { ...this.player.pos }, alive: false };
     if (!this.coop) return this.player;
     const standing = this.standing().map((p) => p.char);
     const t = pickTarget(g.char.pos, standing, (c) => guardCanSee(g, c.pos, this.world, CONFIG.ai), this.guardTargets.get(g) ?? null);
@@ -2883,7 +2936,7 @@ export class GameScene extends Phaser.Scene {
 
   /** What holding E would do right now, if anything. */
   protected interaction(): {
-    kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash' | 'console' | 'pick';
+    kind: 'plant' | 'untie' | 'tie' | 'bug' | 'abort' | 'revive' | 'drag' | 'stash' | 'console' | 'pick' | 'fuse' | 'locker';
     at: Vec2;
     seconds: number;
     who?: EnemyView;
@@ -2926,9 +2979,14 @@ export class GameScene extends Phaser.Scene {
     if (con && near(con) && this.cams.some((c) => cameraWorks(c))) {
       return { kind: 'console', at: con, seconds: CONFIG.cameras.consoleSeconds };
     }
-    // Tie up an enemy who has surrendered or is knocked down.
+    // Story levels: cut the power at a fuse box; refill at a gun locker.
+    const fuse = this.storyMap && !this.fuseCut && !this.darkRT ? this.storyMap.fuses.map(([x, y]) => this.tileCentre(x, y)).find(near) : undefined;
+    if (fuse) return { kind: 'fuse', at: fuse, seconds: CONFIG.campaign.fuseSeconds };
+    const locker = this.lockerNear(near);
+    if (locker) return { kind: 'locker', at: locker, seconds: CONFIG.campaign.lockerSeconds };
+    // Tie up an enemy who has surrendered or is knocked down (not in the lockdown: only death counts).
     const who = this.enemies.find(
-      (e) => e.guard.char.alive && e.guard.state !== 'tied' && (e.guard.state === 'surrender' || e.guard.char.downFor > 0) && near(e.guard.char.pos),
+      (e) => !this.level?.lockdown && e.guard.char.alive && e.guard.state !== 'tied' && (e.guard.state === 'surrender' || e.guard.char.downFor > 0) && near(e.guard.char.pos),
     );
     if (who) return { kind: 'tie', at: who.guard.char.pos, seconds: CONFIG.morale.tieSeconds, who };
     // Pick up a body (or someone tied up) to drag it out of sight.
@@ -2982,6 +3040,8 @@ export class GameScene extends Phaser.Scene {
         else if (act.kind === 'stash') this.stashBody(act.who!, act.at);
         else if (act.kind === 'console') this.loopCameras(act.at);
         else if (act.kind === 'pick') this.pickLock(act.door!);
+        else if (act.kind === 'fuse') this.cutPower(act.at);
+        else if (act.kind === 'locker') this.refillAmmo(act.at);
         else this.tieUp(act.who!);
       }
     } else {
@@ -3057,18 +3117,24 @@ export class GameScene extends Phaser.Scene {
     }
     this.emitNoise({ pos: eq.pos, radius: CONFIG.mission.blastNoiseRadius, source: 'impact' });
     completeStep(this.mission, 'detonate');
+    this.storyMoment('detonate');
   }
 
   protected plantBug(): void {
     const at = this.room.objective!;
     completeStep(this.mission, 'bug');
     this.moment('bug', at);
+    this.storyMoment('bug');
     this.floatText(at, 'BUG PLANTED', '#7fd3ff');
   }
 
   /** Wipe out: done when nobody in the building is still able and willing to fight. */
   protected checkWipeout(): void {
     if (currentStep(this.mission).id !== 'clear') return;
+    if (this.level?.lockdown) {
+      if (!this.enemies.some((e) => e.guard.char.alive)) completeStep(this.mission, 'clear');
+      return;
+    }
     const fighting = this.enemies.some((e) => e.guard.char.alive && !isBroken(e.guard) && e.guard.char.downFor <= 0);
     const standing = this.enemies.some((e) => e.guard.char.alive && e.guard.state !== 'tied' && e.guard.state !== 'surrender');
     if (!fighting && !standing) completeStep(this.mission, 'clear');
@@ -3166,7 +3232,7 @@ export class GameScene extends Phaser.Scene {
       this.snd.explosion(this.heard(p));
       this.stain(p.x, p.y, f.lethalRadius * ts * 0.5, 0x111111, 0.6);
       for (const c of this.allCharacters()) {
-        if (!c.alive || !inSight(c, f.woundRadius * ts)) continue;
+        if (!c.alive || !inSight(c, f.woundRadius * ts) || this.untouchable(c)) continue;
         const e = this.enemies.find((x) => x.guard.char === c);
         if (Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= f.lethalRadius * ts) {
           c.alive = false;
@@ -3230,7 +3296,7 @@ export class GameScene extends Phaser.Scene {
     let hitT = Infinity;
     let hitAt = stop;
     for (const c of this.allCharacters()) {
-      if (c === this.player || !c.alive) continue;
+      if (c === this.player || !c.alive || this.untouchable(c)) continue;
       const x = segmentCircle(o, stop, c.pos, c.hitRadius);
       if (x && x.tEnter < hitT) (hit = c), (hitT = x.tEnter), (hitAt = x.closest);
     }
@@ -3493,7 +3559,8 @@ export class GameScene extends Phaser.Scene {
 
   /** Guards look for fallen colleagues: bodies raise the alarm, sleepers get shaken awake. */
   protected updateEvidence(guards: Guard[], dt: number): void {
-    const res = scanEvidence(guards, this.evidence, this.world, CONFIG.ai, CONFIG.evidence, CONFIG.tileSize, dt);
+    // Men asleep in their bunks are not fallen colleagues: nobody shakes them awake.
+    const res = scanEvidence(this.sleepers.size ? guards.filter((g) => !this.sleepers.has(g.char)) : guards, this.evidence, this.world, CONFIG.ai, CONFIG.evidence, CONFIG.tileSize, dt);
     for (const f of res.found) {
       const at = { x: f.finder.char.pos.x, y: f.finder.char.pos.y - 18 };
       if (f.kind === 'sleeping') this.floatText(at, '?', '#ffd166');
@@ -3526,6 +3593,7 @@ export class GameScene extends Phaser.Scene {
   /** Lower a guard's morale; they may run or surrender. */
   protected shake(e: EnemyView, amount: number): void {
     if (this.mode === 'range') return; // range targets have no nerves to lose
+    if (this.level?.lockdown) return; // nobody surrenders to Joshua
     const g = e.guard;
     const how = shakeMorale(g, amount, this.reputation, CONFIG.morale, this.rng, this.world);
     if (!how) return;
@@ -3623,6 +3691,7 @@ export class GameScene extends Phaser.Scene {
     h.ropes.destroy();
     completeStep(this.mission, 'free');
     this.floatText(h.char.pos, 'FREED', '#8fe388');
+    this.storyMoment('free');
   }
 
   /** Redraw someone who was hit (or killed) and apply the consequences of a death. */
@@ -3768,6 +3837,12 @@ export class GameScene extends Phaser.Scene {
 
   protected emitNoise(n: Noise): void {
     this.noises.push({ ...n, age: 0 });
+    // Sleepers wake to anything loud enough close enough: a shot, a blast, a door kicked in.
+    for (const c of this.sleepers) {
+      if (!c.alive || Math.hypot(c.pos.x - n.pos.x, c.pos.y - n.pos.y) > n.radius * CONFIG.campaign.sleeperHearing) continue;
+      this.sleepers.delete(c);
+      c.downFor = Math.min(c.downFor, CONFIG.campaign.sleeperWake);
+    }
     for (const e of this.enemies) hearNoise(e.guard, n, CONFIG.ai);
     if (n.source !== 'impact') {
       for (const c of this.civilians) {
@@ -3814,7 +3889,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected updateBullets(dt: number): void {
-    const chars = this.allCharacters();
+    const chars = this.allCharacters().filter((c) => !this.untouchable(c));
     for (const b of this.bullets) {
       const from = { ...b.pos };
       for (const ev of stepBullet(b, dt, this.blockers, chars, this.combat, this.rng, (id) => this.nameOf(id))) {
@@ -4068,6 +4143,11 @@ export class GameScene extends Phaser.Scene {
   /** One line for the HUD saying what to do next. */
   protected objectiveHint(): string {
     const m = this.mission;
+    if (this.level?.finale && m.status === 'active') {
+      if (this.storyEnd === 'spared') return `${FINALE.walkOut} The stairwell is in the south-west corner.`;
+      if (!this.storyEnd) return "Reach Baal (his bodyguard has the card)";
+    }
+    if (this.level?.lockdown && currentStep(m).id === 'clear') return `Let none escape: ${this.enemies.filter((e) => e.guard.char.alive).length} left`;
     if (this.equipment?.fuse != null) return `${hint(m)} ${Math.max(0, this.equipment.fuse).toFixed(1)}s`;
     if (readyToExtract(m) && this.hostage?.escort.running) {
       if (this.hostageOut()) return this.coop ? 'The hostage is out: get your teammate up' : 'The hostage is out';
@@ -4163,6 +4243,278 @@ export class GameScene extends Phaser.Scene {
     if (this.hostage && id === this.hostage.char.id) return 'the hostage';
     const e = this.enemies.find((x) => x.guard.char.id === id);
     return e ? `${e.guard.name} (${e.weaponName})` : id;
+  }
+
+  // ---------------------------------------------------------------- story levels
+
+  /** A new map: forget the last one's story state (scene instances are reused). */
+  protected resetStory(building: Building): void {
+    this.storyMap = building.story ?? null;
+    this.level = this.storyMap ? (LEVEL_BY_PLAN[this.storyMap.level] ?? null) : null;
+    this.joshua = this.mode === 'run' && !!loadRun()?.campaign?.joshua;
+    this.sleepers = new Set();
+    this.passive = new Set();
+    this.provoked = false;
+    this.truce = false;
+    this.fuseCut = false;
+    this.momentsDone = new Set();
+    this.barked = new Set();
+    this.startReserve = new Map();
+    this.baal = null;
+    this.baalReached = false;
+    this.storyEnd = null;
+    this.storyLineText = null;
+    this.sceneObjs = [];
+    this.sceneOpen = false;
+    if (this.sceneKeys) this.input.keyboard?.off('keydown', this.sceneKeys);
+    this.sceneKeys = null;
+  }
+
+  /** After everyone is placed: the lockdown's alert, Baal, the ammo a locker fills back to. */
+  protected setupStory(): void {
+    const lv = this.level;
+    if (!lv) return;
+    for (const p of this.players) for (const g of Object.values(p.guns)) if (g) this.startReserve.set(g.gun, g.gun.reserve);
+    if (lv.lockdown) {
+      // Jericho locks down: everyone on the floor is armed, hostile, and knows roughly where you are.
+      for (const e of this.enemies) hearNoise(e.guard, { pos: { ...this.player.pos }, radius: Infinity, source: 'player' }, CONFIG.ai);
+    }
+    if (lv.finale) this.baal = this.enemies.find((e) => e.isTarget) ?? null;
+    const start = lv.moments?.start;
+    if (start) this.time.delayedCall(CONFIG.mission.briefingMs + CONFIG.campaign.briefExtraMs, () => this.storyLine(start));
+  }
+
+  protected tileCentre(x: number, y: number): Vec2 {
+    return { x: (x + 0.5) * CONFIG.tileSize, y: (y + 0.5) * CONFIG.tileSize };
+  }
+
+  /** The story room you are standing in (a digit; ',' outdoors; '.' none). */
+  protected storyRoomAt(p: Vec2): string {
+    const ts = CONFIG.tileSize;
+    return this.storyMap ? roomAt(this.storyMap, this.room.cols, Math.floor(p.x / ts), Math.floor(p.y / ts)) : '.';
+  }
+
+  /**
+   * Does this guard let you be? Everyone, once Baal is spared. A bouncer, while you look like a
+   * customer: until a shot or the alarm, or until he sees you somewhere customers do not go.
+   */
+  protected letsYouBe(g: Guard): boolean {
+    if (this.truce) return true;
+    if (!this.passive.has(g)) return false;
+    if (this.provoked || this.mission.alarmRaised) {
+      this.passive.clear();
+      return false;
+    }
+    const pub = this.level?.publicRooms ?? '';
+    const room = this.storyRoomAt(this.player.pos);
+    if (room === ',' ? pub.includes('out') : pub.includes(room)) return true;
+    if (guardCanSee(g, this.player.pos, this.world, CONFIG.ai)) {
+      this.passive.delete(g);
+      return false;
+    }
+    return true;
+  }
+
+  /** Baal, before you reach him: nothing can hurt him. */
+  protected untouchable(c: Character): boolean {
+    return !!this.baal && !this.baalReached && c === this.baal.guard.char;
+  }
+
+  /** A gun locker within reach, if one is open here and a gun you carry is short of what you came with. */
+  protected lockerNear(near: (p: Vec2) => boolean): Vec2 | null {
+    const s = this.storyMap;
+    if (!s || !s.lockers.length || this.level?.lockersShut) return null;
+    const short = Object.values(this.me.guns).some((g) => g && g.gun.reserve < (this.startReserve.get(g.gun) ?? 0));
+    if (!short) return null;
+    return s.lockers.map(([x, y]) => this.tileCentre(x, y)).find(near) ?? null;
+  }
+
+  protected refillAmmo(at: Vec2): void {
+    for (const g of Object.values(this.me.guns)) if (g) g.gun.reserve = Math.max(g.gun.reserve, this.startReserve.get(g.gun) ?? 0);
+    this.floatText(at, 'AMMO', '#8fe388');
+  }
+
+  /** The fuse box (or the generator): the power goes, everyone works by flashlight, and comes to look. */
+  protected cutPower(at: Vec2): void {
+    if (this.fuseCut) return;
+    this.fuseCut = true;
+    this.startBlackout();
+    this.floatText(at, 'POWER CUT', '#ffd34d');
+    this.storyLine('The lights go out.');
+    this.emitNoise({ pos: { ...at }, radius: 14 * CONFIG.tileSize, source: 'impact' });
+  }
+
+  /** One of the level's lines, once. */
+  protected storyMoment(kind: Exclude<keyof Moments, 'enter'>): void {
+    const text = this.level?.moments?.[kind];
+    if (!text || this.momentsDone.has(kind)) return;
+    this.momentsDone.add(kind);
+    this.storyLine(text);
+  }
+
+  /** A line of the story across the bottom of the screen for a few seconds. */
+  protected storyLine(text: string): void {
+    this.storyLineText?.destroy();
+    const t = this.add
+      .text(CONFIG.view.width / 2, CONFIG.view.height - 96, fillName(text, this.joshua), {
+        fontFamily: 'monospace',
+        fontSize: '17px',
+        color: '#ffe08a',
+        align: 'center',
+        stroke: '#000000',
+        strokeThickness: 4,
+        wordWrap: { width: 760 },
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(1001);
+    this.storyLineText = t;
+    this.tweens.add({ targets: t, alpha: 0, delay: 4200, duration: 700, onComplete: () => t.destroy() });
+  }
+
+  /** Every frame on a story level: its lines, the bouncers, the guards who know his name, Baal. */
+  protected updateStory(): void {
+    const lv = this.level;
+    const s = this.storyMap;
+    if (!lv || !s || this.mission.status !== 'active') return;
+    const me = this.player.pos;
+    const ts = CONFIG.tileSize;
+    if (this.mission.alarmRaised) this.provoked = true;
+    const m = lv.moments;
+    if (m?.near && s.marks.some(([x, y]) => Math.hypot((x + 0.5) * ts - me.x, (y + 0.5) * ts - me.y) <= CONFIG.campaign.momentRadius * ts)) this.storyMoment('near');
+    if (m?.enter && !this.momentsDone.has('enter') && this.storyRoomAt(me) === m.enter.room) {
+      this.momentsDone.add('enter');
+      const hunted = this.enemies.some((e) => e.guard.char.alive && e.guard.state === 'alert');
+      if (!m.enter.unseen || !hunted) this.storyLine(m.enter.text);
+    }
+    if (m?.camera && this.cams.some((c) => cameraWorks(c) && Math.hypot(c.pos.x - me.x, c.pos.y - me.y) < 8 * ts && hasLineOfSight(me, c.pos, this.blockers))) {
+      this.storyMoment('camera');
+    }
+    if (this.hostageOut()) this.storyMoment('extract');
+    // Once Baal has named him, the guards who spot him know who he is.
+    if (this.joshua) {
+      for (const e of this.enemies) {
+        const g = e.guard;
+        if (e.isTarget || g.type.melee || this.barked.has(g) || !g.char.alive || g.state !== 'alert' || !g.seesTarget) continue;
+        this.barked.add(g);
+        this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 28 }, "It's Joshua!", '#ff7b72');
+      }
+    }
+    if (lv.finale) this.checkBaal();
+  }
+
+  /** Walk up to Baal (into his office, or close, in sight of him) and the scene plays. */
+  protected checkBaal(): void {
+    const b = this.baal;
+    if (!b || this.baalReached || !b.guard.char.alive || !this.player.alive) return;
+    const me = this.player.pos;
+    const at = b.guard.char.pos;
+    const close = Math.hypot(at.x - me.x, at.y - me.y) <= CONFIG.campaign.reachRadius * CONFIG.tileSize;
+    const inOffice = this.storyRoomAt(me) !== '.' && this.storyRoomAt(me) === this.storyRoomAt(at);
+    if (!(close || inOffice) || !hasLineOfSight(me, at, this.blockers)) return;
+    this.baalReached = true;
+    this.openBaalScene();
+  }
+
+  /**
+   * The choice. The scale decides, read live so it counts the floor you just crossed: at Fear 60
+   * Joshua does not let Baal finish, at Mercy 60 Hoshea lets him finish and lowers the gun, and in
+   * between you choose.
+   */
+  protected openBaalScene(): void {
+    const live = applyShift(this.reputation, scaleShift(this.finalConduct(), true, CONFIG.morality), CONFIG.morality);
+    const who = finaleDecider(live, CONFIG.campaign);
+    const name = (t: string) => fillName(t, this.joshua);
+    const pages: { text: string; speaker: string }[] = [];
+    const baal = (t: string) => pages.push({ text: `"${name(t)}"`, speaker: 'BAAL' });
+    const say = (t: string) => pages.push({ text: name(t), speaker: '' });
+    if (who === 'joshua') {
+      baal(FINALE.speech[0]);
+      say(FINALE.joshua);
+    } else {
+      FINALE.speech.forEach(baal);
+      if (who === 'hoshea') say(FINALE.hoshea);
+      else if (!this.joshua) baal(FINALE.envelope);
+    }
+    this.sceneOpen = true;
+    this.physics.pause();
+    this.holdGfx.clear();
+    let i = 0;
+    const show = () => {
+      for (const o of this.sceneObjs) o.destroy();
+      const { width: W, height: H } = CONFIG.view;
+      const p = pages[i];
+      const choosing = i === pages.length - 1 && who === 'you';
+      const panel = this.add.rectangle(W / 2, H / 2, W - 160, 300, 0x0d1014, 0.94).setStrokeStyle(2, 0xe6d3a3).setScrollFactor(0).setDepth(1002);
+      const head = this.add.text(W / 2, H / 2 - 120, p.speaker, { fontFamily: 'monospace', fontSize: '15px', color: '#e6d3a3' }).setOrigin(0.5).setScrollFactor(0).setDepth(1003);
+      const body = this.add
+        .text(W / 2, H / 2 - 10, p.text, { fontFamily: 'monospace', fontSize: '16px', color: p.speaker ? '#e8ecf1' : '#c9ced6', align: 'center', wordWrap: { width: W - 240 }, lineSpacing: 5 })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(1003);
+      const foot = this.add
+        .text(W / 2, H / 2 + 122, choosing ? '1  Kill Baal          2  Spare Baal' : 'Enter: next', { fontFamily: 'monospace', fontSize: choosing ? '17px' : '12px', color: choosing ? '#ffd34d' : '#8b93a1' })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(1003);
+      this.sceneObjs = [panel, head, body, foot];
+    };
+    const done = (kill: boolean) => {
+      this.input.keyboard?.off('keydown', this.sceneKeys!);
+      this.sceneKeys = null;
+      for (const o of this.sceneObjs) o.destroy();
+      this.sceneObjs = [];
+      if (kill) this.killBaal();
+      else this.spareBaal();
+    };
+    this.sceneKeys = (ev: KeyboardEvent) => {
+      const last = i === pages.length - 1;
+      if (last && who === 'you') {
+        if (ev.key === '1' || ev.key.toLowerCase() === 'k') done(true);
+        else if (ev.key === '2' || ev.key.toLowerCase() === 's') done(false);
+        return;
+      }
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      if (!last) {
+        i++;
+        show();
+      } else done(who === 'joshua');
+    };
+    this.input.keyboard?.on('keydown', this.sceneKeys);
+    show();
+  }
+
+  /** Baal dies. If he was not Joshua yet, Baal's last word is the name. The epilogue follows at once. */
+  protected killBaal(): void {
+    const b = this.baal!;
+    const lines = this.joshua ? [] : [FINALE.lastWord];
+    this.storyEnd = 'killed';
+    this.joshua = true;
+    const c = b.guard.char;
+    if (lines.length) this.storyLine(lines[0]);
+    this.time.delayedCall(lines.length ? 1600 : 200, () => {
+      this.muzzleFlash(this.player.pos.x, this.player.pos.y, 6);
+      this.snd.explosion(0.6);
+      c.alive = false;
+      this.afterHit(c); // the target is down
+      this.time.delayedCall(1400, () => {
+        extract(this.mission);
+        this.resultShown = true;
+        this.reportToRun(); // no result screen: Jericho locks down
+      });
+    });
+    this.sceneOpen = false;
+  }
+
+  /** Baal lives. The Rent Roll burns, and nobody raises a gun on the way out. */
+  protected spareBaal(): void {
+    this.storyEnd = 'spared';
+    this.truce = true;
+    completeStep(this.mission, 'kill'); // on to the walk out
+    this.joshua = false; // sparing him gives him his name back
+    FINALE.spared.forEach((t, k) => this.time.delayedCall(k * 4600, () => this.storyLine(t)));
+    this.physics.resume();
+    this.sceneOpen = false;
   }
 
   // ---------------------------------------------------------------- online co-op

@@ -5,7 +5,7 @@ Two kinds of entries are logged here:
 - **Placeholders:** things drawn in code as coloured shapes, or played as synthesized tones, because there was no asset for them.
 - **Out of place:** existing art that works but looks wrong where it is used, such as office furniture in a hospital ward.
 
-Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right). The sections are in the order they were added: one per milestone of this update (U3 to U6), then the audit of everything that was already in the game before it (U8), then sounds, then the art the new story's levels will need (Story: Hoshea, not built yet).
+Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right). The sections are in the order they were added: one per milestone of this update (U3 to U6), then the audit of everything that was already in the game before it (U8), then sounds, then the art the new story's levels will need (Story: Hoshea).
 
 To match the sheets already in `public/art/`: straight top-down, light from the top left, muted colours, a dark outline.
 
@@ -240,7 +240,7 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | Guard voices | None (only text over their heads) | Short barks: "Hey!", "Over there!", "Man down!", "I give up!" |
 | Music | None | A quiet hub track, a tense mission bed, and a short sting for rent day |
 
-## Story: Hoshea (not built yet)
+## Story: Hoshea (built with placeholder art)
 
 The art the new story's levels will need, from `STORY.md`. Nothing here is in the game yet, so there is no placeholder column: when a level is built, its placeholders go here the same way as above. Where an earlier entry already covers something (the docks' containers, the motel's beds, the cells), it isn't repeated.
 

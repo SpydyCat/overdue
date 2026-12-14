@@ -20,6 +20,7 @@ import { pickTier } from './enemyTier';
 import { pickRole } from './specialists';
 import { Rng } from './rng';
 import { deriveSeed, formatSeed, type SeedInfo } from './seed';
+import type { StoryMap } from './plan';
 
 export interface BuildingParams {
   cellW: number;
@@ -149,6 +150,10 @@ export interface Building {
   origin?: Tile;
   /** Roads, lots and water around it (unset: a plain yard). */
   site?: Site;
+  /** A hand-built map's lights, in tiles (unset: a lamp per room cell, from the code). */
+  lamps?: { x: number; y: number; street?: boolean }[];
+  /** A hand-built story map (logic/plan.ts). */
+  story?: StoryMap;
 }
 
 /** Mirror a prefab's rows. */

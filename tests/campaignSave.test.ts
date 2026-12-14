@@ -41,33 +41,45 @@ describe('campaign saves', () => {
     r.recon = { 0: ['guards'], 2: ['layout'] };
     store.set('overdue.campaign', JSON.stringify(r));
     const back = reload();
-    expect(back.board.map((c) => c.story)).toEqual(['drive']);
+    expect(back.board.map((c) => c.story)).toEqual(['pledge']);
     expect(back.recon).toEqual({ 0: ['layout'] });
   });
 
-  it('an old save waiting for a later day gets its story job at once', () => {
+  it('an old Final Notice campaign is dropped, with its checkpoint', () => {
     const r = rs.startCampaign();
-    r.campaign!.step = 2; // Voss's job used to wait until day 4
-    r.day = 3;
-    r.board = [job('AAAAAA'), job('BBBBBB'), job('CCCCCC')];
-    store.set('overdue.campaign', JSON.stringify(r));
-    expect(reload().board.map((c) => c.story)).toEqual(['felix']);
+    const old = { ...r, campaign: { step: 2, inbox: [], read: [], path: null, ending: null } };
+    store.set('overdue.campaign', JSON.stringify(old));
+    rs.useSlot('survival');
+    rs.useSlot('campaign');
+    expect(rs.loadRun()).toBeNull();
+    expect(store.get('overdue.campaign') ?? 'null').toBe('null');
+    expect(rs.loadCheckpoint()).toBeNull();
   });
 
-  it('the chapter 4 checkpoint is taken after the call, so a retry never undoes it', () => {
+  it('the checkpoint moves on with the chapters, never back', () => {
     const r = rs.startCampaign();
     const c = r.campaign!;
-    c.step = 6; // the ledger is done: three calls waiting
-    c.inbox = ['three-calls'];
+    expect(campaign.chapterOf(rs.loadCheckpoint()!.campaign!)).toBe(1);
+    c.step = 4; // Nebo: chapter 2
     r.board = run.storyBoard(r, rs.CAMPAIGN_CFG, rs.payMul);
     rs.saveRun(r);
-    expect(campaign.chapterOf(rs.loadCheckpoint()!.campaign!)).toBe(3);
-    expect(campaign.choosePath(c, 'lantern')).toBe(true);
+    expect(campaign.chapterOf(rs.loadCheckpoint()!.campaign!)).toBe(2);
+    expect(rs.loadCheckpoint()!.board.map((k) => k.story)).toEqual(['nebo']);
+  });
+
+  it('the epilogue starts at once after Baal dies, and is saved ready to play', () => {
+    const r = rs.startCampaign();
+    const c = r.campaign!;
+    c.step = 9; // Jericho
+    c.inbox = [];
     r.board = run.storyBoard(r, rs.CAMPAIGN_CFG, rs.payMul);
+    run.acceptContract(r, 0);
+    run.finishMission(r, { success: true, payout: 0, died: false, reason: null, storyEnd: 'killed' }, rs.CAMPAIGN_CFG, rs.payMul);
     rs.saveRun(r);
-    const cp = rs.loadCheckpoint()!;
-    expect(cp.campaign!.path).toBe('lantern');
-    expect(cp.board.map((k) => k.story)).toEqual(['armory']);
+    const back = reload();
+    expect(back.campaign!.joshua).toBe(true);
+    expect(back.campaign!.chain).toBe(true);
+    expect(back.board.map((k) => k.story)).toEqual(['letnone']);
   });
 
   it('retrying a chapter after a death brings back its morning, ready to play', () => {
@@ -82,7 +94,7 @@ describe('campaign saves', () => {
     expect(back.over).toBeNull();
     expect(back.active).toBeNull();
     expect(back.day).toBe(day1);
-    expect(back.board.map((c) => c.story)).toEqual(['drive']);
+    expect(back.board.map((c) => c.story)).toEqual(['pledge']);
     expect(rs.loadRun()).toBe(back);
   });
 
@@ -101,7 +113,7 @@ describe('campaign saves', () => {
     expect(back.cash).toBe(640); // kept, as spending money
     expect(back.rentPaid).toBe(0);
     expect(back.over).toBeNull();
-    expect(back.board.map((c) => c.story)).toEqual(['drive']);
+    expect(back.board.map((c) => c.story)).toEqual(['pledge']);
   });
 
   it('the campaign has no loan shark', () => {

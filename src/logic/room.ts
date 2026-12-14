@@ -26,11 +26,15 @@ export interface Room {
   rows: number;
   widthPx: number;
   heightPx: number;
-  walls: Rect[]; // in pixels
+  walls: Rect[]; // in pixels: block movement, sight and shots
+  /** Glass, fences and water (hand-built maps): block movement but not sight or shots. */
+  glass: Rect[];
+  /** Everything that blocks movement: walls and glass, for physics and paths. */
+  solid: Rect[];
   doors: Door[];
   spawn: Vec2; // pixel centre of spawn tile
   exit: Rect | null; // extraction tile
-  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string; role?: string; keycard?: boolean }[]; // pixels and radians
+  guards: { pos: Vec2; facing: number; route: Vec2[]; tier?: string; role?: string; keycard?: boolean; asleep?: boolean; passive?: boolean }[]; // pixels and radians
   objective: Vec2 | null;
   civilians: Vec2[];
   /** Security cameras, pushed against the walls of their corner (pixels and radians). */
@@ -40,15 +44,19 @@ export interface Room {
   exits: Vec2[];
   /** Outdoor cover tiles, which block like walls but are drawn differently. */
   cover: Rect[];
+  /** Blocks movement (walls, furniture, cover, glass, water). */
   isWall(col: number, row: number): boolean;
   isOutdoors(col: number, row: number): boolean;
 }
 
-const OUTDOOR_CHARS = new Set([',', '%', 'P', 'X']);
+const OUTDOOR_CHARS = new Set([',', '%', 'P', 'X', '_', '~', ':']);
+const WALL_CHARS = new Set(['#', '%', '=']);
+const GLASS_CHARS = new Set([':', ';', '~']);
 
 /**
- * Legend: # wall, % outdoor cover (blocks like a wall), ',' outdoor ground, D door,
- * P player spawn and X extraction (both outdoors), anything else indoor floor.
+ * Legend: # wall, = furniture, % outdoor cover (all block like a wall), ',' outdoor ground, _
+ * paving, ~ water, : and ; glass or fence (block movement only), D door, P player spawn and X
+ * extraction (both outdoors), anything else indoor floor.
  */
 export function parseRoom(data: RoomData, tileSize: number): Room {
   const rows = data.rows.length;
@@ -58,8 +66,11 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     if (r.length !== cols) throw new Error(`room ${data.id} row ${i} has width ${r.length}, expected ${cols}`);
   });
 
-  const grid = data.rows.map((r) => [...r].map((c) => c === '#' || c === '%'));
-  const isWall = (c: number, r: number) => r < 0 || r >= rows || c < 0 || c >= cols || grid[r][c];
+  const grid = data.rows.map((r) => [...r].map((c) => WALL_CHARS.has(c)));
+  const glassGrid = data.rows.map((r) => [...r].map((c) => GLASS_CHARS.has(c)));
+  const solidGrid = grid.map((r, y) => r.map((w, x) => w || glassGrid[y][x]));
+  const isWall = (c: number, r: number) => r < 0 || r >= rows || c < 0 || c >= cols || solidGrid[r][c];
+  // A door sits in a wall line when the tiles either side block (glass counts: a cell door).
   const isOutdoors = (c: number, r: number) => OUTDOOR_CHARS.has(data.rows[r]?.[c] ?? '');
   const cover: Rect[] = [];
   const tileCentre = (c: number, r: number): Vec2 => ({ x: (c + 0.5) * tileSize, y: (r + 0.5) * tileSize });
@@ -98,6 +109,8 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
     ...(g.tier ? { tier: g.tier } : {}),
     ...(g.role ? { role: g.role } : {}),
     ...(g.keycard ? { keycard: true } : {}),
+    ...(g.asleep ? { asleep: true } : {}),
+    ...(g.passive ? { passive: true } : {}),
   }));
   const objective = data.objective ? floor(data.objective, 'objective') : null;
   const civilians = (data.civilians ?? []).map((t) => floor(t, 'civilian'));
@@ -114,18 +127,18 @@ export function parseRoom(data: RoomData, tileSize: number): Room {
   for (let c = 0; c < cols; c++) for (const r of [0, rows - 1]) if (!isWall(c, r)) exits.push(tileCentre(c, r));
   for (let r = 1; r < rows - 1; r++) for (const c of [0, cols - 1]) if (!isWall(c, r)) exits.push(tileCentre(c, r));
 
+  const px = (r: Rect): Rect => ({ x: r.x * tileSize, y: r.y * tileSize, w: r.w * tileSize, h: r.h * tileSize });
+  const walls = mergeWalls(grid).map(px);
+  const glass = mergeWalls(glassGrid).map(px);
   return {
     id: data.id,
     cols,
     rows,
     widthPx: cols * tileSize,
     heightPx: rows * tileSize,
-    walls: mergeWalls(grid).map((r) => ({
-      x: r.x * tileSize,
-      y: r.y * tileSize,
-      w: r.w * tileSize,
-      h: r.h * tileSize,
-    })),
+    walls,
+    glass,
+    solid: glass.length ? [...walls, ...glass] : walls,
     doors,
     spawn,
     exit,

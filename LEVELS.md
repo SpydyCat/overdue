@@ -1,6 +1,6 @@
 # Overdue: Hoshea, the levels
 
-This file has the floor plans for the ten story jobs in `STORY.md` and the epilogue, and how each plays quietly and loudly. **None of this is built yet.** The story, cast and lines are in `STORY.md`, and the art the levels need is under "Story: Hoshea" in `ART_NEEDED.md`.
+This file has the floor plans for the ten story jobs in `STORY.md` and the epilogue, and how each plays quietly and loudly. **Built:** `src/logic/plan.ts` reads the plans straight from this file, and `src/data/levels.ts` adds the guard notes, lights and story moments for each. Edit a plan here and the level changes. The story, cast and lines are in `STORY.md`, and the art the levels need is under "Story: Hoshea" in `ART_NEEDED.md`.
 
 Each plan is plain text in this file, and the text is the source of truth. `node scripts/render-levels.mjs` checks the plans and draws them as pictures in `docs/levels/`; run it after changing a plan. The check confirms that every row is the same width, only legend characters are used, there is one start, and every tile you can stand on can be reached from the start.
 

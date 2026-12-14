@@ -4,8 +4,9 @@ import type Phaser from 'phaser';
 import { CONFIG } from '../config';
 import type { DifficultyCode } from '../data/missionTags';
 import { isRunState, newCampaignRun, newRun, runSummary, skipRentNight, storyBoard, type GameOver, type RunConfig, type RunState } from '../logic/run';
-import { chapterOf, chapterTitle, isCampaignState, repairCampaign } from '../logic/campaign';
-import type { PathId } from '../data/campaign';
+import { chapterOf, chapterTitle, isCampaignState, nameOf, repairCampaign } from '../logic/campaign';
+import { ENDING_IDS, type EndingId } from '../data/campaign';
+import { acceptContract } from '../logic/run';
 import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
 import { hazardBonus, hazardOf } from '../logic/hazard';
@@ -50,7 +51,13 @@ export const CAMPAIGN_CFG: RunConfig = {
   ...RUN_CFG,
   heat: undefined,
   loan: undefined,
-  campaign: { storyPayMul: CONFIG.campaign.storyPayMul, rentShare: CONFIG.campaign.rentShare },
+  campaign: {
+    storyPayMul: CONFIG.campaign.storyPayMul,
+    rentShare: CONFIG.campaign.rentShare,
+    bandAt: CONFIG.campaign.bandAt,
+    renameAt: CONFIG.campaign.renameAt,
+    finaleAt: CONFIG.campaign.finaleAt,
+  },
 };
 
 /** The rules a run plays by (survival or campaign). */
@@ -97,6 +104,7 @@ export const activeSlot = (): Slot => slot;
 export function peekRun(s: Slot): RunState | null {
   if (s === slot) return loadRun();
   const saved = read(SLOT_KEY[s]);
+  if (isRunState(saved) && saved.campaign && !isCampaignState(saved.campaign)) return null; // the old story
   return isRunState(saved) && !saved.over ? saved : null;
 }
 
@@ -129,6 +137,13 @@ write('overdue.runlog', null);
 export function loadRun(): RunState | null {
   if (current && !current.over) return current;
   const saved = read(SLOT_KEY[slot]);
+  // A campaign from the old story ("Final Notice") cannot go on in this one: it is dropped.
+  if (isRunState(saved) && saved.campaign && !isCampaignState(saved.campaign)) {
+    write(SLOT_KEY[slot], null);
+    write(CHECKPOINT_KEY, null);
+    current = null;
+    return null;
+  }
   current = isRunState(saved) && !saved.over ? migrate(saved) : null;
   return current;
 }
@@ -228,17 +243,18 @@ export function retryChapter(): RunState | null {
 }
 
 export interface CampaignDone {
-  endings: PathId[];
+  endings: EndingId[];
   bestDays: number | null; // fewest days to an ending
 }
 
 export function loadCampaignDone(): CampaignDone {
   const d = read(DONE_KEY) as CampaignDone | null;
-  return d && Array.isArray(d.endings) ? d : { endings: [], bestDays: null };
+  // Endings from the old story do not count toward this one's.
+  return d && Array.isArray(d.endings) ? { endings: d.endings.filter((e) => ENDING_IDS.includes(e)), bestDays: d.bestDays } : { endings: [], bestDays: null };
 }
 
 /** The finale is done: note the ending, and clear the campaign and its checkpoint. */
-function finishCampaign(run: RunState, ending: PathId): void {
+function finishCampaign(run: RunState, ending: EndingId): void {
   const d = loadCampaignDone();
   const days = run.day;
   write(DONE_KEY, { endings: [...new Set([...d.endings, ending])], bestDays: d.bestDays === null ? days : Math.min(d.bestDays, days) });
@@ -254,10 +270,18 @@ export function loadBest(): BestScore | null {
 
 /** After a day ends: save, then on to the hub, or to the game-over screen if the run ended. */
 export function continueRun(scene: Phaser.Scene, run: RunState): void {
-  saveRun(run);
   const c = run.campaign;
+  // Baal is dead: the epilogue starts where you stand, with no evening in between.
+  if (c?.chain && !run.over && !run.active && run.board[0]?.story) {
+    c.chain = false;
+    const job = acceptContract(run, 0);
+    saveRun(run);
+    scene.scene.start('Game', { seed: job.seed, mode: 'run', recon: [] });
+    return;
+  }
+  saveRun(run);
   if (c?.ending) {
-    const data = { ending: c.ending, day: run.day, reputation: run.morality ?? 0, summary: runSummary(run) };
+    const data = { ending: c.ending, wasJoshua: c.wasJoshua, day: run.day, reputation: run.morality ?? 0, summary: runSummary(run) };
     finishCampaign(run, c.ending);
     scene.scene.start('CampaignEnd', data);
     return;
@@ -265,7 +289,7 @@ export function continueRun(scene: Phaser.Scene, run: RunState): void {
   if (run.over && c) {
     // The campaign does not keep a best score; it offers the chapter again.
     const n = loadCheckpoint() ? chapterOf(loadCheckpoint()!.campaign!) : 0;
-    const campaign = { chapter: chapterOf(c), title: chapterTitle(chapterOf(c)), day: run.day, retry: n ? `Chapter ${n}: ${chapterTitle(n)}` : null };
+    const campaign = { chapter: chapterOf(c), title: chapterTitle(chapterOf(c)), day: run.day, retry: n ? `Chapter ${n}: ${chapterTitle(n)}` : null, name: nameOf(c) };
     scene.scene.start('GameOver', { over: run.over, previous: null, isRecord: false, summary: runSummary(run), history: run.history ?? [], campaign });
     return;
   }

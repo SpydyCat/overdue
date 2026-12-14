@@ -1,6 +1,6 @@
 # Overdue: Hoshea
 
-This is the story for the campaign mode. It replaces "Final Notice". The old outline is in git history, and its in-game text stays in `src/data/campaign.ts` until this story is built. **None of this is built yet.**
+This is the story for the campaign mode. It replaces "Final Notice". The old outline is in git history. **Built:** the words are in `src/data/campaign.ts`, the rules in `src/logic/campaign.ts`, and the levels in `src/data/levels.ts` (from the plans in `LEVELS.md`).
 
 Every name, place and line here is a draft. Each level design lists what its map needs. The art for those maps is under "Story: Hoshea" in `ART_NEEDED.md`.
 

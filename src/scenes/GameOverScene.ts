@@ -18,7 +18,7 @@ export interface GameOverData {
   summary?: ReturnType<typeof runSummary>;
   history?: DayRecord[];
   /** A campaign run: which chapter it ended in, and the chapter a retry goes back to. */
-  campaign?: { chapter: number; title: string; day: number; retry: string | null };
+  campaign?: { chapter: number; title: string; day: number; retry: string | null; name?: string };
 }
 
 const RESULT_COLOR: Record<DayRecord['result'], string> = { done: '#8fe388', failed: '#ffa23d', aborted: '#ffd34d', died: '#ff6b6b' };
@@ -48,7 +48,7 @@ export class GameOverScene extends Phaser.Scene {
     t(W / 2, 100, over.cause, 14, '#d8dde6');
     if (campaign) {
       t(W / 2, 146, `Chapter ${campaign.chapter}: ${campaign.title}`, 26, '#ffffff');
-      t(W / 2, 182, `Final Notice  ·  day ${campaign.day}`, 15, '#8b93a1');
+      t(W / 2, 182, `${campaign.name ?? 'Hoshea'}  ·  day ${campaign.day}`, 15, '#8b93a1');
     } else {
       t(W / 2, 150, `${over.daysSurvived}`, 52, '#ffffff');
       t(W / 2, 188, `day${over.daysSurvived === 1 ? '' : 's'} survived${summary?.daily ? `  ·  daily run ${summary.daily}` : ''}`, 15, '#8b93a1');

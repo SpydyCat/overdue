@@ -13,8 +13,8 @@ import { contractFee } from './mission';
 import { applyShift, scaleShift, type Conduct, type MoralityConfig } from './morale';
 import { Rng } from './rng';
 import { baseCode, deriveSeed, type SeedInfo } from './seed';
-import { newCampaign, stepJob, storyResult, type CampaignState } from './campaign';
-import { SPEAKERS, type StoryJob } from '../data/campaign';
+import { newCampaign, stepJob, storyResult, type CampaignConfig, type CampaignState } from './campaign';
+import { JOB_BY_ID, SPEAKERS, type StoryJob } from '../data/campaign';
 import { endVerse } from './verses';
 
 export interface RunConfig {
@@ -44,7 +44,7 @@ export interface RunConfig {
    * The campaign: story jobs (the only jobs it offers) pay this many times a normal contract, and
    * there is no rent day: `rentShare` of every job's pay goes to the rent as it comes in.
    */
-  campaign?: { storyPayMul: number; rentShare: number };
+  campaign?: { storyPayMul: number; rentShare: number } & Partial<CampaignConfig>;
 }
 
 export interface CoopRunConfig {
@@ -137,6 +137,7 @@ export interface Contract {
   rival?: boolean; // a rival of a faction that likes you, paying extra to hurt it
   hazard?: number; // share added to the fee for what the building holds (specialists, cameras, ...)
   story?: string; // a campaign story job (data/campaign.ts id)
+  start?: 'P' | 'Q'; // a story level with two starts: which one (job 10: Q is the elevator)
 }
 
 /** One day of the run, for the recap and the balance log. */
@@ -236,6 +237,9 @@ export interface MissionOutcome {
   usedRevive?: boolean;
   /** Co-op: how player 2 came out of it (died = bled out or finished off). */
   partner?: { died: boolean; wounds?: CarriedWounds };
+  alarm?: boolean; // the alarm went up (the campaign's clients hear whether it was quiet)
+  /** The campaign's finale: what happened to Baal. */
+  storyEnd?: 'killed' | 'spared';
 }
 
 const DIFF_ORDER = Object.keys(DIFFICULTIES) as DifficultyCode[];
@@ -387,7 +391,7 @@ export function storyContract(job: StoryJob, cfg: RunConfig, payMul: (d: Difficu
   const { seed } = job;
   const hazard = cfg.hazard?.(seed) ?? 0;
   const bonus = modifierBonus(seed.params, cfg.modifiers?.pay) + hazard;
-  const fee = Math.round(contractFee(seed.mission, payMul(seed.difficulty), bonus) * (cfg.campaign?.storyPayMul ?? 1));
+  const fee = job.unpaid ? 0 : Math.round(contractFee(seed.mission, payMul(seed.difficulty), bonus) * (cfg.campaign?.storyPayMul ?? 1));
   return {
     seed,
     client: SPEAKERS[job.client].name,
@@ -399,10 +403,7 @@ export function storyContract(job: StoryJob, cfg: RunConfig, payMul: (d: Difficu
   };
 }
 
-/**
- * The campaign's board: the current story job and nothing else. Empty while the story waits for you
- * to call someone back, and once it is over.
- */
+/** The campaign's board: the current story job and nothing else. Empty once the story is over. */
 export function storyBoard(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => number): Contract[] {
   const job = run.campaign ? stepJob(run.campaign) : null;
   return job ? [storyContract(job, cfg, payMul)] : [];
@@ -469,7 +470,9 @@ export function finishMission(
     if (!coop.died && coop.wounds) run.coop!.partner.wounds = { ...coop.wounds };
   }
   let shift = 0;
-  if (outcome.conduct && morality) shift = scaleShift(outcome.conduct, outcome.success, morality);
+  // The epilogue does not move the scale: the story has already decided.
+  const story = c.story ? JOB_BY_ID[c.story] : undefined;
+  if (outcome.conduct && morality && !story?.epilogue) shift = scaleShift(outcome.conduct, outcome.success, morality);
   // A job with no target (a story job against nobody's people) still counts with the client.
   if (cfg.factions && c.faction) {
     const before = run.standing ?? newStanding();
@@ -477,7 +480,7 @@ export function finishMission(
     const moved = FACTIONS.map((f) => ({ f, d: Math.round(run.standing[f.id] - (before[f.id] ?? 0)) })).filter((x) => x.d !== 0);
     if (moved.length) addLog(run, `Day ${run.day}: ${moved.map((x) => `${x.f.short} ${x.d > 0 ? '+' : ''}${x.d}`).join(', ')}.`, cfg);
   }
-  if (outcome.conduct && morality) {
+  if (outcome.conduct && morality && !story?.epilogue) {
     run.morality = applyShift(run.morality ?? 0, shift, morality);
     if (shift !== 0) {
       const side = shift > 0 ? `Mercy +${shift}` : `Fear +${-shift}`;
@@ -515,9 +518,21 @@ export function finishMission(
     addLog(run, `Day ${run.day}: job failed (${outcome.reason ?? 'no reason'}). No pay.`, cfg);
   }
   if (c.story && run.campaign) {
-    storyResult(run.campaign, c.story, outcome.success);
-    // The finale ends the story there and then: no evening, no rent.
+    const how = kills > 0 ? 'bodies' : outcome.alarm ? 'loud' : 'quiet';
+    const cc = cfg.campaign;
+    storyResult(
+      run.campaign,
+      c.story,
+      { success: outcome.success, morality: run.morality ?? 0, how, ...(outcome.storyEnd ? { baal: outcome.storyEnd } : {}) },
+      { bandAt: cc?.bandAt ?? 20, renameAt: cc?.renameAt ?? 60, finaleAt: cc?.finaleAt ?? 60 },
+    );
+    // The story is over: no evening, no rent.
     if (run.campaign.ending) return;
+    // Baal is dead: the epilogue starts at once, the same day.
+    if (run.campaign.chain) {
+      run.board = storyBoard(run, cfg, payMul);
+      return;
+    }
   }
   endDay(run, cfg, payMul);
 }

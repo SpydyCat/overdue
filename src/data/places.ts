@@ -13,6 +13,9 @@ export const FLAT_STATIONS: StationDef[] = [
   { char: 'D', id: 'door', label: 'Front door (main menu)', color: 0x3e3a36 },
 ];
 
+/** The campaign's Army envelope, on the kitchen table (HubScene puts it on the layout). */
+export const ENVELOPE_STATION: StationDef = { char: 'E', id: 'envelope', label: 'Army envelope', color: 0xc8b98a };
+
 export const FLAT_LAYOUT = [
   '##########################',
   '#..BBB.....LL....WWWW..MM#',

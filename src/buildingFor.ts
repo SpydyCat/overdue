@@ -1,14 +1,33 @@
 // The one place buildings are generated from a seed with the game's data and config, so the
-// mission, the hub's recon, the tests and the scripts all get exactly the same building.
+// mission, the hub's recon, the tests and the scripts all get exactly the same building. A story
+// level's seed code gives its hand-built map instead (floor plans in LEVELS.md, notes in
+// data/levels.ts).
 import { CONFIG } from './config';
 import { BUILDING_TYPES } from './data/buildingTypes';
+import { LEVEL_BY_CODE } from './data/levels';
 import { PREFABS } from './data/prefabs';
 import { generateBuilding, type Building } from './logic/building';
 import { coopGuardMul, coopTierUpChance } from './logic/coop';
+import { parsePlans, planBuilding, type Plan } from './logic/plan';
 import type { SeedInfo } from './logic/seed';
+import LEVELS_MD from '../LEVELS.md?raw';
+
+const PLANS: Record<string, Plan> = Object.fromEntries(parsePlans(LEVELS_MD).map((p) => [p.id, p]));
+
+/** Is this seed code a story level's? */
+export const isStoryCode = (base: string): boolean => !!LEVEL_BY_CODE[base];
+
+/** A story level's map. `start` picks its second start (job 10: the elevator). */
+export function storyBuilding(base: string, start: 'P' | 'Q' = 'P'): Building {
+  const spec = LEVEL_BY_CODE[base];
+  const plan = spec && PLANS[spec.plan];
+  if (!plan) throw new Error(`no story level for ${base}`);
+  return planBuilding(plan, spec, start);
+}
 
 /** `players` > 1 is a co-op contract: same layout, more and tougher guards. */
 export function buildingFor(seed: SeedInfo, players = 1): Building {
+  if (isStoryCode(seed.base)) return storyBuilding(seed.base);
   const s = CONFIG.coop.scaling;
   return generateBuilding(seed, CONFIG.building, CONFIG.difficulty[seed.difficulty], PREFABS, {
     civ: CONFIG.civilians,
