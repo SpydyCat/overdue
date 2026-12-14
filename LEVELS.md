@@ -116,7 +116,7 @@ ____________________________________________
 
 **The loud way.** Go in the front door (16,20). The counter man turns at once. The counter (row 16) stops nothing, so the shelves (row 18) are the only cover in the shop. Everyone else has to come through the staff door (24,14), one at a time: hold the corner by the front door and let them come.
 
-**Moments.** This is the tutorial. Moss's brief names both doors. The first time the camera's cone is in view: "A camera. Stay out of the cone." The first locked door: "Hold E to pick it. Or kick it, and everyone hears."
+**Moments.** This is the tutorial. Moshe's brief names both doors. The first time the camera's cone is in view: "A camera. Stay out of the cone." The first locked door: "Hold E to pick it. Or kick it, and everyone hears."
 
 ## 2. Spoilage
 
@@ -252,24 +252,24 @@ ______________________________________________________________
 **Guards (10), a camera, and 24 people.**
 - Two bouncers outside the front door (25,29) and (30,29), and one in the foyer (31,24).
 - One by the VIP door on the dance floor (40,18), and one at the edge of the dance floor (17,21).
-- Ash's two bodyguards in the VIP lounge (50,7) and (51,12).
+- Jael's two bodyguards in the VIP lounge (50,7) and (51,12).
 - One in the stockroom (21,8), and one in the office (36,8) beside the camera console.
 - **The VIP host (33,12)** carries the keycard for both VIP doors. He walks a loop from the VIP lounge's staff door (41,12), along the corridor to the staff toilets (27,11), and back.
 - The camera (40,13) at the end of the staff corridor faces west, down the corridor. The console (39,8) is in the office.
-- Ash (53,10), in her booth. Two staff: the cook (13,8) and the bartender (8,20). Eighteen people on the dance floor and four in the queue outside.
+- Jael (53,10), in her booth. Two staff: the cook (13,8) and the bartender (8,20). Eighteen people on the dance floor and four in the queue outside.
 
 **The quiet way.**
 1. Go up the side passage to the bins, and pick the delivery door (10,5) into the kitchen. The cook will scream if he sees you: take him down or wait until his back is turned.
 2. Get the keycard. The cleanest place is the staff toilets (27,11): wait in the stall (28,9) and take the host when he comes in. Or loop the camera at the office console first, so the corridor is safe to cross.
 3. Go along the corridor to the VIP staff door (41,12) and open it with his card. The camera sees that door unless it is looped.
-4. In the lounge, the bug goes under Ash's booth (53,8). Her bodyguards face the room, not the wall behind her. Leave her alone and the lounge never knows.
+4. In the lounge, the bug goes under Jael's booth (53,8). Her bodyguards face the room, not the wall behind her. Leave her alone and the lounge never knows.
 5. Leave the way you came.
 
 **The crowd way.** Go in through the front door past the bouncers, who let you in (you are a customer). Inside, the crowd hides you, and you can reach the VIP door (41,19) across the dark dance floor. You still need the host's keycard, and you still need to deal with the guard at the VIP door (40,18).
 
 **The loud way.** One shot and the dance floor stampedes toward the front door and the bar. The guards come through the crowd, and every person hit moves the scale toward Fear. Loud works, but it never comes out clean.
 
-**Moments.** Getting into the VIP lounge without being seen: "Ash doesn't look up." The bouncers letting you in is new: a guard who doesn't treat you as hostile until you draw a gun or go where customers don't.
+**Moments.** Getting into the VIP lounge without being seen: "Jael doesn't look up." The bouncers letting you in is new: a guard who doesn't treat you as hostile until you draw a gun or go where customers don't.
 
 ## 4. The Scarlet
 
@@ -501,7 +501,7 @@ _____,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,~~~~~~~~~~~
 
 **Setting.** A container yard on the water. The gate road is floodlit, straight from the gate to the counting house's front door, and the kill box is under those lights. The lanes between the containers are dark. The counting house is lit, and the quay is dark.
 
-**The trap.** Ash's brief says the gate has "two old men and a dog". In fact there are six men in the kill box:
+**The trap.** Jael's brief says the gate has "two old men and a dog". In fact there are six men in the kill box:
 - A heavy (20,21) behind sandbags across the road, with one gap (18,21).
 - A marksman (30,18), standing in the gap between two containers, his laser down the road.
 - Four grunts in the container lanes either side (10,19), (10,23), (14,16) and (15,24).
@@ -585,7 +585,7 @@ __________________________________________________________________
 2 1B
 3 4C: yours
 4 4D
-5 1A: Edna
+5 1A: Deborah
 6 1C
 7 Lobby
 8 2A
@@ -602,9 +602,9 @@ The game has one floor per map, so the building is laid out flat: flats from eve
 - One in the east hallway (50,22).
 - Two working door to door: one in 2A (40,29) with the tenant there, and one in 1C (24,30).
 - One in your flat (30,13), going through your things.
-- One in 4D (56,14), Carmichael's empty flat.
+- One in 4D (56,14), Achan's empty flat.
 - One smoking in the courtyard (30,5).
-- Tenants: the four in the hallway, Edna in 1A (6,29), and one each in 1B, 2A and 2B. Every flat has a wardrobe to hide a body in.
+- Tenants: the four in the hallway, Deborah in 1A (6,29), and one each in 1B, 2A and 2B. Every flat has a wardrobe to hide a body in.
 
 **The quiet way.**
 1. From the start (64,43), go up the side passage to the courtyard. Take the smoker (30,5) quietly.
@@ -700,7 +700,7 @@ __________________________________________________________________________~~~~
 - On the parade ground: two walking (30,28) and (46,31).
 - In the motor pool: two (18,15) and (18,29), and a heavy by the fuel bowser (19,37).
 - At the armory: one at the door (53,24) and a riot shield (53,27).
-- In the HQ: Colonel Sisera (45,43) and his radio operator (54,44).
+- In the HQ: the duty officer (45,43), at Sisera's desk, and the radio operator (54,44). Sisera himself is at Jael's club tonight (see `STORY.md`).
 - In the barracks: one awake on watch (40,13), and nine asleep in their bunks. Sleepers wake to gunfire, explosions, alarms or a body dropping beside them.
 - Two dogs in the kennels (66,11) and (68,13), and one loose (61,18). Opening the kennel door lets the other two out.
 

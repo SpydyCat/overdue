@@ -4,6 +4,7 @@ import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_TYPES, type MissionCode } from '../data/missionTags';
 import { JOB_BY_ID } from '../data/campaign';
 import { scaleLabel } from '../logic/morale';
+import { deathVerse, verseById } from '../logic/verses';
 import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
 import { retryChapter, type BestScore } from '../ui/runStore';
 import { stopAllLoops } from '../ui/sfx';
@@ -73,6 +74,18 @@ export class GameOverScene extends Phaser.Scene {
         t(W - left, 270 + i * 18, `Day ${d.day}: ${name} (${diff}) ${d.result}${d.payout ? ` ${money(d.payout)}` : ''}`, 12, RESULT_COLOR[d.result], 1);
       });
     }
+    // ---- a death ends on a verse
+    if (over.kind === 'killed') {
+      const verse = verseById(over.verse) ?? deathVerse(over.cause, over.daysSurvived);
+      const serif = 'Georgia, "Times New Roman", serif';
+      const q = this.add
+        .text(W / 2, 400, `“${verse.text}”`, { fontFamily: serif, fontSize: '16px', fontStyle: 'italic', color: '#d9d0c1', align: 'center', lineSpacing: 3, wordWrap: { width: W - 220 } })
+        .setOrigin(0.5, 0);
+      const ref = this.add.text(W / 2, q.y + q.height + 6, `— ${verse.ref}`, { fontFamily: serif, fontSize: '13px', color: '#8b93a1' }).setOrigin(0.5, 0);
+      [q, ref].forEach((o) => o.setAlpha(0));
+      this.tweens.add({ targets: [q, ref], alpha: 1, delay: 400, duration: 1400 });
+    }
+
     const menu = () => this.scene.start('Menu');
     // The campaign goes back to the start of the chapter; survival back to the menu.
     const retry = campaign?.retry ? () => (retryChapter() ? this.scene.start('Hub') : menu()) : null;

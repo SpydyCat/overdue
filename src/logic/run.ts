@@ -15,6 +15,7 @@ import { Rng } from './rng';
 import { baseCode, deriveSeed, type SeedInfo } from './seed';
 import { newCampaign, stepJob, storyResult, type CampaignState } from './campaign';
 import { SPEAKERS, type StoryJob } from '../data/campaign';
+import { deathVerse } from './verses';
 
 export interface RunConfig {
   startingCash: number;
@@ -155,6 +156,7 @@ export interface GameOver {
   kind: 'killed' | 'evicted' | 'shark';
   cause: string;
   daysSurvived: number;
+  verse?: string; // a death's verse (data/verses.ts), shown on the game-over screen
 }
 
 export interface RunState {
@@ -453,7 +455,7 @@ export function finishMission(
     },
   ];
   if (allDead) {
-    run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1 };
+    run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1, verse: deathVerse(run.runSeed, run.day).id };
     addLog(run, `Day ${run.day}: ${coop ? 'both killed' : 'killed'} on the job.`, cfg);
     return;
   }

@@ -185,9 +185,9 @@ The art the new story's levels will need, from `STORY.md`. Nothing here is in th
 | Rahab | Job 4, the hostage | A woman in a motel night-desk cardigan: tied up on the floor, then standing and following |
 | Ru | Job 9, the hostage | A woman in nurse's scrubs (they took her from work): sitting on a cell bench, then following |
 | The Clerk | Job 5, at home | A thin man in a dressing gown, a civilian |
-| Ash and her bodyguards | Job 3, the VIP lounge | A woman in a sharp suit, seated in a booth; two bodyguards in dark suits |
+| Jael and her bodyguards | Job 3, the VIP lounge | A woman in a sharp suit, seated in a booth; two bodyguards in dark suits |
 | Halberd evictors | Job 7 | The Halberd guards with a hi-vis bib over their gear that reads EVICTIONS |
-| Tenants | Job 7 | Civilians in house clothes, dressing gowns and slippers; an old woman for Edna Nabors |
+| Tenants | Job 7 | Civilians in house clothes, dressing gowns and slippers; an old woman for Deborah Nabors |
 | Police officers | Job 9 | Blue uniforms, in the wage-guard and grunt tiers; a desk sergeant with stripes |
 | Sleeping guards | Job 8 | Grunts lying in bunks, asleep, and a waking pose |
 | Halberd at Jericho | Job 10 and the epilogue | The mercenary tier in black suits with plate carriers over them (the tower's dress code) |
@@ -198,7 +198,7 @@ The art the new story's levels will need, from `STORY.md`. Nothing here is in th
 
 | What | Where it shows | What to look for |
 | --- | --- | --- |
-| Speaker portraits | The story panel in the flat | About 64 x 64 px each: Hoshea, Baal, Moss, Ru, Rahab, Ash, Edna Nabors, Mr. Carmichael. Hoshea also needs a Joshua version: the same face, harder, in colder light |
+| Speaker portraits | The story panel in the flat | About 64 x 64 px each: Hoshea, Baal, Moshe, Ru, Rahab, Jael, Deborah Nabors, Achan Carmi. Hoshea also needs a Joshua version: the same face, harder, in colder light |
 | Baal Holdings letterhead | Rent notices | A cold, typed company letter. The tagline "We own the ground you stand on" |
 | Baal's own notepaper | His personal letters, including "A new name" | Heavy cream paper with a small "B." |
 | The Army envelope | The flat, and the endings | An opened brown envelope: "Department of the Army". It is a prop in the flat, so it needs to read at about 10 x 7 px on a table |
@@ -206,6 +206,7 @@ The art the new story's levels will need, from `STORY.md`. Nothing here is in th
 | Chapter cards | Chapters 1 to 4 and the epilogue | Optional stills: a rent notice under a door; a shoe-repair shop at night; the river at night; Jericho Tower; a steel shutter coming down |
 | Ending: Hoshea | The ending screen | The ledgers burning in Baal's fireplace, or the empty contract board on the wall of the flat |
 | Ending: Joshua | The ending screen | Jericho Tower at dawn from the street, or the contract board with one card on it in his own handwriting |
+| End cards | The last screen of each ending | Text only: one verse on black (see "End cards" in `STORY.md`). Needs no art, only a serif typeface that suits scripture. The death screen's verse uses Georgia for now |
 
 ### The flat
 
