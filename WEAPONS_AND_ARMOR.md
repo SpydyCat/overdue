@@ -95,8 +95,8 @@ Every caliber can be bought in several variants. Price per round is the caliber'
 | Armor piercing (AP) | x2.2 | Armor slows it 40% less. Power -20%. |
 | Subsonic | x1.4 | Noise -35%. A suppressor works much better with it (see muzzle devices). Range -25%. Velocity capped at 320 m/s; .300 Blackout fires a heavier bullet (power x1.8) to make up for it. |
 | Overpressure (+P) | x1.5 | Velocity +12%, Range +10%, Noise +10%, Recoil +15%. Suppressors wear 50% faster. |
-| Rubber (less-lethal) | x1.8 | Any armor stops it; no lethal damage and no bleeding. A head, chest or stomach hit knocks the target down for 4 seconds. Range -50%. Counts toward Professionalism. |
-| Tranquilizer dart | x2.5 | Any armor stops it; no wound. A hit puts the target to sleep 3 seconds later, for 90 seconds. Noise -60%, Speed -55%, Range -45%. Counts toward Professionalism. |
+| Rubber (less-lethal) | x1.8 | Any armor stops it; no lethal damage and no bleeding. A head, chest or stomach hit knocks the target down for 4 seconds. Range -50%. Counts toward Mercy. |
+| Tranquilizer dart | x2.5 | Any armor stops it; no wound. A hit puts the target to sleep 3 seconds later, for 90 seconds. Noise -60%, Speed -55%, Range -45%. Counts toward Mercy. |
 
 **Availability for bullets** (No means the variant is not sold for that caliber):
 

@@ -2,7 +2,7 @@
 //
 // Every contract has a client faction (who pays) and a target faction (whose people you hit).
 // Doing a job raises the client's opinion of you and lowers the target's; your Fear and
-// Professionalism moves shift factions that care about them. Reputation changes pay, decides who
+// Mercy moves shift factions that care about them. Reputation changes pay, decides who
 // offers you work at all, makes rivals of your friends post jobs against them, and makes factions
 // that hate you send people to your door.
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';

@@ -28,7 +28,7 @@ describe('faction reputation', () => {
     expect(s.exchange).toBe(0);
   });
 
-  it('your methods matter: the Syndicate respects Fear, Halberd pays for Professionalism', () => {
+  it('your methods matter: the Syndicate respects Fear, Halberd pays for Mercy', () => {
     const fear = applyJob(newStanding(), 'exchange', 'exchange', true, -20, F);
     expect(fear.lantern).toBeGreaterThan(0);
     expect(fear.halberd).toBeLessThan(0);

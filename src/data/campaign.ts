@@ -1,7 +1,7 @@
-// The campaign, "Final Notice": who speaks, what they say, and the story jobs. The outline is in
-// STORY.md; the rules that move through it are in logic/campaign.ts. Seeds are fixed, so every
-// player gets the same buildings. Each base code was picked for its building type (the layout
-// depends only on the base code).
+// The campaign, "Final Notice": who speaks, what they say, and the story jobs. Its outline is in git
+// history (STORY.md now holds the story that will replace it); the rules that move through it are in
+// logic/campaign.ts. Seeds are fixed, so every player gets the same buildings. Each base code was
+// picked for its building type (the layout depends only on the base code).
 import type { SeedInfo } from '../logic/seed';
 
 export type PathId = 'halberd' | 'lantern' | 'exchange';
@@ -492,10 +492,10 @@ export const ENDINGS: Record<PathId, Ending> = {
   },
 };
 
-/** The last line, by reputation (Fear .. Professionalism). */
+/** The last line, by reputation (Fear .. Mercy). */
 export const EPILOGUE = {
   at: 40, // |reputation| at or past this counts as a reputation
   fear: 'In Saint Agnes, people cross the street when they see you coming.',
-  professional: 'In the trade, your name gets said like a reference.',
+  merciful: 'In the trade, people say you always leave them breathing.',
   neither: 'Nobody in the Bay quite knows what to make of you. That suits you fine.',
 };

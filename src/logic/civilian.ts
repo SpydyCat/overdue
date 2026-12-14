@@ -1,6 +1,6 @@
 // Civilians: they mill about until something scares them, then either cower where they are or
 // run for the edge of the map, screaming (which brings guards). Which they do depends on your
-// reputation: Professionalism keeps people calmer. No Phaser here.
+// reputation: Mercy keeps people calmer. No Phaser here.
 import type { Character } from './character';
 import type { Vec2 } from './movement';
 import type { Rng } from './rng';

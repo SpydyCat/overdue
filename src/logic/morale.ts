@@ -1,8 +1,8 @@
-// Enemy morale and the Fear / Professionalism scale. No Phaser here.
+// Enemy morale and the Fear / Mercy scale. No Phaser here.
 //
 // Each enemy has a morale value. Seeing allies die, getting hurt or disarmed, or being left alone
 // against you lowers it. Below the breaking point an enemy gives up: with a Fear reputation they
-// are more likely to run (shouting the alarm), with a Professionalism reputation more likely to
+// are more likely to run (shouting the alarm), with a Mercy reputation more likely to
 // surrender. A stronger reputation either way makes them break sooner.
 import { breakGuard, isBroken, type AiWorld, type Guard } from './ai';
 import type { Rng } from './rng';
@@ -19,13 +19,13 @@ export interface MoraleConfig {
   threshold: number; // breaking point at a neutral scale
   thresholdPerScale: number; // added per point of |scale|
   surrenderBase: number; // chance to surrender rather than flee at a neutral scale
-  surrenderPerScale: number; // added per point of scale (Professionalism positive)
+  surrenderPerScale: number; // added per point of scale (Mercy positive)
   minChance: number;
   maxChance: number;
 }
 
 /**
- * Scale: -100 (Fear) .. +100 (Professionalism). `nerve` is the enemy tier's: breakMul scales the
+ * Scale: -100 (Fear) .. +100 (Mercy). `nerve` is the enemy tier's: breakMul scales the
  * whole breaking point, scaleMul how much your reputation adds to it.
  */
 export function breakingPoint(scale: number, cfg: MoraleConfig, nerve?: { breakMul: number; scaleMul: number }): number {
@@ -105,6 +105,6 @@ export function scaleLabel(scale: number): string {
   if (scale <= -60) return 'Feared';
   if (scale <= -20) return 'Ruthless';
   if (scale < 20) return 'Unknown quantity';
-  if (scale < 60) return 'Professional';
-  return 'Consummate professional';
+  if (scale < 60) return 'Restrained';
+  return 'Merciful';
 }

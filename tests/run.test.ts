@@ -177,7 +177,7 @@ describe('days and rent', () => {
 });
 
 describe('reputation', () => {
-  it('each mission moves the Fear / Professionalism scale by your conduct', () => {
+  it('each mission moves the Fear / Mercy scale by your conduct', () => {
     const run = newRun('RUNSEED', R, payMul, CONFIG.shop);
     expect(run.morality).toBe(0);
     acceptContract(run, 0);

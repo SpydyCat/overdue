@@ -316,7 +316,7 @@ describe('campaign progress', () => {
 
   it('the last line follows your reputation', () => {
     expect(epilogueLine(-EPILOGUE.at)).toBe(EPILOGUE.fear);
-    expect(epilogueLine(EPILOGUE.at)).toBe(EPILOGUE.professional);
+    expect(epilogueLine(EPILOGUE.at)).toBe(EPILOGUE.merciful);
     expect(epilogueLine(0)).toBe(EPILOGUE.neither);
   });
 });

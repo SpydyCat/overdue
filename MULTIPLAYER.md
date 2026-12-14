@@ -44,7 +44,7 @@ Other tools: `npm run bots -- --bots 4 --minutes 10` (headless clients against t
 
 1. **Death:** when a player's chest or head is hit and not stopped, they are **downed** (not dead). They bleed out over a configurable time (default 20 s). A teammate can revive them by holding interact next to them. A player who bleeds out is dead for the rest of the mission. The run ends when no player is standing or all are dead (game over, score = days survived).
 2. **Money and rent:** one shared pool and one rent bill. The rent cycle is whatever the design doc says (3 days).
-3. **Morality scale** (Fear vs Professionalism) is a team value. Kills by any player affect it.
+3. **Morality scale** (Fear vs Mercy) is a team value. Kills by any player affect it.
 4. **Friendly fire:** on, using the same body-zone and armor rules as any other hit.
 5. **Scaling:** enemy count, enemy armor tier and payout scale with player count. Put the formulas in the config file.
 6. **Loadouts:** each player has their own weapons and armor, built in the workshop and paid from the shared pool.

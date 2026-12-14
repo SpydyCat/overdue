@@ -97,7 +97,7 @@ export interface Guard {
   seesTarget: boolean;
   /** Set when the guard becomes alert by itself; propagateAlerts() warns allies and clears it. */
   shouldWarnAllies: boolean;
-  morale: number; // 0..100; breaking point depends on the Fear / Professionalism scale
+  morale: number; // 0..100; breaking point depends on the Fear / Mercy scale
   escaped: boolean; // fled off the map
   fleeGoal: Vec2 | null;
   shoutTimer: number; // fleeing guards shout the alarm every few seconds

@@ -170,7 +170,7 @@ export interface RunState {
   log: string[];
   over: GameOver | null;
   kit: Kit; // weapons, ammo and armor
-  morality: number; // -100 Fear .. +100 Professionalism
+  morality: number; // -100 Fear .. +100 Mercy
   wounds: CarriedWounds; // wounds you carry between days until treated
   recon: Record<number, string[]>; // recon bought for today's contracts (board index -> recon ids)
   heat: number; // 0..100
@@ -227,7 +227,7 @@ export interface MissionOutcome {
   payout: number; // total, including bonuses
   died: boolean;
   reason: string | null; // why it failed (death cause, hostage killed, ...)
-  conduct?: Conduct; // what you did, for the Fear / Professionalism scale
+  conduct?: Conduct; // what you did, for the Fear / Mercy scale
   wounds?: CarriedWounds; // the wounds you came home with
   heat?: number; // heat this mission drew
   aborted?: boolean; // left at the exit before finishing: partial pay
@@ -478,7 +478,7 @@ export function finishMission(
   if (outcome.conduct && morality) {
     run.morality = applyShift(run.morality ?? 0, shift, morality);
     if (shift !== 0) {
-      const side = shift > 0 ? `Professionalism +${shift}` : `Fear +${-shift}`;
+      const side = shift > 0 ? `Mercy +${shift}` : `Fear +${-shift}`;
       addLog(run, `Day ${run.day}: word gets around (${side}).`, cfg);
     }
   }

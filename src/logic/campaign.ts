@@ -130,7 +130,7 @@ export function chapterBeats(c: CampaignState, n: number): string[] {
 /** The ending's last line, by reputation. */
 export function epilogueLine(reputation: number): string {
   if (reputation <= -EPILOGUE.at) return EPILOGUE.fear;
-  if (reputation >= EPILOGUE.at) return EPILOGUE.professional;
+  if (reputation >= EPILOGUE.at) return EPILOGUE.merciful;
   return EPILOGUE.neither;
 }
 

@@ -16,7 +16,7 @@ export interface EnemyTierData {
   /**
    * Morale: starting value, and the breaking point. breakMul scales the whole breaking point;
    * scaleMul scales how much your reputation (either way) adds to it, so a tier with a high
-   * scaleMul runs (Fear) or surrenders (Professionalism) at a weaker reputation.
+   * scaleMul runs (Fear) or surrenders (Mercy) at a weaker reputation.
    */
   nerve: { base: number; spread: number; breakMul: number; scaleMul: number };
   /** Gut shots that kill (the default is config wounds.stomach.lethalHits). Head and chest always kill. */

@@ -5,7 +5,7 @@ export interface FactionData {
   name: string;
   short: string;
   color: number;
-  /** How your Fear / Professionalism moves sit with them: + likes Professionalism, - likes Fear. */
+  /** How your Fear / Mercy moves sit with them: + likes Mercy, - likes Fear. */
   morality: number;
   rival: string; // the faction they most want hurt
   blurb: string;

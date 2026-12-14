@@ -490,7 +490,7 @@ export class HubScene extends WalkScene {
       text(x0 + 18, 372, best ? `Best: ${best.days} days` : 'Best: none yet', 12, '#7c8491');
     }
 
-    // Reputation: Fear .. Professionalism.
+    // Reputation: Fear .. Mercy.
     const rep = run.morality ?? 0;
     const bx = x0 + 396;
     const bw = 300;
@@ -506,7 +506,7 @@ export class HubScene extends WalkScene {
     const g = this.add.graphics();
     g.fillStyle(0xffffff, 1).fillRect(bx + bw / 2 + (rep / 100) * (bw / 2) - 2, 136, 4, 22);
     text(bx, 160, 'Fear', 12, '#ff6b6b');
-    text(bx + bw, 160, 'Professionalism', 12, '#7fd3ff').setOrigin(1, 0);
+    text(bx + bw, 160, 'Mercy', 12, '#7fd3ff').setOrigin(1, 0);
     text(bx, 178, rep <= -20 ? 'Guards tend to run, and raise the alarm.' : rep >= 20 ? 'Guards tend to surrender; people stay calm.' : 'Nobody quite knows what to expect from you.', 11, '#7c8491');
 
     // Factions: who likes you, who wants you dead.

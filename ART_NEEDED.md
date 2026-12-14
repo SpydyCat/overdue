@@ -5,7 +5,7 @@ Two kinds of entries are logged here:
 - **Placeholders:** things drawn in code as coloured shapes, or played as synthesized tones, because there was no asset for them.
 - **Out of place:** existing art that works but looks wrong where it is used, such as office furniture in a hospital ward.
 
-Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right). The sections are in the order they were added: one per milestone of this update (U3 to U6), then the audit of everything that was already in the game before it (U8), then sounds.
+Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right). The sections are in the order they were added: one per milestone of this update (U3 to U6), then the audit of everything that was already in the game before it (U8), then sounds, then the art the new story's levels will need (Story: Hoshea, not built yet).
 
 To match the sheets already in `public/art/`: straight top-down, light from the top left, muted colours, a dark outline.
 
@@ -133,8 +133,8 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | Melee icons | Workbench Melee tab, pawn shop, HUD | Text only: knife, machete, baton, sap | Four icons in the same set as the gadgets, about 16 x 16 px |
 | Melee weapons in hand | A player holding the melee slot (3) | A thin bar in front of the body: grey for the knife and machete, black for the baton, brown for the sap (`GameScene.drawGun`) | Small top-down sprites held out in front: a combat knife (8 px), a machete (15 px), a police baton (13 px), a leather sap (7 px) |
 | Melee swing | In front of whoever swings | A pale arc that fades in 0.16 s (white for blades, blue for blunt) | A 3-frame swipe smear, one for a slash and one for a blunt swing |
-| Campaign messages | The story panel in the flat (letters, calls, chapter cards) | Text on the plain panel, with the speaker's name in their colour (`SPEAKERS` in `data/campaign.ts`) | A small portrait for each speaker (Ruth Okafor, Marlow, Mara Voss, the Dentist, Ivy Tran, Teo Alvarez, Felix Hart), about 64 x 64 px; a letterhead for Meridian's letter; a phone icon for calls |
-| Campaign endings | The ending screen after the finale | Text only | One still for each ending: a Halberd badge on a tower desk (Company Man), a deed with a bow on it (Landlord), the Calloway Building's front steps with the tenants (Tenant) |
+| Campaign messages | The story panel in the flat (letters, calls, chapter cards) | Text on the plain panel, with the speaker's name in their colour (`SPEAKERS` in `data/campaign.ts`) | A phone icon for calls. The Final Notice portraits (Ruth Okafor, Marlow, Mara Voss, the Dentist, Ivy Tran, Teo Alvarez, Felix Hart) and Meridian's letterhead are no longer needed: the new story replaces that cast (see Story: Hoshea) |
+| Campaign endings | The ending screen after the finale | Text only | Replaced by the new story's two endings (see Story: Hoshea). Final Notice's three stills are no longer needed |
 | Menu backdrop | Main menu | A grid drawn in code with a few wall blocks | A still of a building at night from above, or a dim city street |
 | Game over screen | After death or eviction | Text only | An eviction notice or a toe tag card, with the days survived written on it |
 | Logo | Main menu | The word "OVERDUE" in the UI font | A logo: a stamped "OVERDUE" like on a final rent demand |
@@ -172,3 +172,74 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | Using a medkit | Silence | A bandage wrap or a pouch being torn open |
 | Guard voices | None (only text over their heads) | Short barks: "Hey!", "Over there!", "Man down!", "I give up!" |
 | Music | None | A quiet hub track, a tense mission bed, and a short sting for rent day |
+
+## Story: Hoshea (not built yet)
+
+The art the new story's levels will need, from `STORY.md`. Nothing here is in the game yet, so there is no placeholder column: when a level is built, its placeholders go here the same way as above. Where an earlier entry already covers something (the docks' containers, the motel's beds, the cells), it isn't repeated.
+
+### People
+
+| What | Where it shows | What to look for |
+| --- | --- | --- |
+| Baal | Job 10, at his desk | A small, tidy old man in a cardigan, seen from above: seated at the desk, standing, and a dead pose (Joshua ending). Unarmed, unremarkable |
+| Rahab | Job 4, the hostage | A woman in a motel night-desk cardigan: tied up on the floor, then standing and following |
+| Ru | Job 9, the hostage | A woman in nurse's scrubs (they took her from work): sitting on a cell bench, then following |
+| The Clerk | Job 5, at home | A thin man in a dressing gown, a civilian |
+| Ash and her bodyguards | Job 3, the VIP lounge | A woman in a sharp suit, seated in a booth; two bodyguards in dark suits |
+| Halberd evictors | Job 7 | The Halberd guards with a hi-vis bib over their gear that reads EVICTIONS |
+| Tenants | Job 7 | Civilians in house clothes, dressing gowns and slippers; an old woman for Edna Nabors |
+| Police officers | Job 9 | Blue uniforms, in the wage-guard and grunt tiers; a desk sergeant with stripes |
+| Sleeping guards | Job 8 | Grunts lying in bunks, asleep, and a waking pose |
+| Halberd at Jericho | Job 10 and the epilogue | The mercenary tier in black suits with plate carriers over them (the tower's dress code) |
+| Baal's household | Job 10 and the epilogue | A cook, a maid and a butler: unarmed in job 10, and the same three holding guns in the epilogue |
+| Hoshea | Every story job | Optional: the P1 sprite works, or a look of his own (an old army jacket over civvies) |
+
+### Portraits, letters and screens
+
+| What | Where it shows | What to look for |
+| --- | --- | --- |
+| Speaker portraits | The story panel in the flat | About 64 x 64 px each: Hoshea, Baal, Moss, Ru, Rahab, Ash, Edna Nabors, Mr. Carmichael. Hoshea also needs a Joshua version: the same face, harder, in colder light |
+| Baal Holdings letterhead | Rent notices | A cold, typed company letter. The tagline "We own the ground you stand on" |
+| Baal's own notepaper | His personal letters, including "A new name" | Heavy cream paper with a small "B." |
+| The Army envelope | The flat, and the endings | An opened brown envelope: "Department of the Army". It is a prop in the flat, so it needs to read at about 10 x 7 px on a table |
+| Campaign title | The save slot and the title card | The word HOSHEA, the word JOSHUA, and JOSHUA crossed out with HOSHEA written over it (when sparing Baal gives him his name back) |
+| Chapter cards | Chapters 1 to 4 and the epilogue | Optional stills: a rent notice under a door; a shoe-repair shop at night; the river at night; Jericho Tower; a steel shutter coming down |
+| Ending: Hoshea | The ending screen | The ledgers burning in Baal's fireplace, or the empty contract board on the wall of the flat |
+| Ending: Joshua | The ending screen | Jericho Tower at dawn from the street, or the contract board with one card on it in his own handwriting |
+
+### The flat
+
+| What | Where it shows | What to look for |
+| --- | --- | --- |
+| The envelope on the table | The kitchen table, from day 1 (press E to read it) | The Army envelope above, lying on the table |
+| The contract board's last states | The two endings | An empty cork board with pin holes; the same board with one handwritten index card |
+
+### Levels
+
+| Job | What | What to look for |
+| --- | --- | --- |
+| 1 | Carmel Loans | A pawn counter with glass, shelves of pawned goods (TVs, guitars, a jewellery case), a safe, and the pledge book (a fat ledger, as the intel item). Bins in the back alley |
+| 2 | Rail yard cold store | Boxcars seen from above (2 x 1 or 3 x 1 tiles, rusty), rail track on the ground, floodlight towers, a frosted cold-room door, and the compressor to destroy (one tile, with a burnt version) |
+| 3 | Club Eshcol | A neon grape-cluster sign over the door, a velvet-rope queue, a VIP booth (a curved sofa and table, 2 x 1 tiles) with the bug spot under it, and a delivery door by the bins. The dance floor, DJ booth and speakers are under the U8 entries |
+| 4 | Scarlet Motor Inn | A red neon SCARLET sign, numbered room doors, washing machines and an ice machine, a night desk with a bell, and bins along the service walk |
+| 5 | The Clerk's house | A pool (water tiles and a ladder), hedges (solid), terrace loungers and a parasol, a gatehouse booth, and a study desk for the laptop |
+| 6 | Pier 4 counting house | Counting tables with stacks of notes, ledger cabinets to destroy (with a burnt version), a sandbag emplacement (2 x 1 tiles), and the quay: a water's-edge tile, bollards and a slipway |
+| 7 | Achor Court | A tenement hallway (a worn carpet runner), numbered flat doors, eviction notices taped to doors (a decal), a boiler, the building's fuse box (one wall tile, on and cut), washing lines and bins in the courtyard, and Halberd's van out front (2 x 1 tiles) |
+| 8 | Hazor Road depot | Armored trucks (2 x 1 tiles, Halberd blue-grey, with burnt wrecks), a fuel bowser and fuel tanks, bunk beds (1 x 2 tiles), a watchtower with a marksman's platform (2 x 2), floodlight towers and their generator (on and cut), parade-ground markings, armory racks, chain-link fence, and a storm-drain grate where you come in |
+| 9 | Gibeon Street precinct | Police cars out front, an impound lot (chain-link and impounded cars), the sally port (a wide security door), evidence shelves with boxes, and lockers. The cells are under the U8 entries |
+| 10 | Jericho Tower | Roof-terrace planters and air-conditioning units (one tile each); a window-cleaning cradle (2 x 1); the scarlet cord, hanging from a window and lying coiled on the laundry floor in the epilogue; a laundry (machines, linen trolleys) and a smart kitchen; glass gallery walls with art on plinths; the private elevator doors (two tiles wide); a lobby desk; Baal's long desk (3 x 1); a wall of shelves of leather ledgers (the Rent Roll); a fireplace (2 x 1: lit, and with ledgers burning); Baal's armory (gun racks, ammo crates, an armor stand) |
+| Epilogue | Jericho in lockdown | Steel shutters dropping over the windows and doors, and a red rotating alarm beacon |
+
+### Sounds
+
+| What | What to look for |
+| --- | --- |
+| A letter under the door | Paper sliding across a floor, for each of Baal's letters |
+| The new name | A short, low sting when Baal's letter "A new name" arrives |
+| Cutting a fuse box | A heavy breaker clunk, and lights humming down |
+| The shot in Baal's office | One dry shot, then the room goes quiet: no music |
+| Jericho's lockdown horn | A long, low horn blast that repeats through the epilogue |
+| Shutters | Steel shutters slamming down, one after another |
+| The Rent Roll burning | A fire crackling, and paper catching |
+| "It's Joshua!" | A guard bark, if guard voices are added (see Guard voices under Sounds) |
+| Ending themes | Optional: a short theme for each ending |

@@ -688,7 +688,7 @@ export class GameScene extends Phaser.Scene {
   protected mapGfx!: Phaser.GameObjects.Graphics;
   protected objectiveRoomRect: Rect | null = null;
   protected civWorld!: CivilianWorld;
-  /** Fear (-100) to Professionalism (+100): your reputation, which shapes how people react. */
+  /** Fear (-100) to Mercy (+100): your reputation, which shapes how people react. */
   protected reputation = 0;
   protected conduct: Conduct = noConduct();
   protected knockedDown = new Set<Character>(); // enemies you have knocked down at some point
@@ -4152,7 +4152,7 @@ export class GameScene extends Phaser.Scene {
   protected shiftLine(): string {
     const shift = scaleShift(this.finalConduct(), this.mission.status === 'success', CONFIG.morality);
     if (shift === 0) return 'no change';
-    return shift > 0 ? `Professionalism +${shift}` : `Fear +${-shift}`;
+    return shift > 0 ? `Mercy +${shift}` : `Fear +${-shift}`;
   }
 
   protected nameOf(id: string): string {

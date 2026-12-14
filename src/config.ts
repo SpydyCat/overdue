@@ -327,7 +327,7 @@ export const CONFIG = {
     threshold: 30, // breaking point at a neutral reputation
     thresholdPerScale: 0.25, // a stronger reputation either way breaks them sooner
     surrenderBase: 0.5, // chance to surrender (vs flee) at a neutral reputation
-    surrenderPerScale: 1 / 150, // per point towards Professionalism
+    surrenderPerScale: 1 / 150, // per point towards Mercy
     minChance: 0.1,
     maxChance: 0.9,
     tieSeconds: 1.5, // hold E to tie up a surrendered or knocked-down enemy
@@ -347,7 +347,7 @@ export const CONFIG = {
     stashRadius: 30, // px from a hiding spot's centre
   },
 
-  /** The Fear (-100) to Professionalism (+100) scale: how much each act moves it after a mission. */
+  /** The Fear (-100) to Mercy (+100) scale: how much each act moves it after a mission. */
   morality: {
     combatantKill: -4,
     civilianKill: -15, // weighted more heavily
@@ -417,7 +417,7 @@ export const CONFIG = {
     jobFailed: -4,
     targetHit: -7, // the target does not
     targetFailed: -2,
-    moralityWeight: 0.4, // per point of Fear / Professionalism shift, for factions that care
+    moralityWeight: 0.4, // per point of Fear / Mercy shift, for factions that care
     payPerRep: 1 / 250, // +-40% pay at the extremes
     refuseBelow: -30, // no work from them below this
     weightPerRep: 0.02, // liked factions offer work more often

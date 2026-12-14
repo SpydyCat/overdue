@@ -37,7 +37,7 @@ describe('morale', () => {
     expect(breakingPoint(80, M)).toBe(breakingPoint(-80, M));
   });
 
-  it('Fear makes them run, Professionalism makes them surrender', () => {
+  it('Fear makes them run, Mercy makes them surrender', () => {
     expect(surrenderChance(-100, M)).toBeLessThan(0.2);
     expect(surrenderChance(100, M)).toBeGreaterThan(0.8);
     expect(surrenderChance(0, M)).toBe(M.surrenderBase);
@@ -63,8 +63,8 @@ describe('morale', () => {
     const g = guard();
     g.morale = 10;
     const rng = new Rng(3);
-    const professional = 100;
-    shakeMorale(g, 5, professional, M, rng, world(rng));
+    const merciful = 100;
+    shakeMorale(g, 5, merciful, M, rng, world(rng));
     expect(g.state).toBe('surrender');
     expect(g.char.armed).toBe(false);
     expect(hearNoise(g, { pos: { x: 10, y: 0 }, radius: 500, source: 'player' }, CONFIG.ai)).toBe(false);
@@ -97,8 +97,8 @@ describe('morale', () => {
   });
 });
 
-describe('the Fear / Professionalism scale', () => {
-  it('kills push towards Fear, civilians far more; mercy pushes towards Professionalism', () => {
+describe('the Fear / Mercy scale', () => {
+  it('kills push towards Fear, civilians far more; sparing them pushes towards Mercy', () => {
     const violent = { ...noConduct(), combatantKills: 5 };
     const civ = { ...noConduct(), civilianKills: 1 };
     const clean = { ...noConduct(), surrenders: 2, nonLethal: 1 };
@@ -113,7 +113,7 @@ describe('the Fear / Professionalism scale', () => {
     expect(applyShift(95, 20, S)).toBe(S.max);
   });
 
-  it('a few violent missions get you a feared reputation; a few clean ones a professional one', () => {
+  it('a few violent missions get you a feared reputation; a few clean ones a merciful one', () => {
     let fear = 0;
     let pro = 0;
     for (let i = 0; i < 3; i++) {
@@ -121,7 +121,7 @@ describe('the Fear / Professionalism scale', () => {
       pro = applyShift(pro, scaleShift({ ...noConduct(), surrenders: 2, nonLethal: 2 }, true, S), S);
     }
     expect(scaleLabel(fear)).toMatch(/Feared|Ruthless/);
-    expect(scaleLabel(pro)).toMatch(/[Pp]rofessional/);
+    expect(scaleLabel(pro)).toMatch(/Restrained|Merciful/);
     // ... and that changes how guards break.
     expect(surrenderChance(fear, M)).toBeLessThan(0.4);
     expect(surrenderChance(pro, M)).toBeGreaterThan(0.6);
@@ -150,7 +150,7 @@ describe('civilians', () => {
     expect(moved).toBeGreaterThan(0);
   });
 
-  it('panic: Fear makes them flee screaming, Professionalism makes them cower', () => {
+  it('panic: Fear makes them flee screaming, Mercy makes them cower', () => {
     let fleeFear = 0;
     let fleePro = 0;
     for (let i = 0; i < 200; i++) {

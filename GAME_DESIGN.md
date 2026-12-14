@@ -66,9 +66,9 @@ The same rules apply to enemies, so a guard hit in the legs can be slowed rather
 
 **Heat.** Loud or messy missions raise heat, which makes later contracts harder and some clients unavailable. Heat decays over days.
 
-**Morality scale (Fear vs Professionalism).** The most important secondary system. One scale tracks how you play, persists across the whole run, and is shown in the hub. It moves after every mission based on who you killed, who you spared and how clean the job was. Neither end is the right answer; each changes how enemies behave and how missions feel.
+**Morality scale (Fear vs Mercy).** The most important secondary system. One scale tracks how you play, persists across the whole run, and is shown in the hub. It moves after every mission based on who you killed, who you spared and how clean the job was. Neither end is the right answer; each changes how enemies behave and how missions feel.
 
-|  | Fear | Professionalism |
+|  | Fear | Mercy |
 | --- | --- | --- |
 | Rises when | You get kills, civilian or legitimate | You minimise deaths, especially non-combatants (non-lethal takedowns, clean extractions) |
 | Enemy behaviour | More likely to run away | More likely to surrender |
@@ -85,7 +85,7 @@ The same rules apply to enemies, so a guard hit in the legs can be slowed rather
 
 Even grunts and mercenaries react slower than a quick player. Head and chest hits are lethal for every tier.
 
-Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Professionalism). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
+Each enemy has a morale value. When they see allies die or get outmatched, a morale check against the scale decides whether they fight, flee (Fear) or surrender (Mercy). Surrendered enemies stop fighting and can be ignored or tied up. Tuning to decide later: whether the scale decays toward neutral over days, and whether it changes pay or which clients offer contracts.
 
 **The hub is your flat.** Between missions you walk around your flat (WASD) instead of reading a menu: the contract board, workbench, gun locker (presets), phone (pawn shop and loan shark), medicine cabinet (treat wounds) and a desk with your reputation and faction standing. Walk up to one and press E. Day, cash, rent and heat stay on a bar at the top. On the title screen this mode is called Survival Mode. Layout: `FLAT_LAYOUT` in `src/data/places.ts`.
 
@@ -93,7 +93,7 @@ Each enemy has a morale value. When they see allies die or get outmatched, a mor
 
 **Firing range and presets.** The title menu has a firing range: an open yard with dummies at set distances (one walks a line), unlimited ammo, and the workbench on Tab with every part free. Target armor tier and facing can be cycled, and a hit log shows distance, zone, damage and outcome. Any build can be saved as a weapon preset. Presets belong to the player, not the run (kept in the browser across runs); in a run, the workbench's Presets tab buys every missing part and fits the build in one click. A weapon's price is the sum of its parts, and parts already owned cost nothing.
 
-**Non-lethal play.** A Professionalism run never has to kill. Rubber rounds are sold for every caliber (head, chest and stomach hits knock down for 4 s). Tranquilizer darts (most calibers) do no wound: any hit armor does not stop puts the target to sleep 3 s later for 90 s. Downed, stunned and sleeping enemies can be tied up.
+**Non-lethal play.** A Mercy run never has to kill. Rubber rounds are sold for every caliber (head, chest and stomach hits knock down for 4 s). Tranquilizer darts (most calibers) do no wound: any hit armor does not stop puts the target to sleep 3 s later for 90 s. Downed, stunned and sleeping enemies can be tied up.
 
 **Gadgets.** One gadget slot, used with G, bought and slotted at the workbench. Frag grenade (lethal, loud, walls shield), flashbang (stuns everyone who sees it for 5 s, non-lethal), taser (bought once, 3 shots a mission, drops whoever it hits for 10 s through armor) and medkit (hold G for 3 s: stops bleeding and heals 3 wound points, gut shots first). Grenades and medkits are used up; you take at most a few into a mission.
 
@@ -194,11 +194,11 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 **Goal:** how you play changes how the game plays back.
 
-**Scope:** civilians in some buildings. A morale value per enemy. Flee and surrender behaviours: fleeing enemies run for exits or raise the alarm, surrendered enemies drop their weapon and can be ignored or tied up. A Fear to Professionalism scale that moves after each mission from combatant kills, civilian kills, non-lethal takedowns and accepted surrenders. The scale is shown in the hub and shifts enemy morale thresholds and mission complications.
+**Scope:** civilians in some buildings. A morale value per enemy. Flee and surrender behaviours: fleeing enemies run for exits or raise the alarm, surrendered enemies drop their weapon and can be ignored or tied up. A Fear to Mercy scale that moves after each mission from combatant kills, civilian kills, non-lethal takedowns and accepted surrenders. The scale is shown in the hub and shifts enemy morale thresholds and mission complications.
 
 **Done when:** after a few violent missions guards visibly run, after a few clean ones they surrender, and the hub shows where you sit on the scale.
 
-> Prompt: Add civilians to some buildings and a morale value to each enemy. Add flee and surrender behaviours: fleeing enemies run for an exit or raise the alarm, surrendered enemies drop their weapon and stop fighting. Add a persistent scale from Fear to Professionalism that moves after each mission based on combatant kills, civilian kills (weighted more heavily), non-lethal takedowns and accepted surrenders. Show it in the hub. Higher Fear makes enemies more likely to flee and missions messier; higher Professionalism makes enemies more likely to surrender and missions cleaner. Keep all weights and thresholds in the config file.
+> Prompt: Add civilians to some buildings and a morale value to each enemy. Add flee and surrender behaviours: fleeing enemies run for an exit or raise the alarm, surrendered enemies drop their weapon and stop fighting. Add a persistent scale from Fear to Mercy that moves after each mission based on combatant kills, civilian kills (weighted more heavily), non-lethal takedowns and accepted surrenders. Show it in the hub. Higher Fear makes enemies more likely to flee and missions messier; higher Mercy makes enemies more likely to surrender and missions cleaner. Keep all weights and thresholds in the config file.
 
 ### M7: Gear, costs and wounds
 
@@ -234,11 +234,11 @@ Each milestone ends in something you can play. Give Claude Code one prompt at a 
 
 **Goal:** clients become factions that remember you.
 
-**Scope:** three factions that issue contracts. Reputation rises and falls with the contracts you take and how you complete them, and is influenced by the morality scale (some factions respect Fear, others pay for Professionalism). Reputation changes pay, which contracts appear, and whether rivals target you.
+**Scope:** three factions that issue contracts. Reputation rises and falls with the contracts you take and how you complete them, and is influenced by the morality scale (some factions respect Fear, others pay for Mercy). Reputation changes pay, which contracts appear, and whether rivals target you.
 
 **Done when:** helping one faction visibly changes what the others offer, and a long run has different faction relationships each time.
 
-> Prompt: Add three factions as contract clients. Track a reputation value for each that changes with contracts completed, contracts against them, and the player's Fear or Professionalism score. Reputation affects contract pay, which contracts appear on the board, and whether a faction sends rival contracts or hits against the player. Keep faction definitions in data files.
+> Prompt: Add three factions as contract clients. Track a reputation value for each that changes with contracts completed, contracts against them, and the player's Fear or Mercy score. Reputation affects contract pay, which contracts appear on the board, and whether a faction sends rival contracts or hits against the player. Keep faction definitions in data files.
 
 ## Milestones after co-op (N1 to N5)
 
@@ -269,7 +269,7 @@ Added on 2026-12-10. The full list of ideas, with what was built and what is bac
 
 **After U8.** Any gun can shoot the padlock off a locked door (numbers in `CONFIG.doors.lock`, rules in `logic/lock.ts`). On rescue jobs the freed hostage follows you until they see the extraction pad, then runs for it on their own; the job is done when the hostage reaches the pad, not when you do (co-op: nobody may be left bleeding out). Numbers in `CONFIG.mission.hostage`, rules in `logic/escort.ts`. A melee slot (3) holds a knife (every run starts with one), machete, baton or sap: kills without ammo, or knockouts with the blunt ones (see Melee weapons in `WEAPONS_AND_ARMOR.md`).
 
-**Campaign.** "Final Notice" is a story mode for one player, written up in `STORY.md`. It plays on the Survival rules (days, the workbench, factions) without the rent system: no rent day, eviction, living costs, pawn shop or loan shark. Most of every job's pay (70%) goes to the rent as it comes in, and the rest is spending money for the kit; ammo is supplied. It has much less freedom: the board holds only the story's next job, one a day, paying 1.5 times a normal job. There are no other contracts and no heat. Twelve story jobs in fixed buildings run over five chapters. After chapter 3 you call back one of three sides (Halberd, the Syndicate or the Exchange), which picks the last two jobs and one of three endings. A job that goes wrong (failed, aborted or dead) can be started again on the spot from the result screen, as if just taken. Or you go home: a failed story job comes back the next day, and a death offers a retry from the start of the chapter (chapter 4 starts after your call, so a retry never undoes it). Messages and calls arrive in the flat and are kept at the desk. The campaign has its own save slot next to the survival run. Words and jobs are in `data/campaign.ts`, rules in `logic/campaign.ts`, numbers in `CONFIG.campaign`.
+**Campaign.** "Final Notice" is a story mode for one player. `STORY.md` now holds the story that will replace it, "Hoshea" (not built yet; the Final Notice outline is in git history). It plays on the Survival rules (days, the workbench, factions) without the rent system: no rent day, eviction, living costs, pawn shop or loan shark. Most of every job's pay (70%) goes to the rent as it comes in, and the rest is spending money for the kit; ammo is supplied. It has much less freedom: the board holds only the story's next job, one a day, paying 1.5 times a normal job. There are no other contracts and no heat. Twelve story jobs in fixed buildings run over five chapters. After chapter 3 you call back one of three sides (Halberd, the Syndicate or the Exchange), which picks the last two jobs and one of three endings. A job that goes wrong (failed, aborted or dead) can be started again on the spot from the result screen, as if just taken. Or you go home: a failed story job comes back the next day, and a death offers a retry from the start of the chapter (chapter 4 starts after your call, so a retry never undoes it). Messages and calls arrive in the flat and are kept at the desk. The campaign has its own save slot next to the survival run. Words and jobs are in `data/campaign.ts`, rules in `logic/campaign.ts`, numbers in `CONFIG.campaign`.
 
 ## Out of scope
 

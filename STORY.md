@@ -1,123 +1,434 @@
-# Overdue: Final Notice
+# Overdue: Hoshea
 
-The story for the campaign mode. The campaign plays on Survival's days, workbench and factions, but it is on rails: the contract board holds the story's next job and nothing else, and the rent pays itself out of what the jobs earn. The full in-game text (letters, calls, briefs, endings) is in `src/data/campaign.ts`; this document is the outline it follows.
+This is the story for the campaign mode. It replaces "Final Notice". The old outline is in git history, and its in-game text stays in `src/data/campaign.ts` until this story is built. **None of this is built yet.**
 
-Names and places are placeholders. Change any of them in `src/data/campaign.ts` and the game follows.
+Every name, place and line here is a draft. Each level design lists what its map needs. The art for those maps is under "Story: Hoshea" in `ART_NEEDED.md`.
 
-## Premise
+## In one paragraph
 
-You came home from a war nobody talks about any more. Your unit was led by Captain Mara Voss until the convoy at Harrow Pass, where somebody sold the unit's route. Four of your squad did not come home. Voss came home to a well-paid job.
+Sergeant Hoshea Nunn comes home from a war to a flat in Achor Court, a tenement in the Lowlands of Port Carmel. The building has a new owner, Baal Holdings, and the rent goes up. Hoshea takes work from Moss, an old fixer: break into places, take what the client wants, walk out again. He tells everyone the same thing: it's just the rent. Ten jobs later he stands in Baal's office at the top of Jericho Tower with a gun in his hand, and the story wants to know whether that was ever true.
 
-You took a discharge, a bad knee and flat 4B in the Calloway Building, in Saint Agnes, a working neighbourhood on the harbour of Kessler Bay. Your landlady, Mrs. Ruth Okafor, let the rent slide while you looked for work.
+## The twist
 
-Then a letter comes under the door. Meridian Holdings has bought the Calloway Building. New management, new rent: $800 in three days, reviewed every three days after that.
+The game's premise is a veteran doing jobs to make rent. The story turns that premise twice.
 
-Meridian is buying all of Saint Agnes, one building at a time, ahead of a harbour redevelopment that Councilman Elias Crane is pushing through while he runs for mayor. Meridian doesn't want your rent. It wants you gone, and rising rent is how it gets rid of tenants.
+1. **The rent is a leash.** This happens in every playthrough. Baal raised the rent on one flat in Achor Court, Hoshea's, and on no other. Every job Moss passed on was paid for by Baal, through a broker. Hoshea has been paying his rent with Baal's own money, and the rent goes up whenever Baal wants something done. Moss finds this out at the end of chapter 2 and dies for it.
+2. **The rent was never the reason.** This one depends on how you play. Hoshea came home with an Army settlement of $15,000, and his sister has a spare room across the river. He could have left Port Carmel the day he got back. The empty Army envelope sits on his kitchen table from day 1. Nobody says what happened to the money until the game knows who Hoshea is:
+   - **Fear:** he banked it and never touched it. He never needed a single job. He stayed because he likes the work. Baal tells him so, and gives him a new name: Joshua.
+   - **Mercy:** the week he got back, he sent it to the families of the three men from his section who didn't come home. He was broke on purpose. It really was the rent, and later it was the tenants.
+
+   Both versions are written. The game plays the one your conduct earns.
 
 ## Theme
 
-Everyone in the city is on the same payroll, and the rent is how it collects. The campaign asks one question: when you finally have leverage, do you join the people who own the city, take it from them, or give it back?
+> For I desired mercy, and not sacrifice. (Hosea 6:6, the campaign's opening card)
+
+Two men in the Hebrew Bible are called Hoshea. One is the prophet Hosea, who preached mercy and spoke against the worship of Baal. The other is Hoshea son of Nun. Moses renamed him Joshua before sending him to spy out Canaan. Joshua went on to take Jericho, and his men "utterly destroyed all that was in the city" (Joshua 6:21). The campaign asks which of the two you are: the man who saves, or the man who takes. Every allusion is listed at the end.
+
+The scale that measures it runs from **Fear** to **Mercy**. It used to run from Fear to Professionalism; it is the same scale, renamed across the game.
+
+## The name
+
+- He starts as **Hoshea**, and everyone uses that name: Moss calls him "son", Ru calls him "Hosh", and Baal calls him "Mr. Nunn".
+- The first time the scale reaches **Fear 60** after a story job, the first message that evening is Baal's letter, "A new name" (below). The hub labels that point of the scale Feared. From then on every character calls him **Joshua**: clients, Ru, Baal, the narration, and the guards who spot him ("It's Joshua!"). The campaign's title on the save slot changes from *Hoshea* to *Joshua*.
+- The name sticks for the rest of the story, even if the scale drifts back, because names stick. There is one way back: sparing Baal at the end, which gives him his name back. Hosea 2:23 has the same reversal: "I will say to them which were not my people, Thou art my people."
+- Every line that names him uses a `{name}` token. Some lines have a separate Joshua version that is more than a name swap. Baal calls him "Mr. Nunn" until he is Joshua, and after that only "Joshua". Baal names what he owns.
+
+**A new name.** A letter on cream paper:
+
+> Mr. Nunn.
+>
+> I make it my business to know my tenants. I own the bank on Shiloh Street, so I know the Army paid you fifteen thousand dollars the week before you took your first job, and I know you haven't touched a cent of it. I know your sister has a spare room.
+>
+> You tell everyone you do this for the rent. You could have paid a year of it the day you moved in. You could have left.
+>
+> Hoshea is an old name. It means "he saves". I can't think of anyone you've saved.
+>
+> There was another Hoshea, a long time ago. When they sent him to spy out a land, they gave him a new name, and he went back and took it, city by city, and left nobody breathing. His name suits you better. In my buildings, from today, you are Joshua.
+>
+> B.
+
+Then one line of narration: *He reads it twice. He doesn't throw it away.*
+
+### The refrain
+
+Hoshea has one answer for anyone who asks him why. It frames the lie, and the endings break it.
+
+| When | To | He says |
+| --- | --- | --- |
+| Day 1 | Ru, offering the room | "I've got a flat, Ru. I just need to make rent." |
+| After job 2 | Ru, again | "After the rent's paid." |
+| After job 5 | Baal, offering to waive his rent for good | "Rent's due on the first. I'll pay it." |
+| Job 7 | Edna, handing him the tenants' money | "It's just the rent, Edna." She says: "It's never just the rent, love." |
+| After job 9 | Ru, in the car | "After the rent." |
+| Hoshea ending | (narration) | "It really was the rent." |
+| Joshua ending | (narration) | "It was never the rent." |
 
 ## Cast
 
 | Character | Who they are |
 | --- | --- |
-| **You** | A discharged sergeant. You have no name on screen: Voss calls you Sergeant, Marlow calls you soldier, Teo calls you Sarge. |
-| **Ruth Okafor** | Ran the Calloway Building for thirty years. Meridian made her sign the sale and keeps her on as "building liaison", which she hates. She leaves notes under your door. |
-| **Marlow** | An old Exchange fixer who runs jobs out of a laundromat on Pike Street. Dry and careful. He gives you your first work. |
-| **Captain Mara Voss** | Your old commanding officer, now Halberd Group's director of operations. Halberd is Meridian's security contractor. Voss thinks Harrow Pass was "business". |
-| **The Dentist** | A Lantern Syndicate fixer who used to be a real dentist. Polite, patient, frightening. The Syndicate sets the fires that empty Meridian's buildings. |
-| **Ivy Tran** | A younger Exchange fixer who grew up in Saint Agnes. Her mother is on Meridian's list. She is building a case against Meridian. |
-| **Teo Alvarez** | Your squad's medic, who survived Harrow Pass with you. Now an emergency nurse at St. Brigid's hospital. |
-| **Felix Hart** | Meridian's nervous accountant. He kept a second set of books as insurance. |
-| **Councilman Elias Crane** | Running for mayor on the "Bay Renewal" plan. Meridian's money runs to his campaign. Never seen, always signing. |
+| **Hoshea Nunn** | The player. A sergeant and a combat engineer: he opened doors for a living in the war, and still does. He came home with a bad shoulder, a duffel bag and an Army envelope. He becomes **Joshua** at Fear 60. |
+| **Baal** | The Owner. Baal Holdings owns Achor Court, the bank on Shiloh Street, the lease on the police precinct, the Lantern's clubs and most of Port Carmel. Everyone pays him rent, and few have ever seen him. He writes letters on cream paper and signs them "B." At the end, in person, he is a small, tidy old man in a cardigan, unarmed, at a desk covered in ledgers. He believes everyone has an owner, and that Hoshea is like him. |
+| **Moss** | An old fixer who runs jobs out of the back of a shoe-repair shop on Nebo Street. He knew Hoshea's father. Dry and careful, he likes jobs where nobody gets hurt. He finds out who his clients really are at the end of chapter 2. The next morning he is found dead on his roof, looking across the river. |
+| **Ruhamah "Ru" Nunn** | Hoshea's younger sister, a nurse who lives across the river, outside Baal's reach (she thinks). She calls after most jobs and offers him the spare room every chapter. Her name means mercy. |
+| **Rahab** | Works the night desk at the Scarlet Motor Inn, and cleans for Baal at Jericho Tower by day, so she holds keys nobody else has. Hoshea gets her out in chapter 2. In chapter 4 she hangs a red cord in a window at the top of Jericho. |
+| **Ash** | Runs the Lantern Syndicate. She was Baal's partner once; now she is one more tenant, and the Lantern pays him rent on every corner it works. After Moss dies, she pays Hoshea to hurt Baal. She likes it loud. |
+| **Edna Nabors** | Has lived in 1A, Achor Court, for forty years. Baal wants the building empty, and she will not leave. When Halberd comes, she collects the tenants' money to hire Hoshea. |
+| **Mr. Carmichael** | Lives in 4D, across the hall from Hoshea, and is a year behind on his rent. He reads Hoshea's mail and sells what he learns to Baal for a clean rent book. |
+| **Colonel Sisera** | Commands Halberd Group, Baal's security, from a depot on Hazor Road full of armored trucks. |
+| **The Clerk** | Baal's broker. Every job Moss passed on came through him. |
 
-The three factions already in the game are the three sides of the story: Halberd Group (private security), the Lantern Syndicate (organised crime) and the Exchange (independent fixers).
+The game's three factions keep their roles in the story. **Halberd Group** is Baal's security: it guards his buildings and evicts his tenants. The **Lantern Syndicate** is Ash's gang, which pays Baal rent and resents it. **The Exchange** is the independent fixers, Moss among them.
 
-## Places
+## Port Carmel
 
-| Place | Building type in the game |
-| --- | --- |
-| Meridian's lettings office, Pike Street | Office (small) |
-| The Syndicate's warehouse by the rail yard | Warehouse (small) |
-| Bayview Motor Inn | Motel (medium) |
-| Club Halcyon | Nightclub (medium) |
-| St. Brigid's Hospital | Hospital (medium) |
-| The Gilded Anchor casino | Casino (medium) |
-| Pier 9 | Docks (medium) |
-| Halberd's compound in Fairmont | Compound (large) |
-| Meridian Tower | Office (large) |
-| The Kiln, the Syndicate's headquarters | Cartel HQ (large) |
-| Whitecap Lodge, Halberd's retreat | Ski lodge (large) |
-| Crane's rally at the Civic Hall | Political rally (large) |
+A harbour city split by the Kishon river. Ordinary people rent in the **Lowlands**, and Baal lives in the **Heights**. **Across the river** is where Ru lives, and where Baal supposedly owns nothing.
 
-## Chapter 1: Final Notice
+## The jobs
 
-*You came home to a city that has no use for you. Now the rent is due.*
+| # | Chapter | Job | Client | Objective | Place (building type) | Difficulty |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1 | First of the Month | Moss | Steal the pledge book (documents) | Carmel Loans (office, small) | Easy |
+| 2 | 1 | Spoilage | Moss | Destroy the Lantern's stock | Cold store in the rail yard (warehouse, small) | Easy |
+| 3 | 2 | Eshcol | Moss | Plant a bug | Club Eshcol (nightclub, medium) | Medium |
+| 4 | 2 | The Scarlet | Moss | Rescue Rahab | Scarlet Motor Inn (motel, medium) | Medium |
+| 5 | 2 | Nebo | Moss, with his own money | Steal the Clerk's laptop | The Clerk's house (mansion, medium) | Hard |
+| 6 | 3 | Ai | Ash | Destroy the rent books | Baal's counting house, Pier 4 (docks, medium) | Hard |
+| 7 | 3 | Naboth's Vineyard | Edna and the tenants | Clear out the evictors (wipe out) | Achor Court (apartment block, medium) | Hard |
+| 8 | 3 | Chariots | Ash | Destroy the armory | Halberd's depot, Hazor Road (compound, large) | Hard |
+| 9 | 4 | Ruhamah | Rahab | Rescue Ru | Gibeon Street precinct (sheriff's station, medium) | Veteran |
+| 10 | 4 | Jericho | Nobody | Reach Baal | Jericho Tower, top floor (hand-built) | Veteran |
+| E | | Let None Escape | | Kill everyone | Jericho Tower, the same floor | Veteran |
 
-The letter from Meridian, a note from Ruth ("They made me sign. Pay them on time, love. They're looking for reasons."), and a call from Marlow, who always needs people who can walk into a building and walk out again.
+The epilogue only plays if Baal dies.
 
-1. **Due Diligence** (Marlow; steal a hard drive; Meridian's lettings office; Easy). Marlow's client wants to know who is buying Saint Agnes. The drive shows that Meridian is three shell companies whose money runs to Crane's campaign. It also holds a list of every building in Saint Agnes with a date beside it. The Calloway says "cleared by end of quarter".
-2. **Smoke** (Marlow; destroy; the Syndicate's warehouse; Easy). Buildings on Meridian's list keep catching fire. The Syndicate lights them and Meridian pays. You burn the Syndicate's supply. That night an unknown number calls. It is Voss: she has heard you are back and doing interesting work, and she has a job that pays better than Marlow's. "Call it an apology."
+**What the jobs were really for.** This comes out on the Clerk's laptop at the end of chapter 2.
 
-## Chapter 2: Old Debts
-
-*Captain Mara Voss led your unit until Harrow Pass. Four of you didn't come home. She came home to a job.*
-
-3. **Recovery** (Voss for Halberd; rescue; Bayview Motor Inn; Medium). The Ninth Street Crew has grabbed Felix Hart, Meridian's accountant. You rescue him for the woman who sold out your unit, because the rent is due. In the car Felix admits he kept a second set of books: every payment Meridian ever made, to Crane, to the Syndicate, to Halberd. Voss calls it clean work, "like old times", and says Harrow Pass was business. Then the Dentist calls. You burned his warehouse; he admires how neatly. Instead of taking your teeth, he offers work.
-4. **Root Canal** (the Dentist for the Syndicate; assassinate; Club Halcyon; Medium). Rook, who runs the Ninth Street Crew's door, took the accountant without the Dentist's blessing and brought Halberd's anger down on the Syndicate. Kill him and the warehouse is forgiven. Afterwards the Dentist explains the city to you: Meridian pays the Syndicate to empty buildings and Halberd to guard the full ones, and Crane signs for both. "Everyone in this city is on the same payroll. Now so are you."
-
-## Chapter 3: St. Brigid's
-
-*Somebody in Saint Agnes is fighting back. She wants your help, and she knows who you used to be.*
-
-Ivy Tran calls. Her source was Teo Alvarez, your old medic, now a nurse at St. Brigid's. Teo found Meridian's people faking safety reports to close the hospital, which stands on the harbour land Crane wants. He talked to a reporter, and last night Halberd took him.
-
-5. **Triage** (Ivy for the Exchange; rescue; St. Brigid's; Hard). Halberd has closed the east wing "for renovation" and holds Teo there. You get him out. Teo tells you Voss was there asking about you. He also remembers Felix Hart coming into the emergency room raving about a ledger kept at the Gilded Anchor, where Crane launders his campaign money.
-6. **House Edge** (Ivy; steal documents; the Gilded Anchor; Hard). You take the ledger: Meridian, Crane, the Syndicate's fire money and Halberd's contracts, with names, dates and amounts. Now everybody knows you have it.
-
-**Three calls.** That night your phone rings three times.
-
-- **Voss:** give her the ledger. Halberd cleans house: the Syndicate goes away, Crane keeps his seat and stays grateful, and you get a contract and a flat that is paid for. "You were always a professional. Be one now."
-- **The Dentist:** bring him the book and Crane belongs to the Syndicate. Halberd's guns go up in smoke and the Bay is theirs. "You will never pay rent again, Sergeant. You will collect it."
-- **Ivy:** the ledger alone will not sink Crane. She needs the transfer keys on Meridian's laptop to prove the money moved. Help her and Saint Agnes keeps its homes.
-
-You call one of them back. This choice cannot be undone, and it sets the rest of the campaign.
-
-## Chapter 4: Sides
-
-| Side | Job | Brief |
+| Job | What Moss was told | What Baal wanted |
 | --- | --- | --- |
-| Halberd | **Clean Sweep** (wipe out; Pier 9; Hard) | The Syndicate's enforcers are dug in with their stash. Nobody leaves. |
-| Syndicate | **Disarmament** (destroy; Halberd's Fairmont compound; Hard) | Every rifle Halberd owns sleeps there. Burn it. |
-| Exchange | **Keys** (steal a laptop; Meridian Tower; Hard) | The finance director's laptop holds the transfer keys that make the ledger proof. |
+| 1 | A client wants to know who owes the lender | Carmel Loans was a rival lender. Baal bought up its debts the next week. |
+| 2 | The Lantern is squeezing a grocer | The Lantern was late with its rent. The fire was the late fee. |
+| 3 | A client wants ears in the VIP lounge | Baal wanted to hear whether Ash would keep paying. |
+| 4 | A client wants the woman back unharmed | Rahab holds the keys to Jericho. The Lantern took her to get at Baal, and Baal wanted his housekeeper back. |
+| The rent | Rising, like everyone's | Only 4C's rent rose. A note on the laptop reads: "4C: raise until he works." |
 
-## Chapter 5: Collection
+## Chapter 1: Notice to Tenant
 
-*The rent is due. Time to collect.*
+*You came home from the war to a flat, a bad shoulder and a rent you can't pay. That's the story you tell.*
 
-| Side | Finale |
-| --- | --- |
-| Halberd | **Root and Branch** (assassinate; the Kiln; Veteran). The Dentist never leaves the Kiln. Go in and make sure he never does. |
-| Syndicate | **Old Wounds** (assassinate; Whitecap Lodge; Veteran). Voss has gone up to Halberd's lodge to plan her answer. She is the only one who could still stop the Syndicate. Settle Harrow Pass. |
-| Exchange | **Last Call** (rescue; Crane's rally; Veteran). Halberd grabbed Ivy outside the newspaper with the ledger on her. Crane is holding her backstage at his rally, so she can watch him win. Teo asks you to bring her out. |
+Waiting on day 1:
+
+- **Card:** "For I desired mercy, and not sacrifice." (Hosea 6:6)
+- **Baal Holdings** (letter under the door): "NOTICE TO TENANT. Achor Court has been acquired by Baal Holdings. The rent for Flat 4C is $800, due in three days, and will be reviewed every three days thereafter. Baal Holdings. We own the ground you stand on."
+- **Ru** (phone): "You're home. You're actually home. There's a room here, across the river, for as long as you want it." **Hoshea:** "I've got a flat, Ru. I just need to make rent."
+- **Moss** (phone): "You're Nunn's boy. I hear the Army taught you to open doors. I've got doors. Come and see me on Nebo Street if you're after rent money."
+- **The envelope:** an opened, empty Army envelope on the kitchen table in the flat. Press E on it to read: "Department of the Army. Back pay and settlement." He doesn't want to think about it.
+
+### 1. First of the Month
+
+*Moss · steal documents (the pledge book) · Carmel Loans, a payday lender on Shiloh Street · office, small · Easy*
+
+**Story.** Moss's client wants the pledge book from Carmel Loans: every loan, every name, every address. "It's a book. Bring it out. Nobody in there needs to get hurt for a book."
+
+**Map.** A shopfront at night. The front is lit: a glass counter, a guard with a shotgun behind it and a camera over the till. Behind the shop is an unlit alley with bins, and a cheap padlock on the storeroom door. Inside are the storeroom, a small office, and a back office at the far end with the safe and the book. Four or five of the lender's muscle (tweakers and wage guards). The storeroom has one closet.
+
+**Quiet.** Take the alley and pick the storeroom lock. A man steps out back to smoke: wait him out, or knock him down and hide him in the storeroom closet. The office doorway is the only lit gap between you and the book.
+
+**Loud.** Go in the front. The counter glass stops nothing, the shelves are the only cover, and everyone comes at you through one door.
+
+**Teaching.** This job is the tutorial. Moss's brief names both ways in: "Back door's got a cheap lock. Front door's got a man with a shotgun. Your call."
+
+**After.** Moss: "Clean. That's how I like it." (If there were bodies: "I said a book, son.") The rent is paid.
+
+### 2. Spoilage
+
+*Moss · destroy · the Lantern's cold store in the rail yard · warehouse, small · Easy*
+
+**Story.** The Lantern Syndicate has been squeezing a grocer on Moss's books. The Lantern's product sits in a cold store at the rail yard. Moss: "Spoil it."
+
+**Map.** A yard of parked boxcars and stacked pallets, dark between the cars, with floodlights over the loading dock. The warehouse has a big roller door on the lit dock (open, with two guards), a locked side door from the yard into the yard office, and the cold room at the far end, where the compressor is the target. Five or six tweakers.
+
+**Quiet.** Move from boxcar to boxcar in the dark, around the floodlights, and pick the office door. Plant the charge on the compressor and leave the way you came. The fuse gives you time to get back among the boxcars before everyone runs to the noise.
+
+**Loud.** Take the dock. Forklifts and pallet stacks give cover, and the blast brings whoever is left.
+
+**After.** Moss: "Smells like money burning." Edna, in the hallway: "Your rent's gone up again? Ours hasn't moved in two years, love." This is the first clue. A letter from Baal Holdings puts 4C's rent up again. Ru: "Did you think about the room?" **Hoshea:** "After the rent's paid."
+
+## Chapter 2: Spies
+
+*Moss wants eyes and ears. Everyone in Port Carmel talks about the Owner, and nobody has met him.*
+
+### 3. Eshcol
+
+*Moss · plant a bug · Club Eshcol, the Lantern's nightclub · nightclub, medium · Medium*
+
+**Story.** A client wants ears in Club Eshcol's VIP lounge, where Ash does business.
+
+**Map.** A queue and bouncers at the lit front. A packed, dark dance floor (14 to 22 people) and the bar. The VIP lounge is at the far end, lit, behind a security door; the keycard is on the VIP host's belt. A staff corridor with a kitchen and an office runs along one side, with a delivery door by the bins out back. Ash is in the lounge, unarmed, with two bodyguards.
+
+**Quiet.** Pick the delivery door into the kitchen. Take the host down where nobody sees, in the staff toilets or the stockroom, and take his card. In the dark crowd on the dance floor the bouncers can't pick you out. Plant the bug under Ash's booth. Leave her alone and the lounge never knows you were there.
+
+**Loud.** One shot and the dance floor stampedes, as in any nightclub. Guards come through the crowd, and anyone caught in the crossfire weighs on the scale. Loud works here; it just never comes out clean.
+
+**After.** Moss plays you a clip from the bug. Ash: "...and the Owner put the rent on the corners up again. We pay that man for the ground we stand on." Moss: "The Lantern pays rent. I'd like to know who to."
+
+### 4. The Scarlet
+
+*Moss · rescue · the Scarlet Motor Inn · motel, medium · Medium*
+
+**Story.** The Lantern took a woman from the Scarlet Motor Inn's night desk: Rahab. They are holding her in one of the rooms until somebody pays. Moss's client wants her back unharmed.
+
+**Map.** A long row of rooms behind a car park, under a red neon sign that lights the front. The office is at one end, and a laundry and ice machines at the other. Behind the rooms, a dark service walk with bins links the back doors. Rahab is tied up in room 7, near the middle. Lantern collectors wait in the rooms either side and in the car park. Parked cars give cover.
+
+**Quiet.** Take the service walk, in through the laundry door and along the back doors. Tie up the men in room 6, then pick room 7. She follows you back along the walk, and once she sees the van she runs for it. Getting her out quietly is the hard part.
+
+**Loud.** Go through the car park. Collectors pour out of the doors, and she has to come out alive.
+
+**After.** Rahab: "They wanted my keys. I clean for the Owner, up in Jericho Tower. Thirty floors, and I'm the only one with keys to all of them." She gives Hoshea her number: "If you ever need a door opened, I owe you one." (Fear: "You didn't have to kill all of them. I still owe you.")
+
+### 5. Nebo
+
+*Moss, with his own money · steal a laptop · the Clerk's house in the Heights · mansion, medium · Hard*
+
+**Story.** Moss has run jobs for forty years and never had this much work from so few people. Everything he passed on came through one broker, the Clerk. Moss wants to know who the Clerk works for. "This one's mine. I'm paying, not a client."
+
+**Map.** A walled house in the Heights. At the front, a gatehouse with Halberd guards and a lit terrace. These are the first Halberd men in the story: grunts with radios who use cover. At the back, a dark garden with hedges and a pool, two dogs loose, and a gap in the hedge at the garden wall. Inside are the servants' entrance by the kitchen, a camera room with the console, and the Clerk's study with the laptop at the far end. The Clerk is home and unarmed.
+
+**Quiet.** Use the hedge gap and stay clear of the dogs. They go by nose, not by light, so keep moving and keep out of their runs. Go in by the servants' entrance, loop the cameras at the console, then take the study.
+
+**Loud.** Go in through the gate. Halberd fights properly: they radio, flank and hold corners.
+
+**After: the twist.**
+
+- **Moss:** "Every job, son. Every one. Baal Holdings paid for all of them, through the Clerk: the lender, the cold store, the bug, the woman at the motel. And there's a note about you: '4C: raise until he works.' He put your rent up so you'd work, then paid your wages. You've been paying him with his own money." Then: "I'm going to talk to some people."
+- **Narration, the next morning:** "Moss is dead. They found him on the roof of the shop on Nebo Street, in his chair, looking across the river. The police say it was his heart."
+- **Baal** (his first letter that isn't a rent notice): "Mr. Nunn. Mr. Moss has retired. I have taken over his clients, and you are the one I value most. Work for me directly, and you will never pay rent again. B."
+- **Hoshea:** "Rent's due on the first. I'll pay it." **Narration:** *He pays his rent on time. It's the only thing he'll give Baal.*
+
+## Chapter 3: Over the River
+
+*"Moses my servant is dead; now therefore arise, go over this Jordan." (Joshua 1:2) Moss's book is yours now. Every name in it pays Baal rent, and some of them will pay you to make it stop.*
+
+From here the clients are the people Baal squeezes: Ash for the Lantern, and the tenants of Achor Court.
+
+### 6. Ai
+
+*Ash · destroy · Baal's counting house, Pier 4 · docks, medium · Hard*
+
+**Story.** The rent from every corner the Lantern works goes in cash to a counting house at Pier 4, along with the rent books for the whole Lowlands. Ash: "Burn the books and nobody can prove what anybody owes. The gate's got two old men and a dog."
+
+**The trap.** Somebody sold the plan. Baal knows, and Halberd is waiting at the gate: a marksman on the container stack, a heavy behind sandbags, and grunts in the containers either side. The brief doesn't warn you, but the map does: from the road, a careful player sees the marksman's laser and far too many men. When you first see them, a line comes up: "That's not two old men."
+
+**Map.** The road gate on the land side is the kill box. Past it are the container yard (a maze of stacks, with dogs loose), a boat shed and a customs cage. The counting house stands at the water's end, with cash tables and the ledger cabinets, which are the target. A dark quay runs from a slipway at the edge of the map, around behind the boat shed, to the counting house's back door.
+
+**Quiet.** Don't use the gate. Go along the quay, behind the boat shed and in at the back door. The kill box waits all night for someone who never comes. Plant the charge on the cabinets and leave along the quay.
+
+**Loud.** Going through the gate is the hardest fight in the game so far, on purpose. The better loud way is also the quay: blow the cabinets, then fight back out through the containers.
+
+**After.** Ash: "Somebody talked." Edna, in a note: "Mr. Carmichael in 4D paid his rent this week. All of it. He's been a year behind." Carmichael admits he read Hoshea's mail and sold it to Baal for a clean rent book, and that he told Baal the tenants have been meeting. What happens to him depends on the scale:
+
+- **Mercy:** *Hoshea tells him to pack, and helps carry the boxes down to his daughter's car.*
+- **Neither:** *Hoshea doesn't say a word to him. Carmichael is gone by morning.*
+- **Fear:** *Carmichael's door is open in the morning, and his radio is still on. Nobody saw him leave.*
+
+### 7. Naboth's Vineyard
+
+*Edna Nabors for the tenants · clear out the evictors (wipe out) · Achor Court, your own building · apartment block, medium · Hard*
+
+**Story.** Baal wants Achor Court empty: it is the last plot he needs for his Jericho development. While Hoshea is out, Halberd arrives with eviction notices and rifles and starts clearing the building flat by flat. Edna collects every tenant's rent money and puts it in his hand: "This month the building pays you. Get them out." **Hoshea:** "It's just the rent, Edna." **Edna:** "It's never just the rent, love."
+
+**Map.** Your own building, including the hub's flat: walking into 4C in the middle of a mission is the point. Long hallways with flats off them, the stairwell, and a basement boiler room with the building's fuse box. Out back, a courtyard with bins and washing lines; out front, the steps, with Halberd's van under the streetlight. Tenants are in their flats, and some are lined up in the hallway. The evictors (wage guards and grunts) work door to door.
+
+**Quiet.** Your key opens the courtyard door into the boiler room. Pull the fuse and the whole building goes dark: Halberd has to work by flashlight, and you know where every door is. Every flat has a wardrobe to hide a body or a tied-up evictor in. The gun locker in 4C works as it does at home, so you can refill there.
+
+**Loud.** Go up the front steps. The long hallways are shooting galleries, and your neighbours are behind every door. Killing a civilian moves the scale far more than anything else does.
+
+**Mercy.** Wipe out is done when every evictor is dead, tied up or has surrendered, so this job can be done without a kill. An evictor who surrenders says: "I'm in the Kidron Street building. He put my rent up too."
+
+**After.** Edna: "Forty years. They'll have to carry me out, and they'll need a bigger van." Baal: "You have cost me a building and some men. I am a patient owner, Mr. Nunn." Ru: "Achor Court was on the news. Hosh, what are you doing?"
+
+### 8. Chariots
+
+*Ash · destroy · Halberd's depot on Hazor Road · compound, large · Hard*
+
+**Story.** Colonel Sisera keeps Halberd's armored trucks and armory at the depot on Hazor Road, ten minutes from Jericho. As long as it stands, nobody gets into the tower and out again. Ash: "Burn his chariots."
+
+**Map.** A fenced compound with a floodlit parade ground in the middle, open and lit. The motor pool runs along one side: armored trucks in bays and a fuel bowser. There are barracks full of sleeping guards, and the armory, the target, stands beside the fuel store. There are also Sisera's office, a radio room, kennels, and a watchtower with a marksman over the gate. On the river side, a storm drain runs under the fence. A generator behind the barracks powers the floodlights.
+
+**Quiet.** Come in through the storm drain. Cut the generator and the parade ground goes dark. Get past the sleeping barracks without a sound. Plant on the armory: the fuel store goes up with it and takes the motor pool too. After that everyone is awake, and the way out after the blast is the real test.
+
+**Loud.** Take the front gate under the marksman, with heavies and riot shields coming out of the barracks. It is a war against Halberd's best.
+
+**After.** Ash: "I could see it from my roof." Baal: "You took my trucks. I have taken something to keep them company." Then Rahab, whispering from a service stairwell at Jericho: "They've got your sister. Police from the Gibeon Street precinct, on a warrant from a judge who rents from him. They move her tomorrow night."
+
+## Chapter 4: Jericho
+
+*"Now Jericho was straitly shut up: none went out, and none came in." (Joshua 6:1)*
+
+### 9. Ruhamah
+
+*Rahab · rescue · the Gibeon Street precinct · sheriff's station, medium · Veteran*
+
+**Story.** Ru is in a cell at the Gibeon Street precinct on a warrant nobody can explain. Rahab: "Most of the officers in there don't know why she's in there. Remember that."
+
+**Map.** Police cars out front under the lights. Inside are the front desk, the bullpen, a locker room, the armory, the evidence room and the cells at the back. Behind the station, a dark impound lot sits behind chain-link, with the sally port (the door for prisoner vans). The sally port is a security door, and its keycard is on the desk sergeant. Cameras cover the cell block, with their console in the watch commander's office. The officers are ordinary cops (wage guards and grunts in blue), not Halberd.
+
+**Quiet.** Go in through the impound lot and open the sally port with the desk sergeant's card. Loop the cell cameras and open Ru's cell. She follows you back out through the lot.
+
+**Loud.** A gunfight in a police station is possible, and terrible. Every officer you kill rents from Baal, the same as you.
+
+**After.** Ru, in the car. What she says depends on the scale:
+
+- **Mercy:** "You didn't hurt anybody who didn't have it coming, and you didn't hurt most of them either. Hosh, come home with me. Tonight." **Hoshea:** "After the rent."
+- **Neither:** "Who taught you to do that? The Army didn't teach you that." **Hoshea:** "After the rent."
+- **Fear:** "You were smiling, {name}. In there. I saw your face." He doesn't answer.
+
+Then Baal: "Come up and see me. The door is open. My people will try to stop you, of course. Everyone in my building earns their rent." And Rahab: "Thirtieth floor, the laundry window on the east side. I'll hang a red cord in it, and then I'm going home. Don't come looking for me."
+
+### 10. Jericho
+
+*Nobody · reach Baal · Jericho Tower, the top floor · a hand-built map (office rooms, large) · Veteran*
+
+**Story.** Nobody is paying for this one. It is the first job Hoshea has ever done for nothing, and the board card says so: "Pay: nothing."
+
+**Map.** The top floor of Jericho Tower. A roof terrace runs around it (planters, air-conditioning units, a window-cleaning cradle) and plays the part of the yard.
+
+- **Front:** the private elevator opens into a lobby behind security doors, covered by cameras and Halberd's best (mercenaries who clear rooms in a stack).
+- **East side:** Rahab's laundry window, with the red cord in it, opens into the staff wing (laundry, kitchen, servants' rooms).
+- **Middle:** a glass-walled gallery, lit; the camera room; a plant room with the floor's fuse box; Halberd's ready room; and Baal's private armory.
+- **Far end:** Baal's office, behind a security door. The keycard is on his bodyguard.
+
+**Quiet.** Ride the cradle up to the red cord and climb in through the laundry. Take the staff corridors to the plant room and cut the power, which puts the gallery in the dark. Loop the cameras, and take the bodyguard's card without a sound.
+
+**Loud.** Take the elevator: mercenaries in a stack, heavies, riot shields, and a marksman across the gallery glass.
+
+**Baal.** Nobody can hurt Baal, and his office stays locked, until you get there. Inside he is alone and unarmed at a long desk, with a fire in the grate. Behind him on the shelves is the **Rent Roll**: every lease and every debt in Port Carmel, in leather ledgers. He trusts paper and nobody else, so there are no copies. Walk up to him and the scene plays.
+
+## The choice
+
+Baal speaks first:
+
+> Sit down, Mr. Nunn. You came a long way to see your landlord. Most tenants write.
+>
+> Every job you ever did, I paid for. Every dollar of rent you paid me was my own money coming home. You've worked for me since the day you came back, and you're working for me now: I asked you to come up, and here you are.
+>
+> Everyone in this city pays somebody. I'm the somebody. Kill me and the rent's still due, to whoever comes after me, and you'll have done one last job for nothing.
+>
+> Or leave me here. An old man in a tall building, with his books.
+
+Who decides depends on the scale, read live, so it counts the floor you just crossed:
+
+| Scale | Who decides | What happens |
+| --- | --- | --- |
+| Fear 60 or more | Joshua | He doesn't let Baal finish. The speech stops after "Most tenants write," and he fires. |
+| Mercy 60 or more | Hoshea | He lets Baal finish, then lowers the gun. |
+| In between | You | When the speech ends, you choose: **Kill Baal** or **Spare Baal**. |
+
+In the middle band, if he is not Joshua yet, Baal adds a line before you choose: "I know what you did with the Army's money, Mr. Nunn. Shall I tell you, or will you show me?" What you choose decides which version of the envelope is true.
+
+**Kill.** If he is not Joshua yet, Baal's last word is the name: "Joshua." The epilogue starts with no cut away.
+
+**Spare.** The Hoshea ending.
+
+## Epilogue: Let None Escape
+
+*"Go in, and slay them; let none come forth." (2 Kings 10:25)*
+
+This plays only if Baal is killed. After the shot, Jericho locks down. An alarm horn sounds through the floor, steel shutters drop over the windows and the elevator locks. Rahab's window is shut, and the red cord lies on the laundry floor: she is gone, the one promise Joshua keeps.
+
+- Everyone on the floor is armed and hostile, and knows roughly where you are. Baal's household staff take guns from the ready room. Halberd's reserve comes up the stairs, frees everyone you tied up and wakes everyone you put to sleep. **Everyone you spared on the way up is waiting on the way down.**
+- Nobody surrenders to Joshua. Guards who break run and hide, and they have to be found.
+- Only death counts. The stairwell door opens when nobody else on the floor is alive, and a counter on the HUD shows how many are left: "11 left".
+- Baal's armory, beside his office, is open: refill your ammo, take armor, take any gun on the rack.
+- The scale doesn't move during the epilogue, because the story has already decided.
+
+When the last one falls, the stairwell door opens on a grey morning.
 
 ## Endings
 
-- **Company Man** (Halberd). The Syndicate falls apart within a week and Halberd takes its streets. Crane wins on a promise of safer streets, and the ledger goes into a Halberd safe for good. The Calloway Building comes down in the spring, and Ruth moves in with her sister across the river. You get a badge, a salary and a staff flat on the twentieth floor of the tower built where the Calloway stood. Voss: "Welcome back to the unit, Sergeant."
-- **Landlord** (Syndicate). Halberd sells its contracts and leaves the Bay. Crane becomes mayor and does as the Dentist tells him. Meridian's buildings change hands for a dollar each, and the Calloway's deed arrives at your door with a bow on it. You collect the rent now. Ruth pays in cash and doesn't look at you.
-- **Tenant** (Exchange). Ivy publishes the ledger and the transfer records. Crane withdraws from the race, Meridian's accounts are frozen and the courts reverse its purchases in Saint Agnes. The Calloway's tenants form a housing co-op and buy the building at its old price, with Ruth as chair. Your rent goes down: the first thing in this city that ever has.
+### Hoshea (Baal spared)
 
-A last line depends on your reputation: feared (people cross the street when they see you), professional (your name gets said like a reference), or neither (nobody quite knows what to make of you).
+1. Hoshea takes the ledgers down from the shelves one at a time and puts them on the fire. Baal watches the whole of Port Carmel burn, a book at a time, and says nothing until the last one. Then: "Let him go."
+2. **The walk out** (short and playable): the same floor and the same guards, and nobody raises a gun. They step aside.
+3. *Nobody in the Lowlands paid rent the next month. Nobody could prove who owed what, or to whom. Baal's lawyers tried for a year. Baal still lives at the top of Jericho Tower. Nobody visits.*
+4. *The Army paid Hoshea fifteen thousand dollars the week he came home. He sent it to three families, five thousand each: the families of the men from his section who didn't come home. He was broke on purpose. It really was the rent.*
+
+   If he had become Joshua, Baal's letter already said where the money was, so this card changes: *The Army's fifteen thousand dollars was still in the bank on Shiloh Street, where Baal said it was. The week after Jericho, he sent it to three families, five thousand each: the families of the men from his section who didn't come home.*
+5. Edna: "Forty-one years, love."
+6. Ru: "Hoshea. Come home." If he had become Joshua, this is the first time anyone has called him Hoshea since Baal's letter, and the save slot's title goes back to *Hoshea*.
+7. **Last image:** the flat. Hoshea takes the last card off the contract board and leaves the board empty on the wall.
+
+### Joshua (Baal killed)
+
+1. *Dawn over the Heights. Joshua walks out of Jericho Tower and nobody stops him. There is nobody left to.*
+2. *The Rent Roll is still on the shelf. Baal had heirs, and lawyers. Next month the letters still come under every door in the Lowlands, on the same cream paper, signed by somebody else. Baal was right: the rent is still due.*
+3. *The Army paid Joshua fifteen thousand dollars the week he came home. It is still in the bank on Shiloh Street. He never touched it. He never needed a single job.*
+4. Ru doesn't call.
+5. **Last image:** the flat, the next morning. There is a new card on the contract board, in his own handwriting: he pinned it there himself. *It was never the rent.*
 
 ## How it plays
 
-- There is no rent system to manage: no rent day, no rent night, no eviction and no living costs. The rent is still in the story, but 70% of every job's pay goes to it the moment you are paid. What is left is spending money for your kit at the workbench.
-- With no rent to find, there is no pawn shop and no loan shark. Ammo is supplied: every job starts with three boxes for each gun you carry, of whatever it loads. The workbench sells gun parts, the secondary slot, melee weapons, armor, gadgets and upgrades. Wounds still cost money to treat.
-- It has far less freedom than Survival. The board holds one job each day, the story's next, and nothing else: no other contracts and no heat. Story jobs pay 1.5 times a normal contract, and they are your only income.
-- With one job a day, the story runs Easy on days 1 and 2, Medium on days 3 and 4, Hard from day 5 and Veteran for the finale on day 8, within the limits Survival's board has on those days.
-- After the three calls there is no work at all until you call one of them back.
-- When a job goes wrong (failed, aborted at the exit, or dead), the result screen offers to start it again on the spot (R, or Y on a pad). Nothing from the failed try counts: the kit, wounds and day are as they were when you took the job.
-- Or you go home: a failed job costs the day, with no pay, and comes back the next day. Dying and going home ends the campaign, but you can retry from the start of the chapter. Chapter 4 starts once you have made your call, so a retry never undoes it.
-- Messages arrive in the flat. They open on their own when you come home, and the desk keeps the story so far, a chapter at a time.
-- The campaign is for one player. Co-op and online stay in Survival and single maps.
+The campaign keeps its current rules (see "How it plays" in the Final Notice outline, in git history): one story job a day, ammo supplied, 70% of every job's pay goes to the rent, a failed job can be restarted on the spot from the result screen, and the messages and calls arrive in the flat. These are the changes:
+
+- **One line, no sides.** The three calls and the three paths are gone. The story branches in what people say, by name and by scale, and at the end.
+- **Reactive text.** A message can have up to three versions by the scale (Fear 20 or more, in between, Mercy 20 or more), the same bands the hub uses for how guards behave. It can also have a separate version for Joshua. Clients also react to how a job went: quiet, loud, or with bodies.
+- **The rent** keeps coming, and keeps rising, for 4C only. After the twist the rent letters are part of the story: Baal keeps raising the rent, and Hoshea keeps paying it.
+- **Pay.** Moss's clients and Ash pay as story jobs do now. The tenants pay in job 7, and Rahab in job 9. The finale and the epilogue pay nothing. Factions: Moss is the Exchange and Ash is the Lantern. Edna, Rahab and the finale belong to no faction.
+- **The name is part of the save.** Retrying a chapter after a death goes back to the name he had when the chapter started.
+- **Difficulty** follows the days, as now: Easy on days 1 and 2, Medium on days 3 and 4, Hard on days 5 to 8, Veteran on days 9 and 10. The epilogue is part of day 10.
+
+## Level design rules
+
+Every level is hand-built so it can be done quietly or loudly:
+
+- **Two ways in, at least.** The quiet way has darkness, a lock to pick, a camera to loop and somewhere to hide a body. The loud way has a front door, cover and room to fight.
+- **The quiet way is longer, and the loud way is more dangerous.** Neither is a trap, except where the story says so (job 6), and even there the map shows it.
+- **Being seen never fails a job.** It turns the job loud.
+- **No objective needs a kill.** Wipe out can be done by tying everyone up. The only killing the story requires is Baal's death, which the scale or the player chooses, and the epilogue that follows it.
+- **The objective room can be reached both ways,** and so can the exit.
+- **Each level teaches or tests one thing:** both routes (1), the fuse and the boxcars (2), crowds (3), escort (4), dogs and Halberd (5), reading a trap (6), fighting at home (7), darkness and sleepers (8), mercy under pressure (9), everything (10).
+
+## What has to be built
+
+None of this exists yet. This is the list to work through once the story is agreed:
+
+1. **Hand-built mission maps** from ASCII layouts, like the flat's `FLAT_LAYOUT`, instead of seeds. Achor Court's map includes the flat itself.
+2. **Fuse boxes.** Hold E to cut the power to a building or an area: the blackout rules switch on in the middle of a mission (jobs 7, 8 and 10).
+3. **Sleeping guards** in bunks, who wake to noise (job 8).
+4. **Glass walls** that block movement but not sight, for Jericho's gallery (job 10).
+5. **A reach objective and a scene:** Baal can't be hurt and his office stays locked until you arrive, then the speech and the choice play (job 10).
+6. **Lockdown rules** for the epilogue: only death counts, nobody surrenders, captives are freed and sleepers woken, the exits stay locked until nobody is left, and Baal's armory restocks you.
+7. **The name:** the `{name}` token, the Fear 60 rename, the save slot title, and guard barks ("It's Joshua!").
+8. **Text variants** by scale band and by name, and the client's reaction to quiet, loud or bodies.
+9. **One-off moments:** the first-sight line at the kill box (job 6), the envelope in the flat, the board's two last images, and the short walk out.
+10. **Numbers in `CONFIG.campaign`:** the rename at Fear 60, the finale thresholds at Fear 60 and Mercy 60, and the text bands at 20.
+
+## Allusions
+
+| In the story | From | Why |
+| --- | --- | --- |
+| Hoshea | The prophet Hosea (Hebrew *Hoshea*); Hoshea son of Nun (Numbers 13:16) | The prophet of mercy, who spoke against Baal; and Joshua's name before Moses renamed him |
+| Joshua | Joshua son of Nun | Took Canaan city by city; at Jericho "utterly destroyed all that was in the city" (Joshua 6:21) |
+| Nunn | "Son of Nun" | His surname |
+| Baal | The Canaanite god. *Ba'al* means owner, lord or master, and *ba'al bayit* is the master of a house | The antagonist is the city's landlord |
+| Moss | Moses | Sends Hoshea in, and dies on Nebo Street looking across the river, as Moses died on Mount Nebo in sight of the land (Deuteronomy 34) |
+| Ruhamah "Ru" | Hosea's daughter Lo-Ruhamah, "not pitied", later renamed Ruhamah, "pitied" (Hosea 1:6, 2:1) | The sister, and the mercy end of the scale |
+| Rahab | Rahab of Jericho, who hid Joshua's spies and hung a scarlet cord from her window (Joshua 2) | Baal's housekeeper, and the window |
+| Mr. Carmichael | Achan son of Carmi, whose theft lost the battle of Ai (Joshua 7) | The neighbour who sold the plan |
+| Achor Court | The Valley of Achor (Joshua 7:26), "for a door of hope" (Hosea 2:15) | Home |
+| Edna Nabors | Naboth, who would not sell his vineyard to King Ahab (1 Kings 21) | She won't sell. Job 7 is named for the story |
+| Ash | Asherah, the goddess paired with Baal | The Lantern's boss, Baal's former partner |
+| Colonel Sisera, Hazor Road | Sisera, general of the king of Hazor, with 900 iron chariots (Judges 4); Joshua burned the chariots at Hazor (Joshua 11) | Halberd's commander and depot; job 8, "Chariots" |
+| Ai | Joshua's first defeat, then an ambush (Joshua 7 and 8) | Job 6, the trap |
+| Eshcol | The valley where the spies cut a cluster of grapes (Numbers 13:23) | The nightclub |
+| Nebo Street | Mount Nebo | Moss's shop |
+| Shiloh, Gibeon, Kidron | Places in Joshua and Kings | Street names |
+| The Kishon river | The brook Kishon, where Elijah killed the prophets of Baal (1 Kings 18:40) | The river |
+| Port Carmel | Mount Carmel, where Elijah faced the prophets of Baal (1 Kings 18) | The city |
+| Jericho Tower | Jericho, "straitly shut up" (Joshua 6:1) | The finale |
+| $15,000 | Hosea bought his wife back for fifteen pieces of silver (Hosea 3:2) | The envelope |
+| Let None Escape | Jehu's massacre of Baal's worshippers in his temple: "let none come forth" (2 Kings 10:25) | The epilogue |
+| The Rent Roll burning | The jubilee year, when debts were cancelled and land returned (Leviticus 25) | The Hoshea ending |
+
+Quotations are from the King James Version, which is in the public domain.
