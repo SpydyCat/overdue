@@ -32,7 +32,7 @@ A failed job (hostage killed, walking away from the job, or quitting the game in
 - You die on a mission, with no replacement character.
 - You cannot pay rent on rent day. If the last job before rent leaves you short, you get **rent night**: the evening is held open so you can borrow from the loan shark or pawn your gear (spare parts, whole guns, worn armor, ammo, gadgets, the revive). Then you pay, or you give up the flat and are evicted.
 
-**Score:** days survived, shown on the game-over screen with the cause of death or eviction. A death also shows a verse from the Old Testament (King James Version), on mercy, revenge, sacrifice or destruction, picked by the run's seed from `data/verses.ts`; the campaign uses the same pool.
+**Score:** days survived, shown on the game-over screen with the cause of death or eviction. A death also shows a verse from the Old Testament (King James Version), on mercy, revenge, sacrifice or destruction, and the loan shark's ending one on debt, picked by the run's seed from `data/verses.ts`; the campaign uses the same pools.
 
 ## Systems
 

@@ -32,7 +32,7 @@ import {
 } from '../src/logic/run';
 import { formatSeed, parseSeedString } from '../src/logic/seed';
 import { noConduct } from '../src/logic/morale';
-import { deathVerse } from '../src/logic/verses';
+import { endVerse, verseById } from '../src/logic/verses';
 
 const R = CONFIG.run;
 const payMul = (d: DifficultyCode) => CONFIG.difficulty[d].payMul;
@@ -147,7 +147,7 @@ describe('days and rent', () => {
     play(run);
     play(run);
     play(run, { success: false, payout: 0, died: true, reason: 'Head shot by Guard 2' });
-    expect(run.over).toEqual({ kind: 'killed', cause: 'Head shot by Guard 2', daysSurvived: 2, verse: deathVerse('RUNSEED', 3).id });
+    expect(run.over).toEqual({ kind: 'killed', cause: 'Head shot by Guard 2', daysSurvived: 2, verse: endVerse('killed', 'RUNSEED', 3)!.id });
   });
 
   it('walking away from a contract counts as a failed day', () => {
@@ -355,6 +355,7 @@ describe('safety nets', () => {
     expect(owedOnDue).toBe(700);
     expect(run.over?.kind).toBe('shark');
     expect(run.over?.daysSurvived).toBe(1 + L.dueDays + L.maxLateDays);
+    expect(verseById(run.over?.verse)?.theme).toBe('debt');
   });
 
   it('the shark caps what you owe by the rent, and lends nothing while you are late', () => {

@@ -15,7 +15,7 @@ import { Rng } from './rng';
 import { baseCode, deriveSeed, type SeedInfo } from './seed';
 import { newCampaign, stepJob, storyResult, type CampaignState } from './campaign';
 import { SPEAKERS, type StoryJob } from '../data/campaign';
-import { deathVerse } from './verses';
+import { endVerse } from './verses';
 
 export interface RunConfig {
   startingCash: number;
@@ -156,7 +156,7 @@ export interface GameOver {
   kind: 'killed' | 'evicted' | 'shark';
   cause: string;
   daysSurvived: number;
-  verse?: string; // a death's verse (data/verses.ts), shown on the game-over screen
+  verse?: string; // the ending's verse (data/verses.ts), shown on the game-over screen
 }
 
 export interface RunState {
@@ -455,7 +455,7 @@ export function finishMission(
     },
   ];
   if (allDead) {
-    run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1, verse: deathVerse(run.runSeed, run.day).id };
+    run.over = { kind: 'killed', cause: outcome.reason ?? 'Killed on a job', daysSurvived: run.day - 1, verse: endVerse('killed', run.runSeed, run.day)?.id };
     addLog(run, `Day ${run.day}: ${coop ? 'both killed' : 'killed'} on the job.`, cfg);
     return;
   }
@@ -594,7 +594,7 @@ function closeDay(run: RunState, cfg: RunConfig, payMul: (d: DifficultyCode) => 
   if (run.debt && cfg.loan && run.day >= run.debt.dueDay) {
     const late = run.day - run.debt.dueDay;
     if (late >= cfg.loan.maxLateDays) {
-      run.over = { kind: 'shark', cause: `The loan shark's men came to collect ${money(run.debt.owed)}`, daysSurvived: run.day };
+      run.over = { kind: 'shark', cause: `The loan shark's men came to collect ${money(run.debt.owed)}`, daysSurvived: run.day, verse: endVerse('shark', run.runSeed, run.day)?.id };
       addLog(run, `Day ${run.day}: the loan shark ran out of patience.`, cfg);
       return;
     }

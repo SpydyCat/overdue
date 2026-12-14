@@ -1,9 +1,10 @@
-// Verses from the Old Testament, in the King James Version (public domain). When you die, in
-// survival or in the campaign, the game-over screen shows one: mostly mercy, revenge, sacrifice or
-// destruction, with a few on death itself. Where only part of a verse is used, it starts and ends
-// at a clause, and the wording is otherwise the KJV's own.
+// Verses from the Old Testament, in the King James Version (public domain), for the game-over
+// screen. When you die, in survival or in the campaign, it shows one from DEATH_VERSES: mostly mercy,
+// revenge, sacrifice or destruction, with a few on death itself. When the loan shark collects, it
+// shows one from DEBT_VERSES. Where only part of a verse is used, it starts and ends at a clause,
+// and the wording is otherwise the KJV's own.
 
-export type VerseTheme = 'mercy' | 'revenge' | 'sacrifice' | 'destruction' | 'death';
+export type VerseTheme = 'mercy' | 'revenge' | 'sacrifice' | 'destruction' | 'death' | 'debt';
 
 export interface Verse {
   id: string;
@@ -87,4 +88,22 @@ export const DEATH_VERSES: readonly Verse[] = [
   v('Psalm 23:4', 'death', 'Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me.'),
 ];
 
-export const VERSE_BY_ID: Readonly<Record<string, Verse>> = Object.fromEntries(DEATH_VERSES.map((x) => [x.id, x]));
+/** For the loan shark's ending: lenders, debts and what they take. */
+export const DEBT_VERSES: readonly Verse[] = [
+  v('Proverbs 22:7', 'debt', 'The rich ruleth over the poor, and the borrower is servant to the lender.'),
+  v('Proverbs 22:26–27', 'debt', 'Be not thou one of them that strike hands, or of them that are sureties for debts. If thou hast nothing to pay, why should he take away thy bed from under thee?'),
+  v('Proverbs 6:1–2', 'debt', 'My son, if thou be surety for thy friend, if thou hast stricken thy hand with a stranger, thou art snared with the words of thy mouth, thou art taken with the words of thy mouth.'),
+  v('Psalm 37:21', 'debt', 'The wicked borroweth, and payeth not again: but the righteous sheweth mercy, and giveth.'),
+  v('Psalm 109:11', 'debt', 'Let the extortioner catch all that he hath; and let the strangers spoil his labour.'),
+  v('Habakkuk 2:7', 'debt', 'Shall they not rise up suddenly that shall bite thee, and awake that shall vex thee, and thou shalt be for booties unto them?'),
+  v('2 Kings 4:1', 'debt', 'Thy servant my husband is dead; and thou knowest that thy servant did fear the LORD: and the creditor is come to take unto him my two sons to be bondmen.'),
+  v('Ecclesiastes 5:5', 'debt', 'Better is it that thou shouldest not vow, than that thou shouldest vow and not pay.'),
+  v('Exodus 22:25', 'debt', 'If thou lend money to any of my people that is poor by thee, thou shalt not be to him as an usurer, neither shalt thou lay upon him usury.'),
+  v('Deuteronomy 24:6', 'debt', "No man shall take the nether or the upper millstone to pledge: for he taketh a man's life to pledge."),
+  v('Nehemiah 5:5', 'debt', 'Neither is it in our power to redeem them; for other men have our lands and vineyards.'),
+  v('Isaiah 50:1', 'debt', 'Which of my creditors is it to whom I have sold you? Behold, for your iniquities have ye sold yourselves.'),
+  v('Amos 2:6', 'debt', 'They sold the righteous for silver, and the poor for a pair of shoes.'),
+  v('Proverbs 28:8', 'debt', 'He that by usury and unjust gain increaseth his substance, he shall gather it for him that will pity the poor.'),
+];
+
+export const VERSE_BY_ID: Readonly<Record<string, Verse>> = Object.fromEntries([...DEATH_VERSES, ...DEBT_VERSES].map((x) => [x.id, x]));
