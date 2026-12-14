@@ -354,6 +354,7 @@ export const CONFIG = {
   /** Concealment: walking around with your weapons put away. */
   conceal: {
     maxFear: 40, // at Fear 40 or more, guards know your face: putting the gun away no longer helps
+    maxBarrelIn: 8, // a gun hides under a jacket with a barrel shorter than this (in), and no stock or a folding one
   },
   morality: {
     combatantKill: -4,

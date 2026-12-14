@@ -82,6 +82,8 @@ export function starterBuild(gun: StarterGun): Build {
 
 export interface WeaponStats {
   shape: GunShape;
+  /** Small enough to hide under a jacket: a short barrel, and no stock or one that folds. */
+  concealable: boolean;
   caliber: CaliberData;
   ammo: string;
   mode: FireMode;
@@ -317,10 +319,12 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
   const flag = <K extends keyof PartData>(k: K) => ps.some((p) => !!p[k]);
   const sum = (k: 'movingSpread' | 'hipSpread' | 'notAimingMove' | 'ready') => ps.reduce((s, p) => s + (p[k] ?? 0), 0);
   const weight = base.weight + b.barrelIn * profile.kgPerIn + ps.reduce((s, p) => s + p.weight, 0);
-  const stocked = (slotPart(b, 'stock').stockIn ?? 0) > 0;
+  const stockPart = slotPart(b, 'stock');
+  const stocked = (stockPart.stockIn ?? 0) > 0;
 
   return {
     shape: stocked || oal >= GUN_LENGTH.longOal ? 'rifle' : 'pistol',
+    concealable: b.barrelIn < CONFIG.conceal.maxBarrelIn && (!stocked || !!stockPart.folds),
     caliber: cal,
     ammo: variant.id,
     mode: action.mode,

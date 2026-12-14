@@ -61,6 +61,7 @@ export interface PartData {
   caliber?: string;
   barrel?: { minIn: number; maxIn: number; kgPerIn: number }; // barrel profile: the lengths it can be cut to
   stockIn?: number; // stock length added to the gun, in
+  folds?: boolean; // folds away: a gun with it can still be concealed
   muzzleIn?: number;
   mag?: {
     capacity: number;
@@ -131,7 +132,7 @@ export const PARTS: PartData[] = [
   stock({ id: 'stk_none', name: 'None', cost: null, starter: true, weight: 0, stockIn: 0, mods: { sway: 0.2, recoil: 0.2 }, effect: 'Held in the hands like a pistol. Sway +20%, recoil +20%. Short and light.' }),
   stock({ id: 'stk_brace', name: 'Brace', cost: 110, weight: 0.25, stockIn: 4, mods: { sway: 0.08, recoil: 0.1 }, effect: 'Sway +8%, recoil +10%. 4 in.' }),
   stock({ id: 'stk_skeleton', name: 'Skeleton', cost: 60, weight: 0.4, stockIn: 7, mods: { sway: 0.12, recoil: 0.1, handling: 0.08 }, effect: 'Sway +12%, recoil +10%, handling +8%. 7 in.' }),
-  stock({ id: 'stk_folding', name: 'Folding', cost: 150, weight: 0.6, stockIn: 7, mods: { sway: 0.06, recoil: 0.08 }, ready: -0.1, notAimingMove: 0.04, effect: 'Sway +6%, recoil +8%, ready -0.1 s. Move speed +4% while not aiming. 7 in.' }),
+  stock({ id: 'stk_folding', name: 'Folding', cost: 150, weight: 0.6, stockIn: 7, folds: true, mods: { sway: 0.06, recoil: 0.08 }, ready: -0.1, notAimingMove: 0.04, effect: 'Sway +6%, recoil +8%, ready -0.1 s. Move speed +4% while not aiming. 7 in.' }),
   stock({ id: 'stk_fixed', name: 'Fixed standard', cost: 100, starter: true, weight: 0.8, stockIn: 7, effect: 'The baseline. 7 in.' }),
   stock({ id: 'stk_padded', name: 'Padded recoil', cost: 240, weight: 1.3, stockIn: 8, mods: { recoil: -0.25, sway: -0.08, handling: -0.06 }, effect: 'Recoil -25%, sway -8%, handling -6%. 8 in.' }),
   stock({ id: 'stk_precision', name: 'Heavy precision', cost: 320, weight: 1.6, stockIn: 9, mods: { sway: -0.25, recoil: -0.18, handling: -0.12 }, effect: 'Sway -25%, recoil -18%, handling -12%. 9 in.' }),

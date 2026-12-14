@@ -269,7 +269,7 @@ ______________________________________________________________
 
 **The loud way.** One shot and the dance floor stampedes toward the front door and the bar. The guards come through the crowd, and every person hit moves the scale toward Fear. Loud works, but it never comes out clean.
 
-**Moments.** Getting into the VIP lounge without being seen: "Jael doesn't look up." The bouncers letting you in: while you stand in a public room (the street, the foyer, the dance floor, the bar) every guard and camera ignores you, until a shot or an alarm. In the back rooms the usual rules apply, softened if your weapons are concealed (key 4, pistol-sized guns only).
+**Moments.** Getting into the VIP lounge without being seen: "Jael doesn't look up." The bouncers letting you in: while you stand in a public room (the street, the foyer, the dance floor, the bar) every guard and camera ignores you, until a shot or an alarm. In the back rooms the usual rules apply, softened if your weapons are concealed (key 4: guns with a barrel under 8 in and no stock or a folding one).
 
 ## 4. The Scarlet
 

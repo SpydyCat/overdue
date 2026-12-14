@@ -2165,12 +2165,12 @@ export class GameScene extends Phaser.Scene {
     this.player.armed = false;
     this.aimT = 0;
     this.shotBuffer = 0;
-    const big = Object.values(this.guns).find((g) => g && g.stats.shape !== 'pistol');
+    const big = Object.values(this.guns).find((g) => g && !g.stats.concealable);
     const blade = this.me.melee && !this.me.melee.concealable ? this.me.melee : null;
     this.player.concealed = !big && !blade;
     const at = { x: this.player.pos.x, y: this.player.pos.y - 24 };
     if (this.player.concealed) this.floatText(at, 'Weapons concealed', '#9fb4c7');
-    else this.floatText(at, `Put away, but the ${big ? 'long gun' : blade!.name.toLowerCase()} still shows`, '#d9a35f');
+    else this.floatText(at, `Put away, but the ${big ? (big.stats.shape === 'rifle' ? 'long gun' : 'long barrel') : blade!.name.toLowerCase()} still shows`, '#d9a35f');
     this.redraw(this.player, this.playerGfx, this.me.palette);
   }
 

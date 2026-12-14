@@ -337,7 +337,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       .map((o, i) => `<td class="${o.lethal ? 'up' : 'down'}" title="${Math.round(o.damage)} damage gets through">${i ? `T${i}` : 'bare'}<br>${o.lethal ? 'kills' : 'held'}</td>`)
       .join('');
     const each = s.pellets > 1 ? ` (each of ${s.pellets} pellets)` : '';
-    return `<h2>${SLOT_LABEL[weapon]}: ${esc(cur.caliber.name)} ${AMMO_VARIANTS[cur.ammo].short} <span class="muted">${cur.shape === 'rifle' ? 'long gun' : 'handgun'}</span></h2>
+    return `<h2>${SLOT_LABEL[weapon]}: ${esc(cur.caliber.name)} ${AMMO_VARIANTS[cur.ammo].short} <span class="muted">${cur.shape === 'rifle' ? 'long gun' : 'handgun'}${cur.concealable ? ' · concealable' : ''}</span></h2>
       <table>${rows}</table>
       <h2>Chest or head hit vs armor${each}${next ? ' (highlighted)' : ''}</h2>
       <table class="vs"><tr>${armorRow}</tr></table>

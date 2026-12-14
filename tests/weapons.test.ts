@@ -416,3 +416,22 @@ describe('suppressor wear', () => {
     expect(computeStats(b, { mz_sup: 650 }).noise).toBeCloseTo(16 * 0.52); // 200 past the 450 limit: 68% -> 48%
   });
 });
+
+describe('concealable guns', () => {
+  const hides = (b: Build) => computeStats(b).concealable;
+  it('the pistol hides; the 16 in rifle does not', () => {
+    expect(hides(starterBuild('pistol'))).toBe(true);
+    expect(hides(starterBuild('rifle'))).toBe(false);
+  });
+  it('any shape hides with a barrel under 8 in and no stock or a folding one', () => {
+    expect(hides(carbine({ stock: 'stk_none' }, { barrelIn: 7.5 }))).toBe(true);
+    expect(hides(carbine({ stock: 'stk_folding' }, { barrelIn: 7.5 }))).toBe(true);
+    expect(computeStats(carbine({ stock: 'stk_folding' }, { barrelIn: 7.5 })).shape).toBe('rifle'); // still a rifle shape
+  });
+  it('a fixed stock, or a barrel of 8 in or more, gives it away', () => {
+    expect(hides(carbine({ stock: 'stk_fixed' }, { barrelIn: 7.5 }))).toBe(false);
+    expect(hides(carbine({ stock: 'stk_brace' }, { barrelIn: 7.5 }))).toBe(false);
+    expect(hides(carbine({ stock: 'stk_none' }, { barrelIn: 8 }))).toBe(false);
+    expect(hides(sidearm({}, { barrelIn: 8 }))).toBe(false);
+  });
+});
