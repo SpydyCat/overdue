@@ -20,6 +20,7 @@ export const ACTIONS = [
   { id: 'primary', label: 'Primary weapon', pad: true },
   { id: 'secondary', label: 'Secondary weapon', pad: true },
   { id: 'melee', label: 'Melee weapon', pad: true },
+  { id: 'holster', label: 'Put weapons away (conceal)', pad: true },
   { id: 'fireMode', label: 'Fire mode', pad: true },
   { id: 'bayonet', label: 'Melee attack (quick)', pad: true },
   { id: 'gadget', label: 'Gadget (hold for medkit)', pad: true },
@@ -61,6 +62,7 @@ export function defaultBindings(): Bindings {
       primary: key(49), // 1
       secondary: key(50), // 2
       melee: key(51), // 3
+      holster: key(52), // 4
       fireMode: key(66), // B
       bayonet: key(86), // V
       gadget: key(71), // G
@@ -88,6 +90,7 @@ export function defaultBindings(): Bindings {
       primary: null,
       secondary: null,
       melee: null, // the pad reaches it with swap (Y), which cycles through the melee slot too
+      holster: null, // every button is taken: bind it in Controls
       fireMode: 11,
       bayonet: 1,
       gadget: 5,

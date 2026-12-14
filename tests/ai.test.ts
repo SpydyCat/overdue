@@ -12,6 +12,7 @@ import {
   updateGuard,
   type AiWorld,
   type Guard,
+  type GuardTarget,
 } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
 import { computeStats, starterBuild } from '../src/logic/weapons';
@@ -38,7 +39,7 @@ function guardAt(pos: Vec2, facing = 0, route: Vec2[] = []): Guard {
 }
 
 /** Simulate a guard for `seconds`, moving it by its own velocity. Returns shots fired. */
-function run(g: Guard, target: { pos: Vec2; alive: boolean }, seconds: number, world = openWorld()): number {
+function run(g: Guard, target: GuardTarget, seconds: number, world = openWorld()): number {
   let fired = 0;
   for (let t = 0; t < seconds; t += DT) {
     const out = updateGuard(g, target, world, AI, DT);
@@ -237,5 +238,37 @@ describe('seeing in the dark', () => {
 
   it('a lit spot (a laser dot) can be passed in as fully lit', () => {
     expect(guardCanSee(guardAt({ x: 0, y: 0 }), far(), lit(0), AI, 1)).toBe(true);
+  });
+});
+
+describe('concealed weapons', () => {
+  it('a guard who sees an armed man at 200 px goes alert and shoots', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    const shots = run(g, { pos: { x: 200, y: 0 }, alive: true }, 6, { ...openWorld(), findPath: () => [] });
+    expect(g.state).toBe('alert');
+    expect(shots).toBeGreaterThan(0);
+  });
+
+  it('the same man with nothing on show only makes him suspicious from afar: no shots', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    // He stays put: the guard cannot walk over (no path), so he never gets a close look.
+    const shots = run(g, { pos: { x: 200, y: 0 }, alive: true, discreet: true }, 10, { ...openWorld(), findPath: () => [] });
+    expect(g.state).not.toBe('alert');
+    expect(g.awareness).toBeLessThan(1);
+    expect(shots).toBe(0);
+  });
+
+  it('a close look gives you away, but slower than with a gun out', () => {
+    const near = { x: AI.conceal.checkRange - 20, y: 0 };
+    const time = (discreet: boolean) => {
+      const g = guardAt({ x: 0, y: 0 }, 0);
+      for (let t = 0; t < 30; t += DT) {
+        updateGuard(g, { pos: near, alive: true, discreet }, { ...openWorld(), findPath: () => [] }, AI, DT);
+        if (g.state === 'alert') return t;
+      }
+      return Infinity;
+    };
+    expect(time(true)).toBeLessThan(Infinity);
+    expect(time(true)).toBeGreaterThan(time(false) * 2);
   });
 });

@@ -205,6 +205,9 @@ export const CONFIG = {
     // Seeing in the dark (light comes from GameScene: lamps, moonlight, flashlights, muzzle flashes).
     // Pitch dark: guards see this share of their range and notice you this much slower.
     dark: { sightMin: 0.45, awarenessMin: 0.35 },
+    // Weapons put away (key 4) and small enough to hide: a calm guard notices you this much slower,
+    // and from further than checkRange px only comes over to look. Up close he sees through it.
+    conceal: { awarenessMul: 0.3, checkRange: 72 },
     walkSpeed: 75, // px/s calm and investigating
     runSpeed: 150, // px/s alert or searching
     calmTurnSpeed: 3.5, // rad/s
@@ -348,6 +351,10 @@ export const CONFIG = {
   },
 
   /** The Fear (-100) to Mercy (+100) scale: how much each act moves it after a mission. */
+  /** Concealment: walking around with your weapons put away. */
+  conceal: {
+    maxFear: 40, // at Fear 40 or more, guards know your face: putting the gun away no longer helps
+  },
   morality: {
     combatantKill: -4,
     civilianKill: -15, // weighted more heavily

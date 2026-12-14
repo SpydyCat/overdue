@@ -23,6 +23,12 @@ export interface AiConfig {
    * `awarenessMin` of its rate; fully lit, both are whole. Unset: light makes no difference.
    */
   dark?: { sightMin: number; awarenessMin: number };
+  /**
+   * A target with nothing on show (target.discreet): a calm guard notices at `awarenessMul` of
+   * the rate, and from further than `checkRange` px gets no further than suspicious: he comes over
+   * to look, and only a close look gives you away. Unset: concealment makes no difference.
+   */
+  conceal?: { awarenessMul: number; checkRange: number };
   walkSpeed: number;
   runSpeed: number;
   calmTurnSpeed: number;
@@ -572,9 +578,16 @@ function updateBroken(g: Guard, world: AiWorld, cfg: AiConfig, dt: number): AiOu
   return { velocity: STILL, fire: false };
 }
 
+/** Who a guard is after. `discreet`: they look like nobody to shoot at (weapons concealed). */
+export interface GuardTarget {
+  pos: Vec2;
+  alive: boolean;
+  discreet?: boolean;
+}
+
 export function updateGuard(
   g: Guard,
-  target: { pos: Vec2; alive: boolean },
+  target: GuardTarget,
   world: AiWorld,
   cfg: AiConfig,
   dt: number,
@@ -608,7 +621,12 @@ export function updateGuard(
       const heightened = g.state === 'suspicious' || g.state === 'search' ? cfg.heightenedRateMul : 1;
       // In the dark a shape takes longer to make out.
       const dim = cfg.dark ? darkMul(targetLight(g, target.pos, world, cfg), cfg.dark.awarenessMin) : 1;
-      g.awareness = Math.min(1, g.awareness + g.type.awarenessRate * near * heightened * dim * dt);
+      // Nothing on show: slower, and only a close look tells him you are trouble.
+      const hidden = target.discreet && cfg.conceal ? cfg.conceal : null;
+      const cap = hidden && d > hidden.checkRange ? Math.max(g.awareness, cfg.suspiciousThreshold + 0.05) : 1;
+      // (No bonus for being close: he has to look you over, which takes a few seconds.)
+      const gain = g.type.awarenessRate * (hidden ? hidden.awarenessMul : near) * heightened * dim * dt;
+      g.awareness = Math.min(cap, 1, g.awareness + gain);
       if (g.awareness >= 1) makeAlert(g, target.pos, true);
       else if (g.awareness >= cfg.suspiciousThreshold || g.state === 'suspicious') makeSuspicious(g, target.pos, cfg);
     }

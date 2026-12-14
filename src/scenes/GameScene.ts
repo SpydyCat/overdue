@@ -36,6 +36,7 @@ import {
   shareContacts,
   coordinateSquads,
   updateGuard,
+  type GuardTarget,
   type AiWorld,
   type Guard,
   type GuardState,
@@ -1488,9 +1489,11 @@ export class GameScene extends Phaser.Scene {
     for (const cam of this.cams) {
       if (!cameraWorks(cam)) continue;
       const seen = this.inMission()
-        .filter((p) => p.char.alive && inCameraCone(cam, p.char.pos, cc) && hasLineOfSight(cam.pos, p.char.pos, this.blockers))
-        .map((p) => p.char.pos);
-      const alarm = updateCamera(cam, dt, seen, cc);
+        // A customer in a public room is nobody the camera cares about (a club's dance floor).
+        .filter((p) => p.char.alive && !this.customer(p.char.pos) && inCameraCone(cam, p.char.pos, cc) && hasLineOfSight(cam.pos, p.char.pos, this.blockers));
+      // Nobody on screen with a weapon showing: whoever watches the feed takes longer to worry.
+      const calm = seen.length > 0 && seen.every((p) => p.char.concealed && !p.char.armed && !p.dragging && this.reputation > -CONFIG.conceal.maxFear);
+      const alarm = updateCamera(cam, dt, seen.map((p) => p.char.pos), cc, calm ? CONFIG.ai.conceal.awarenessMul : 1);
       if (!alarm) continue;
       this.floatText({ x: cam.pos.x, y: cam.pos.y - 14 }, 'CAMERA ALARM', '#ff6b6b');
       for (const e of this.enemies) {
@@ -2087,6 +2090,7 @@ export class GameScene extends Phaser.Scene {
     if (did('primary')) this.draw('primary');
     if (did('secondary')) this.draw('secondary');
     if (did('melee')) this.drawMelee();
+    if (did('holster')) this.holster();
     // The quick melee attack and the kick may share a button: a kick when there is a door to kick
     // and nobody to hit, else a swing.
     const kick = did('kick');
@@ -2124,9 +2128,10 @@ export class GameScene extends Phaser.Scene {
 
   /** Switch weapons (and put the melee weapon away): the new one has to be raised before it fires. */
   protected draw(kind: WeaponSlot): void {
-    if (!this.player.alive || (this.hand === kind && !this.me.meleeOut)) return;
+    if (!this.player.alive || (this.hand === kind && !this.me.meleeOut && this.player.armed)) return;
     if (this.kit && !carriedSlots(this.kit).includes(kind)) return; // a slot you have not bought holds nothing
     this.me.meleeOut = false;
+    this.player.concealed = false;
     this.hand = kind;
     const g = this.guns[kind];
     this.player.armed = !!g;
@@ -2143,8 +2148,29 @@ export class GameScene extends Phaser.Scene {
     if (!this.player.alive || !this.me.melee || this.me.meleeOut) return;
     this.me.meleeOut = true;
     this.player.armed = false;
+    this.player.concealed = false;
     this.aimT = 0;
     this.shotBuffer = 0;
+    this.redraw(this.player, this.playerGfx, this.me.palette);
+  }
+
+  /**
+   * Put your weapons away (4). If every gun you carry is pistol-sized (no stock, short) and the
+   * melee weapon fits under a jacket, you look like nobody worth shooting: see discreet().
+   * Drawing anything, or pressing fire, takes it back out.
+   */
+  protected holster(): void {
+    if (!this.player.alive || (!this.player.armed && !this.me.meleeOut)) return;
+    this.me.meleeOut = false;
+    this.player.armed = false;
+    this.aimT = 0;
+    this.shotBuffer = 0;
+    const big = Object.values(this.guns).find((g) => g && g.stats.shape !== 'pistol');
+    const blade = this.me.melee && !this.me.melee.concealable ? this.me.melee : null;
+    this.player.concealed = !big && !blade;
+    const at = { x: this.player.pos.x, y: this.player.pos.y - 24 };
+    if (this.player.concealed) this.floatText(at, 'Weapons concealed', '#9fb4c7');
+    else this.floatText(at, `Put away, but the ${big ? 'long gun' : blade!.name.toLowerCase()} still shows`, '#d9a35f');
     this.redraw(this.player, this.playerGfx, this.me.palette);
   }
 
@@ -2433,7 +2459,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CONFIG.view.width - 8,
         8,
-        `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} melee  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('melee')}/${k('swap')} weapon | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
+        `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} melee  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('melee')}/${k('swap')} weapon  ${k('holster')} conceal | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
           `Pad: LS move  RS aim  ${pd('fire')} shoot  ${pd('aim')} aim  ${pd('sprint')} sprint  ${pd('sneak')} sneak | ${pd('interact')} use  ${pd('reload')} reload  ${pd('swap')} swap  ${pd('bayonet')} melee  ${pd('kick')} kick  ${pd('gadget')} gadget  ${pd('fireMode')} mode | ${pd('map')} map  ${pd('back')} back`,
         { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' },
       )
@@ -2824,7 +2850,14 @@ export class GameScene extends Phaser.Scene {
     for (const other of Object.values(this.guns)) {
       if (other !== g) updateGun(other.gun, other.stats, { down: false, pressed: false }, dt, CONFIG.firearms.recovery);
     }
-    if (!g) return;
+    if (!g) {
+      // Weapons put away: fire takes the gun back out (the next press shoots).
+      if (this.player.concealed && this.shotBuffer > 0) {
+        this.shotBuffer = 0;
+        this.draw(this.hand);
+      }
+      return;
+    }
     if (this.me.dragging && (this.actHeld('fire') || this.shotBuffer > 0)) this.dropBody(this.me); // let go to shoot
     const down = this.actHeld('fire') && !this.sprinting;
     const pressed = this.shotBuffer > 0 && !this.sprinting;
@@ -2903,14 +2936,26 @@ export class GameScene extends Phaser.Scene {
    * Who a guard is after. Solo: you. Co-op: a player it can see (the nearest), else the one it
    * was after, else the nearest. Downed players are left alone; with nobody standing, nobody.
    */
-  protected guardTarget(g: Guard): { pos: Vec2; alive: boolean } {
+  protected guardTarget(g: Guard): GuardTarget {
     if (this.letsYouBe(g)) return { pos: { ...this.player.pos }, alive: false };
-    if (!this.coop) return this.player;
+    if (!this.coop) return this.discreet(g, this.player);
     const standing = this.standing().map((p) => p.char);
     const t = pickTarget(g.char.pos, standing, (c) => guardCanSee(g, c.pos, this.world, CONFIG.ai), this.guardTargets.get(g) ?? null);
     if (!t) return { pos: { ...this.player.pos }, alive: false };
     this.guardTargets.set(g, t.id);
-    return t;
+    return this.discreet(g, t);
+  }
+
+  /**
+   * Weapons concealed: does this guard take you for nobody worth shooting? Not a dog (it smells
+   * the gun oil), not once he is after you, not with a body over your shoulder, not in Jericho's
+   * lockdown, and not once your Fear is high enough that they know your face.
+   */
+  protected discreet(g: Guard, c: Character): GuardTarget {
+    const slot = this.players.find((p) => p.char === c);
+    const hidden =
+      !!c.concealed && !c.armed && !g.type.melee && g.state !== 'alert' && !slot?.dragging && !this.level?.lockdown && this.reputation > -CONFIG.conceal.maxFear;
+    return hidden ? { pos: c.pos, alive: c.alive, discreet: true } : c;
   }
 
   /** Guards and the hostage open closed doors they walk into; they do not close them behind them. */
@@ -4289,25 +4334,44 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** The story room you are standing in (a digit; ',' outdoors; '.' none). */
+  /** Somewhere customers may go (a level's publicRooms). A doorway (no room of its own) counts if it opens onto one. */
+  protected inPublic(p: Vec2): boolean {
+    const pub = this.level?.publicRooms ?? '';
+    if (!pub) return false;
+    const ok = (room: string) => (room === ',' ? pub.includes('out') : room !== '.' && pub.includes(room));
+    if (ok(this.storyRoomAt(p))) return true;
+    if (this.storyRoomAt(p) !== '.') return false;
+    const ts = CONFIG.tileSize;
+    const x = Math.floor(p.x / ts);
+    const y = Math.floor(p.y / ts);
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => ok(roomAt(this.storyMap!, this.room.cols, x + dx, y + dy)));
+  }
+
   protected storyRoomAt(p: Vec2): string {
     const ts = CONFIG.tileSize;
     return this.storyMap ? roomAt(this.storyMap, this.room.cols, Math.floor(p.x / ts), Math.floor(p.y / ts)) : '.';
   }
 
+  /** On a level with public rooms (a club), standing in one, before any shot or alarm: a customer. */
+  protected customer(p: Vec2): boolean {
+    if (!this.level?.publicRooms || this.provoked || this.mission.alarmRaised) return false;
+    return this.inPublic(p);
+  }
+
   /**
-   * Does this guard let you be? Everyone, once Baal is spared. A bouncer, while you look like a
-   * customer: until a shot or the alarm, or until he sees you somewhere customers do not go.
+   * Does this guard let you be? Everyone, once Baal is spared. On a level with public rooms (the
+   * club), every guard while you are in one, until a shot or the alarm. A bouncer (passive) also
+   * in the back rooms, until he sees you there.
    */
   protected letsYouBe(g: Guard): boolean {
     if (this.truce) return true;
-    if (!this.passive.has(g)) return false;
+    if (!this.level?.publicRooms) return false;
     if (this.provoked || this.mission.alarmRaised) {
       this.passive.clear();
       return false;
     }
-    const pub = this.level?.publicRooms ?? '';
-    const room = this.storyRoomAt(this.player.pos);
-    if (room === ',' ? pub.includes('out') : pub.includes(room)) return true;
+    if (g.state !== 'alert' && this.inPublic(this.player.pos)) return true;
+    if (!this.passive.has(g)) return false;
     if (guardCanSee(g, this.player.pos, this.world, CONFIG.ai)) {
       this.passive.delete(g);
       return false;
@@ -5605,7 +5669,7 @@ export class GameScene extends Phaser.Scene {
         `  ${firingMode(g.gun, g.stats).toUpperCase()}${g.gun.reloading > 0 ? '  RELOADING' : g.gun.readyLeft > 0 ? '  raising' : ''}`
       : `${name}: DROPPED  [walk over it]`;
     const shadow = (this.lightGrid || this.darkRT) && this.lightLevel(this.player.pos) < CONFIG.look.lighting.seen.shadowBelow;
-    const move = `${this.sprinting ? 'sprint' : this.sneaking ? 'sneak' : 'walk'}${shadow ? ' (in shadow)' : ''}`;
+    const move = `${this.sprinting ? 'sprint' : this.sneaking ? 'sneak' : 'walk'}${shadow ? ' (in shadow)' : ''}${this.player.concealed ? ' · concealed' : ''}`;
     const armor = Object.entries(this.player.armor)
       .map(([zone, a]) => `${zone[0].toUpperCase()}${ARMOR_BY_ID[a!.id]?.tier ?? "?"}${a!.durability > 0 ? `(${a!.durability}/${a!.max})` : '(broken)'}`)
       .join(' ');

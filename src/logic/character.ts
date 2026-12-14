@@ -12,6 +12,8 @@ export interface Character {
   hitRadius: number;
   alive: boolean;
   armed: boolean;
+  /** Weapons put away and small enough to hide: looks like nobody worth shooting (GameScene). */
+  concealed?: boolean;
   wounds: Wounds;
   armor: ArmorSet;
   downFor: number; // s left knocked down by a less-lethal hit

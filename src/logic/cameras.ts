@@ -58,7 +58,8 @@ export const cameraWorks = (cam: SecurityCamera) => cam.state === 'watch' || cam
  * One frame. `seen` lists the targets this camera can see (in the cone, a clear line, lit enough):
  * the caller checks walls and light. Returns where it saw someone if it calls the alarm this frame.
  */
-export function updateCamera(cam: SecurityCamera, dt: number, seen: readonly Vec2[], cfg: CameraConfig): Vec2 | null {
+/** `noticeMul`: how fast it works out what it sees (below 1: nobody on screen has a weapon showing). */
+export function updateCamera(cam: SecurityCamera, dt: number, seen: readonly Vec2[], cfg: CameraConfig, noticeMul = 1): Vec2 | null {
   if (!cameraWorks(cam)) return null;
   if (cam.state === 'alarm') {
     cam.cooldown -= dt;
@@ -76,7 +77,7 @@ export function updateCamera(cam: SecurityCamera, dt: number, seen: readonly Vec
     const turn = Math.max(-cfg.trackSpeed * dt, Math.min(cfg.trackSpeed * dt, wrap(want - cam.facing)));
     cam.facing = wrap(cam.facing + turn);
     const near = 1 + (cfg.nearMul - 1) * (1 - Math.min(1, target.d / cfg.range));
-    cam.awareness = Math.min(1, cam.awareness + (dt / cfg.noticeTime) * near);
+    cam.awareness = Math.min(1, cam.awareness + (dt / cfg.noticeTime) * near * noticeMul);
     if (cam.awareness >= 1) {
       cam.state = 'alarm';
       cam.cooldown = cfg.alarmCooldown;

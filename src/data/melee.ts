@@ -24,6 +24,7 @@ export interface MeleeData {
   knockout: number; // not lethal: s out cold from behind, or on someone already down
   color: number; // drawn in hand
   length: number; // px drawn in hand
+  concealable: boolean; // fits under a jacket (concealment: put your weapons away)
   effect: string;
 }
 
@@ -44,6 +45,7 @@ export const MELEE: MeleeData[] = [
     knockout: 0,
     color: 0xb8bec6,
     length: 8,
+    concealable: true,
     effect: 'You start every run with one. Silent. A kill from behind; from the front a deep cut that kills if it finds the head or chest. Tier 2 armor and up stops it.',
   },
   {
@@ -62,6 +64,7 @@ export const MELEE: MeleeData[] = [
     knockout: 0,
     color: 0x9aa3a8,
     length: 15,
+    concealable: false,
     effect: 'Longer reach and a heavier blow: from the front it cuts through tier 2 armor and leaves deep wounds. Slower, and not quite silent.',
   },
   {
@@ -80,6 +83,7 @@ export const MELEE: MeleeData[] = [
     knockout: 60,
     color: 0x2a2a2e,
     length: 13,
+    concealable: true,
     effect: 'Non-lethal. From behind they are out cold for a minute; from the front they go down for 2.5 s, and a second blow while they are down knocks them out.',
   },
   {
@@ -98,6 +102,7 @@ export const MELEE: MeleeData[] = [
     knockout: 90,
     color: 0x4a3a2e,
     length: 7,
+    concealable: true,
     effect: 'Non-lethal and quiet. Made for coming up behind someone: out cold for a minute and a half. Short reach, and from the front it barely staggers them.',
   },
 ];
