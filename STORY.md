@@ -179,9 +179,9 @@ Waiting on day 1:
 
 **Story.** The Lantern took a woman from the Scarlet Motor Inn's night desk: Rahab. They are holding her in one of the rooms until somebody pays. Moss's client wants her back unharmed.
 
-**Map.** A long row of rooms behind a car park, under a red neon sign that lights the front. The office is at one end, and a laundry and ice machines at the other. Behind the rooms, a dark service walk with bins links the back doors. Rahab is tied up in room 7, near the middle. Lantern collectors wait in the rooms either side and in the car park. Parked cars give cover.
+**Map.** A long row of rooms behind a car park, under a red neon sign that lights the front. The office is at one end, and a laundry and ice machines at the other. Behind the rooms, a dark service walk with bins links the back doors. Rahab is tied up in room 5, near the middle. Lantern collectors wait in rooms 4 and 6 on either side, and in the car park. Parked cars give cover.
 
-**Quiet.** Take the service walk, in through the laundry door and along the back doors. Tie up the men in room 6, then pick room 7. She follows you back along the walk, and once she sees the van she runs for it. Getting her out quietly is the hard part.
+**Quiet.** Take the service walk, in through the laundry door and along the back doors. Deal with the men in the bathrooms of rooms 4 and 6, who would hear the lock, then pick room 5's back door. She follows you back along the walk, and once she sees the van she runs for it. Getting her out quietly is the hard part.
 
 **Loud.** Go through the car park. Collectors pour out of the doors, and she has to come out alive.
 
@@ -292,14 +292,14 @@ Then Baal: "Come up and see me. The door is open. My people will try to stop you
 
 **Story.** Nobody is paying for this one. It is the first job Hoshea has ever done for nothing, and the board card says so: "Pay: nothing."
 
-**Map.** The top floor of Jericho Tower. A roof terrace runs around it (planters, air-conditioning units, a window-cleaning cradle) and plays the part of the yard.
+**Map.** The top floor of Jericho Tower. A roof terrace runs around it (planters, air-conditioning units, a window-cleaning cradle) and plays the part of the yard. The player picks how Hoshea goes up when the job starts: the cradle lands on the terrace's north-east corner, and the elevator opens in the lobby.
 
 - **Front:** the private elevator opens into a lobby behind security doors, covered by cameras and Halberd's best (mercenaries who clear rooms in a stack).
 - **East side:** Rahab's laundry window, with the red cord in it, opens into the staff wing (laundry, kitchen, servants' rooms).
 - **Middle:** a glass-walled gallery, lit; the camera room; a plant room with the floor's fuse box; Halberd's ready room; and Baal's private armory.
 - **Far end:** Baal's office, behind a security door. The keycard is on his bodyguard.
 
-**Quiet.** Ride the cradle up to the red cord and climb in through the laundry. Take the staff corridors to the plant room and cut the power, which puts the gallery in the dark. Loop the cameras, and take the bodyguard's card without a sound.
+**Quiet.** Ride the cradle up, go down the east terrace to the red cord, and climb in through the laundry. Take the staff corridors to the plant room and cut the power, which puts the gallery in the dark. Loop the cameras, and take the bodyguard's card without a sound.
 
 **Loud.** Take the elevator: mercenaries in a stack, heavies, riot shields, and a marksman across the gallery glass.
 
@@ -380,7 +380,9 @@ The campaign keeps its current rules (see "How it plays" in the Final Notice out
 
 ## Level design rules
 
-Every level is hand-built so it can be done quietly or loudly:
+Every level is hand-built so it can be done quietly or loudly. The floor plans, with guards, routes and room names, are in `LEVELS.md`.
+
+The rules:
 
 - **Two ways in, at least.** The quiet way has darkness, a lock to pick, a camera to loop and somewhere to hide a body. The loud way has a front door, cover and room to fight.
 - **The quiet way is longer, and the loud way is more dangerous.** Neither is a trap, except where the story says so (job 6), and even there the map shows it.
@@ -391,18 +393,23 @@ Every level is hand-built so it can be done quietly or loudly:
 
 ## What has to be built
 
-None of this exists yet. This is the list to work through once the story is agreed:
+None of this exists yet. This is the list to work through once the story is agreed. `LEVELS.md` shows where each one is used.
 
 1. **Hand-built mission maps** from ASCII layouts, like the flat's `FLAT_LAYOUT`, instead of seeds. Achor Court's map includes the flat itself.
 2. **Fuse boxes.** Hold E to cut the power to a building or an area: the blackout rules switch on in the middle of a mission (jobs 7, 8 and 10).
 3. **Sleeping guards** in bunks, who wake to noise (job 8).
-4. **Glass walls** that block movement but not sight, for Jericho's gallery (job 10).
+4. **New tiles:**
+   - **See-through tiles** that block movement but not sight: glass (Jericho's gallery, job 10), fences and bars (most jobs), and water (jobs 5, 6 and 8).
+   - **Crawl gaps:** the hedge gap (job 5) and the storm drain under the depot fence (job 8).
+   - **A window you climb through:** Rahab's laundry window (job 10).
 5. **A reach objective and a scene:** Baal can't be hurt and his office stays locked until you arrive, then the speech and the choice play (job 10).
 6. **Lockdown rules** for the epilogue: only death counts, nobody surrenders, captives are freed and sleepers woken, the exits stay locked until nobody is left, and Baal's armory restocks you.
 7. **The name:** the `{name}` token, the Fear 60 rename, the save slot title, and guard barks ("It's Joshua!").
 8. **Text variants** by scale band and by name, and the client's reaction to quiet, loud or bodies.
 9. **One-off moments:** the first-sight line at the kill box (job 6), the envelope in the flat, the board's two last images, and the short walk out.
-10. **Numbers in `CONFIG.campaign`:** the rename at Fear 60, the finale thresholds at Fear 60 and Mercy 60, and the text bands at 20.
+10. **A choice of start:** the cradle or the elevator, picked when job 10 starts.
+11. **Guards who let you in:** bouncers who don't treat you as hostile until you draw a gun or go where customers don't (job 3).
+12. **Numbers in `CONFIG.campaign`:** the rename at Fear 60, the finale thresholds at Fear 60 and Mercy 60, and the text bands at 20.
 
 ## Allusions
 

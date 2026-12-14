@@ -1,0 +1,223 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="336" font-family="Segoe UI, Arial, sans-serif"><rect width="100%" height="100%" fill="#16181c"/><g transform="translate(8 8)"><g transform="translate(-28 0)"><clipPath id="c0"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c0)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#2b2f36"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Wall</text></g><g transform="translate(8 28)"><g transform="translate(-28 0)"><clipPath id="c1"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c1)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#7a6550"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Furniture, counters, shelves</text></g><g transform="translate(8 48)"><g transform="translate(-28 0)"><clipPath id="c2"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c2)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Floor</text></g><g transform="translate(8 68)"><g transform="translate(-28 0)"><clipPath id="c3"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c3)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#6f8456"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Ground</text></g><g transform="translate(8 88)"><g transform="translate(-28 0)"><clipPath id="c4"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c4)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#8d9299"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Paving, road, terrace</text></g><g transform="translate(8 108)"><g transform="translate(-28 0)"><clipPath id="c5"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c5)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#4c5b6b"/>
+<rect x="29" y="1" width="12" height="12" fill="none" stroke="#3a4552"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Outdoor cover: cars, bins, containers</text></g><g transform="translate(8 128)"><g transform="translate(-28 0)"><clipPath id="c6"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c6)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#3f73a3"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Water</text></g><g transform="translate(8 148)"><g transform="translate(-28 0)"><clipPath id="c7"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c7)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#bfe3ef"/>
+<rect x="28" y="6" width="14" height="2" fill="#7fb6c9"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Glass, fence, bars: see through it</text></g><g transform="translate(8 168)"><g transform="translate(-28 0)"><clipPath id="c8"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c8)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#9b6a3a"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Door</text></g><g transform="translate(8 188)"><g transform="translate(-28 0)"><clipPath id="c9"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c9)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#e0b020"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Locked door</text></g><g transform="translate(8 208)"><g transform="translate(-28 0)"><clipPath id="c10"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c10)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#2fb3c8"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Security door (keycard)</text></g><g transform="translate(8 228)"><g transform="translate(-28 0)"><clipPath id="c11"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c11)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#e05d5d"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Window you can climb through</text></g><g transform="translate(8 248)"><g transform="translate(-28 0)"><clipPath id="c12"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c12)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#8b6f47"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Crawl gap</text></g><g transform="translate(8 268)"><g transform="translate(-28 0)"><clipPath id="c13"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c13)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="29" y="1" width="12" height="12" rx="2" fill="#3b82c4"/>
+<text x="35" y="11" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">P</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Start</text></g><g transform="translate(8 288)"><g transform="translate(-28 0)"><clipPath id="c14"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c14)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="29" y="1" width="12" height="12" rx="2" fill="#3b82c4"/>
+<text x="35" y="11" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">Q</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Second start</text></g><g transform="translate(8 308)"><g transform="translate(-28 0)"><clipPath id="c15"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c15)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="29" y="1" width="12" height="12" rx="2" fill="#2e9e5b"/>
+<text x="35" y="11" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">X</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Extraction</text></g><g transform="translate(308 8)"><g transform="translate(-28 0)"><clipPath id="c16"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c16)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#f2c230" stroke="#6b4e00"/>
+<text x="35" y="11" font-size="9" font-weight="700" fill="#3a2a00" text-anchor="middle">O</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Objective</text></g><g transform="translate(308 28)"><g transform="translate(-28 0)"><clipPath id="c17"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c17)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="4.5" fill="#d64545" stroke="#1b1e23" stroke-width="0.8"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Guard</text></g><g transform="translate(308 48)"><g transform="translate(-28 0)"><clipPath id="c18"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c18)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#d64545" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">k</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Guard with the keycard</text></g><g transform="translate(308 68)"><g transform="translate(-28 0)"><clipPath id="c19"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c19)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#d64545" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">M</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Marksman</text></g><g transform="translate(308 88)"><g transform="translate(-28 0)"><clipPath id="c20"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c20)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#d64545" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">H</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Heavy</text></g><g transform="translate(308 108)"><g transform="translate(-28 0)"><clipPath id="c21"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c21)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#d64545" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">R</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Riot shield</text></g><g transform="translate(308 128)"><g transform="translate(-28 0)"><clipPath id="c22"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c22)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#9a5c5c" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">z</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Sleeping guard</text></g><g transform="translate(308 148)"><g transform="translate(-28 0)"><clipPath id="c23"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c23)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#8a5a2b" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">d</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Dog</text></g><g transform="translate(308 168)"><g transform="translate(-28 0)"><clipPath id="c24"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c24)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="4.5" fill="#9aa3ad" stroke="#1b1e23" stroke-width="0.8"/>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Civilian</text></g><g transform="translate(308 188)"><g transform="translate(-28 0)"><clipPath id="c25"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c25)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#2f7fd6" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">C</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Camera</text></g><g transform="translate(308 208)"><g transform="translate(-28 0)"><clipPath id="c26"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c26)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#2f7fd6" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">K</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Camera console</text></g><g transform="translate(308 228)"><g transform="translate(-28 0)"><clipPath id="c27"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c27)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#e3a21a" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">F</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Fuse box or generator</text></g><g transform="translate(308 248)"><g transform="translate(-28 0)"><clipPath id="c28"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c28)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#3c8d4f" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Gun locker or armory</text></g><g transform="translate(308 268)"><g transform="translate(-28 0)"><clipPath id="c29"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c29)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#5b4636" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">c</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Hide spot</text></g><g transform="translate(308 288)"><g transform="translate(-28 0)"><clipPath id="c30"><rect x="28" width="14" height="14"/></clipPath><g clip-path="url(#c30)">
+<rect x="0" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="14" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="28" y="0" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="35" cy="7" r="6" fill="#b04ad6" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="35" y="10" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">!</text>
+<rect x="42" y="0" width="14" height="14" fill="#ddd6c6"/>
+<rect x="56" y="0" width="14" height="14" fill="#ddd6c6"/>
+</g></g><text x="22" y="11" font-size="12" fill="#e8e8e8">Scripted moment</text></g></svg>
