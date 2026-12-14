@@ -9,13 +9,78 @@ Each entry says where it shows up, what it looks like today, and what to look fo
 
 To match the sheets already in `public/art/`: straight top-down, light from the top left, muted colours, a dark outline.
 
+## How to draw people (read this first)
+
+Every person in the game (players, guards, civilians, targets, hostages) is built from the same kit, so one rig and one set of animations can be reused across all of them. The rows further down say which kit each character needs and what is special about them. The player sprites (`public/art/people.png`, cut by `scripts/import-people.mjs`) already follow this layout; the riot officer (`public/art/riot.png`) does not yet, and shows what goes wrong without it (see Riot shield guard below).
+
+### Delivering a sheet
+
+- **Transparent background.** No black or coloured backdrop, no labels, arrows or measurements on the sheet. The riot officer sheet came on black with "24 px" labels and had to be cut out by colour, which nibbled at the dark outlines.
+- **Drawn at game size, or a whole multiple of it** (2x or 4x), on a pixel grid. One game pixel is one screen pixel at normal zoom. Art painted much larger (the riot sheet is about 14x) loses its detail when shrunk.
+- **Facing right (east)**, seen from straight above. The game turns the sprite to face the aim direction, so only one facing is needed.
+- **One 48 x 48 px cell per frame**, the middle of the head at the centre of the cell (24, 24). Everything in a set lines up on that point, so layers can be swapped without shifting.
+- **Lit from the top left**, with a dark outline, like the rest of the art.
+
+### Layers (one image per layer, per frame)
+
+The body is drawn in layers, bottom first. Each layer must stay inside its hit zone, because the game picks the zone a bullet hits by what is visible, and wounded zones are shown by turning that layer red (the game makes the red copies itself: they don't need drawing). Boxes are in px from the cell centre; x is forward (right), y is toward the character's right side (down the screen):
+
+| Layer | Hit zones | Box (x, y, width x height) | Notes |
+| --- | --- | --- | --- |
+| 1. Legs | left leg, right leg | x -10.5, y -7, 21 x 14 | Both legs and feet. The walk frames swap this layer only. Left leg toward the top of the cell, right toward the bottom |
+| 2. Torso | stomach, chest | x -7, y -11, 14 x 22 | Shoulders, vest, belt. The chest is the front-centre oval of this layer, so plate carriers and armor show here |
+| 3. Arms | left arm, right arm | x 0, y -10.5, 12 x 21 | Both arms reaching forward. One set per way of holding something (below). Left and right arm on separate images if possible |
+| 4. Gun | none | from x 10 forward | The weapon in hand, drawn by the game between the arms and the head. One image per gun class (see "A gun in someone's hand") |
+| 5. Head | head | x -4, y -4.5, 9 x 9 | Hair, cap or helmet, seen from above. Hats and helmets may stick out a pixel but not past the shoulders |
+
+A heavy or other big character keeps the same layers and is scaled up by the game (the heavy is drawn at 1.18x), so draw them at normal size and let the extra bulk come from the gear.
+
+### Arm sets (one Arms layer per hold)
+
+| Hold | Used for | In the game today |
+| --- | --- | --- |
+| Long gun | Rifles, shotguns, SMGs with a stock: both hands forward, the rear hand at the chest | Yes (one arms pose for everything) |
+| Pistol | Handguns: both arms out, hands together at about x 12 | Yes (same pose) |
+| Unarmed | Civilians, the hostage following you, guards who dropped their gun: arms at the sides | Yes (same pose) |
+| Melee | Knife, machete, baton, sap: the weapon hand forward, the other arm back | Yes (same pose) |
+| Shield | The riot shield guard: the shield arm across the front, the pistol hand beside it | Its own one-piece sprite |
+
+Today every hold uses the same arms; the game will switch sets once they exist.
+
+### Frames and poses
+
+"Today" means the game already shows it and the art just needs replacing. "New" means the art is wanted but the game needs a bit of code to play it: that is fine, draw it anyway.
+
+| Frames | Layer | Count | Today or new | What it shows |
+| --- | --- | --- | --- | --- |
+| Stand | all | 1 | Today | Standing still, the base of everything else |
+| Walk | Legs | 4 | Today | One stride: left foot forward, passing, right foot forward, passing. The game advances one frame every 14 px walked |
+| Run | Legs | 4 | New | A longer stride for sprinting |
+| Sneak | Legs | 4 | New | Short, crouched steps; the torso can be the same |
+| Recoil | Arms | 2 | New | The gun kicking back a pixel or two and settling, per hold |
+| Reload | Arms | 4 | New | Long gun and pistol: hand to the magazine, mag out, mag in, back on the grip |
+| Melee swing | Arms | 3 | New | Wind up, strike, follow through. One slash (blades) and one blunt swing (baton, sap) |
+| Throw | Arms | 3 | New | Grenade: arm back, release, follow through |
+| Down | whole body | 1 | Today | Knocked out (baton, sap, taser): slumped on the floor, eyes shut, about 30 x 20 px |
+| Dead | whole body | 2 or 3 | Today (1) | Lying on the back or side, arms out. Two or three variants so a room of bodies doesn't look cloned. The game adds the blood pool |
+| Surrender | whole body | 1 | Today (guards) | Kneeling, hands on the head, no gun |
+| Tied | whole body | 1 | Today (guards, hostages) | Sitting on the floor, hands zip-tied behind the back |
+| Dragged | whole body | 1 | New | A body on its back with the arms up over the head, as if pulled along |
+| Stunned | whole body | 2 | New | Tased: rigid and jittering, two frames to flicker between |
+
+Hurt frames (red copies of each zone, and of the legs for each walk frame) are made by the import script from the layers: don't draw them.
+
+### Dogs
+
+Dogs use their own layout (`dogZones` in `src/config.ts`), nose to the right, in the same 48 x 48 cell with the middle of the body at the centre. Layers: legs (four, with the tail), body (belly and chest), head (head and snout). The box is about x -19 to 19, y -8 to 8.
+
 ## Enemies (U3)
 
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Riot shield guard | Missions, Easy and up | A navy-uniformed guard with a pale blue arc in front (the shield), drawn by `GameScene.drawShield` | A top-down guard in navy riot gear and helmet, holding a tall ballistic shield across the front (about 130 degrees of arc, 32 px wide) with a pistol beside it. Also the shield lying flat on the floor (dropped), about 24 x 6 px |
-| Heavy | Missions, Medium and up | A normal guard in olive, scaled up 1.18x | A bulky top-down figure in olive plate armor and a full helmet, carrying a belt-fed machine gun with a box magazine. About 34 px across |
-| Marksman | Missions, Medium and up | A normal guard in khaki | A top-down figure in khaki with a boonie hat and a long scoped rifle |
+| Riot shield guard | Missions, Easy and up | **In.** Drawn from `riot.png` (cut from the Top-Down Riot Officer sheet by `scripts/import-riot.mjs`): the officer behind the shield, the officer without it, and the shield lying on the floor. It is one piece, not layered, so wounds show as red boxes over it, the dead body is the standing sprite darkened, and nothing animates. The navy and black gear is hard to see in dark rooms | The same officer redone as the standard person kit (see How to draw people): legs with 4 walk frames, torso, a Shield arm set with the shield and pistol, a Pistol arm set for when the shield is down, a helmet head, and down, dead, surrender and tied poses. The shield as its own image (about 130 degrees of arc, 26 px across, 8 px deep) so it can drop away, plus the dropped shield on the floor (about 24 x 8 px, already in). A lighter rim or visor glint so the figure reads in the dark |
+| Heavy | Missions, Medium and up | A normal guard in olive, scaled up 1.18x | The standard person kit, drawn at normal size (the game scales it up to about 34 px across): olive plate armor on the torso with shoulder plates, armored sleeves, armored knee pads on the legs, a full helmet with a visor for the head. A Long gun arm set braced lower for a belt-fed machine gun with a box magazine (the gun layer, about 26 px long). Slow, heavy walk frames. Down, dead and surrender poses (they rarely give up, but can) |
+| Marksman | Missions, Medium and up | A normal guard in khaki | The standard person kit: khaki shirt and a chest rig, a boonie hat for the head (may stick out a pixel past the head box). A Long gun arm set holding a long scoped rifle up at the shoulder (gun layer about 28 px, scope visible from above). Down, dead, surrender and tied poses |
 | Marksman laser | Over the fog, along his aim | A thin red line and a dot | Fine as it is; optionally a soft glow sprite for the dot |
 
 ## Security (U3)
@@ -80,17 +145,19 @@ What was already in the game before U1 and is still a placeholder, or feels out 
 
 ### People
 
-Only the players are sprites. Everyone else is made of layered coloured shapes (head, chest, stomach, arms, legs), drawn by `GameScene.redraw` with a palette from `CONFIG.colors`. The shapes double as the hit zones, so replacement sprites must keep the same footprint: about 28 px across, facing right.
+Only the players and the riot shield guard are sprites. Everyone else is made of layered coloured shapes (head, chest, stomach, arms, legs), drawn by `GameScene.redraw` with a palette from `CONFIG.colors`. The shapes double as the hit zones, so replacements follow the standard person kit in How to draw people: same cell, same layer boxes, facing right.
+
+Because the layers are separate, one set of walk frames, arm sets and poses can be shared: a new character only needs new torso, arms and head layers if they move the same way. The cheapest order is one fully animated base body first, then outfits drawn over it.
 
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Guards, four tiers | Every mission: tweakers (mostly Rookie and Easy), wage guards, grunts (Medium and up), mercs (Hard and up) | The same body in four colours (`CONFIG.colors.enemyTiers`): a grubby vest with bare arms, a grey security uniform, rust fatigues, dark gear with a helmet | Four top-down guard sprites that read as a step up each time: a scruffy tweaker in a dirty vest, a rent-a-cop in a cheap grey uniform, a grunt in fatigues and a plate carrier, a merc in full kit and a helmet. A "down" pose and a dead pose for each |
-| Civilians | Most buildings | One olive palette for everyone, so hospital staff, casino gamblers and dock workers all look like the same office worker | Three or four civilian sprites, plus outfits by building: scrubs and patient gowns (hospital), suits and dresses (casino), hi-vis and overalls (docks) |
-| The target | Assassination jobs | A guard body in purple | A distinct VIP: a suit or a loud jacket, readable at a glance |
-| The hostage | Rescue jobs | A pale grey body with rope lines while tied | A tied-up person sitting on the floor, and the same person standing and following you |
-| Guard dogs | Docks, some other jobs | Coloured shapes on a dog-shaped zone layout (`DOG_BODY`) | A top-down German shepherd or similar, running and lying down, about 30 x 14 px |
-| Firing range targets | Firing range | Guard bodies standing still | Paper or steel silhouettes on stands |
-| A gun in someone's hand | Everyone holding a weapon | A 3 px wide bar in the gun's finish colour (`GameScene.drawGun`) | Small top-down guns by class (pistol, SMG, rifle, shotgun, belt-fed), about 14 to 24 px long. The floor icons from `desert_weapons.png` are fine as they are |
+| Guards, four tiers | Every mission: tweakers (mostly Rookie and Easy), wage guards, grunts (Medium and up), mercs (Hard and up) | The same body in four colours (`CONFIG.colors.enemyTiers`): a grubby vest with bare arms, a grey security uniform, rust fatigues, dark gear with a helmet | Four outfits on the standard person kit that read as a step up each time. **Tweaker:** a dirty yellow-olive vest, bare tan arms, scruffy hair, no armor; Pistol and Unarmed arm sets. **Wage guard:** a cheap grey-blue security shirt with a badge, dark trousers, short hair or a cap; Pistol and Long gun. **Grunt:** rust-red fatigues with a plate carrier on the torso, bare head or a cap; Long gun and Pistol. **Merc:** dark green full kit, plate carrier with pouches, armored sleeves, a helmet; Long gun. Each needs walk, down, dead (two variants), surrender and tied, which they all use today |
+| Civilians | Most buildings | One olive palette for everyone, so hospital staff, casino gamblers and dock workers all look like the same office worker | The standard person kit with the Unarmed arm set only, plus a hands-up "panic" arm set (new) for when shooting starts. Three or four base outfits (office shirt and tie, casual jacket, hoodie, blouse), and outfits by building: scrubs and patient gowns (hospital), suits and dresses (casino), hi-vis and overalls (docks). Heads in a few hair styles and skin tones, so they can be mixed. Walk, run (fleeing), down, dead, surrender (cowering) and tied |
+| The target | Assassination jobs | A guard body in purple | The standard person kit: a distinct VIP in a sharp suit or a loud jacket, readable at a glance in a crowd of guards. Pistol and Unarmed arm sets. Walk, run (fleeing), down, dead |
+| The hostage | Rescue jobs | A pale grey body with rope lines while tied | The standard person kit with the Unarmed arm set: plain clothes, a bit roughed up. Tied (sitting on the floor, rope round the wrists and ankles), standing, and walk frames for following you. Down and dead |
+| Guard dogs | Docks, some other jobs | Coloured shapes on a dog-shaped zone layout (`dogZones`) | A top-down German shepherd or similar in a brown coat, about 38 x 16 px, on the dog layers in How to draw people. Frames: stand, a 4-frame run (legs layer), a 2-frame bite lunge (head pushed forward), lying down (beaten), and dead |
+| Firing range targets | Firing range | Guard bodies standing still | Paper or steel silhouettes on stands, seen from above, the same size as a person (about 22 px wide). A hit and a knocked-over version for steel |
+| A gun in someone's hand | Everyone holding a weapon | A 3 px wide bar in the gun's finish colour (`GameScene.drawGun`) | The Gun layer: small top-down guns pointing right, grip at x 10 from the cell centre, by class: pistol (9 px), SMG (14 px), carbine and rifle (18 to 24 px; the game draws long guns longer with the gun's overall length), shotgun (20 px), belt-fed (26 px, box magazine), scoped rifle (28 px). In a light neutral grey, so the game can tint it in the weapon's finish colour. A 3-frame muzzle flash for the end of each. The floor icons from `desert_weapons.png` are fine as they are |
 
 ### Mission objects
 
@@ -131,7 +198,7 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | --- | --- | --- | --- |
 | Gadget icons | Workbench, HUD, pawn screen | Text only for every gadget: frag, flashbang, taser, medkit, door charge | One icon set, about 16 x 16 px, in the style of the weapon icons |
 | Melee icons | Workbench Melee tab, pawn shop, HUD | Text only: knife, machete, baton, sap | Four icons in the same set as the gadgets, about 16 x 16 px |
-| Melee weapons in hand | A player holding the melee slot (3) | A thin bar in front of the body: grey for the knife and machete, black for the baton, brown for the sap (`GameScene.drawGun`) | Small top-down sprites held out in front: a combat knife (8 px), a machete (15 px), a police baton (13 px), a leather sap (7 px) |
+| Melee weapons in hand | A player holding the melee slot (3) | A thin bar in front of the body: grey for the knife and machete, black for the baton, brown for the sap (`GameScene.drawGun`) | Gun-layer images (pointing right, grip at x 10) used with the Melee arm set: a combat knife (8 px), a machete (15 px), a police baton (13 px), a leather sap (7 px). The riot officer sheet has a baton that could be redrawn at this size |
 | Melee swing | In front of whoever swings | A pale arc that fades in 0.16 s (white for blades, blue for blunt) | A 3-frame swipe smear, one for a slash and one for a blunt swing |
 | Campaign messages | The story panel in the flat (letters, calls, chapter cards) | Text on the plain panel, with the speaker's name in their colour (`SPEAKERS` in `data/campaign.ts`) | A phone icon for calls. The Final Notice portraits (Ruth Okafor, Marlow, Mara Voss, the Dentist, Ivy Tran, Teo Alvarez, Felix Hart) and Meridian's letterhead are no longer needed: the new story replaces that cast (see Story: Hoshea) |
 | Campaign endings | The ending screen after the finale | Text only | Replaced by the new story's two endings (see Story: Hoshea). Final Notice's three stills are no longer needed |
@@ -178,6 +245,8 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 The art the new story's levels will need, from `STORY.md`. Nothing here is in the game yet, so there is no placeholder column: when a level is built, its placeholders go here the same way as above. Where an earlier entry already covers something (the docks' containers, the motel's beds, the cells), it isn't repeated.
 
 ### People
+
+All of these use the standard person kit (see How to draw people): new torso, arms and head layers on the shared legs, walk frames and poses, unless a row says otherwise.
 
 | What | Where it shows | What to look for |
 | --- | --- | --- |

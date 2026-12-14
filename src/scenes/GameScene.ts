@@ -102,7 +102,7 @@ import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, wo
 import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
-import { SHEETS, WEAPON_ICON, WEAPON_SHEET } from '../data/art';
+import { RIOT_SHEET, riotFrame, SHEETS, WEAPON_ICON, WEAPON_SHEET } from '../data/art';
 import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings, type StaticLight } from '../ui/look';
 import { buildWorldArt, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
@@ -701,6 +701,8 @@ export class GameScene extends Phaser.Scene {
   protected bodiesFound = 0; // bodies or tied-up guards a guard came across
   protected bullets: Bullet[] = [];
   protected impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
+  /** Riot shield guards drawn from the riot sheet: their images, made on first draw. */
+  protected riotLooks = new WeakMap<Character, { body: Phaser.GameObjects.Image; flat: Phaser.GameObjects.Image; over: Phaser.GameObjects.Graphics }>();
   protected drops: DroppedWeapon[] = [];
   protected noises: NoiseRing[] = [];
   protected camTarget!: Phaser.GameObjects.Zone;
@@ -4857,6 +4859,7 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     const sprite = this.slotOf(c)?.sprite;
     if (sprite) return this.redrawSprite(c, sprite);
+    if (c.shield && g.parentContainer && this.textures.exists(RIOT_SHEET.key)) return this.redrawRiot(c, g);
     const sorted = [...(c.zones?.defs ?? ZONES)].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
     g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
@@ -4881,6 +4884,45 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (c.shield && c.shield.up && !dead) this.drawShield(g, c.shield.arc, true);
+    if (dead) {
+      this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
+      this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
+    }
+  }
+
+  /**
+   * A riot shield guard drawn from the riot sheet: the officer behind the shield while it is up (the
+   * sheet's own pistol beside it), or without it, gun in hand, and the shield on the floor beside
+   * them. Wounded zones go in red over the top; a dead one is darkened.
+   */
+  protected redrawRiot(c: Character, g: Phaser.GameObjects.Graphics): void {
+    let look = this.riotLooks.get(c);
+    if (!look) {
+      const img = (name: Parameters<typeof riotFrame>[0]) => this.add.image(0, 0, RIOT_SHEET.key, riotFrame(name));
+      look = { flat: img('shield-flat').setPosition(2, 16), body: img('shield'), over: this.add.graphics() };
+      const box = g.parentContainer;
+      box.addAt([look.flat, look.body, look.over], box.getIndex(g) + 1);
+      this.riotLooks.set(c, look);
+    }
+    const dead = !c.alive;
+    const up = c.shield!.up && !dead;
+    g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
+    g.fillCircle(1, 1, 14);
+    if (!up && !dead && c.armed) this.drawGun(g, c);
+    look.flat.setVisible(!up);
+    look.body.setFrame(riotFrame(up ? 'shield' : 'officer'));
+    if (dead) look.body.setTint(0x6a6a6a);
+    else look.body.clearTint();
+    const over = look.over;
+    over.clear();
+    for (const z of c.zones?.defs ?? ZONES) {
+      if (!c.wounds.zones.includes(z.id)) continue;
+      over.fillStyle(CONFIG.colors.wounded, 0.75);
+      const s = z.shape;
+      if (s.type === 'rect') over.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
+      else if (s.type === 'ellipse') over.fillEllipse(s.x, s.y, s.rx * 2, s.ry * 2);
+      else over.fillCircle(s.x, s.y, s.r);
+    }
     if (dead) {
       this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
       this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);

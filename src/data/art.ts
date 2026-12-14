@@ -325,3 +325,14 @@ export const PEOPLE_FRAMES = [
 export type PeopleFrame = (typeof PEOPLE_FRAMES)[number];
 /** The spritesheet frame index of `name` in colourway `row`. */
 export const peopleFrame = (row: number, name: PeopleFrame) => row * PEOPLE_FRAMES.length + PEOPLE_FRAMES.indexOf(name);
+
+/**
+ * The riot shield guard (public/art/riot.png, cut from "Top-Down Riot Officer Sprite Sheet.png" by
+ * scripts/import-riot.mjs): one row of 48 x 48 frames, the helmet in the middle, facing east. One
+ * piece per frame, not split by zone, so wounds are drawn over it. Drawn at 1:1, not graded (the
+ * art is already dark). Keep in step with FRAMES in the script.
+ */
+export const RIOT_SHEET = { key: 'art-riot', file: 'art/riot.png', size: 48 } as const;
+export const RIOT_FRAMES = ['shield', 'officer', 'shield-flat'] as const;
+export type RiotFrame = (typeof RIOT_FRAMES)[number];
+export const riotFrame = (name: RiotFrame) => RIOT_FRAMES.indexOf(name);
