@@ -158,7 +158,10 @@ function drawGun(b: Build, selected: string, col: { finish: string; furniture: s
   let bar = pen.rect(c0, c0 + L, bore - th, bore + th, STEEL);
   if (prof === 'bar_long') for (let i = c0 + 3; i < c0 + L - 1; i += 1.5) bar += pen.rect(i, i + 0.9, bore - 1, bore + 1, DARK);
   pen.part('barrel', bar);
-  const hgLen = L >= 8 ? Math.max(3, Math.min(13, L * 0.6)) : 0;
+  // A handguard on a long barrel. A short barrel on a stocked gun stays bare until something hangs
+  // under it, then gets a stubby handguard to mount on (a slide carries a handgun's attachments).
+  const hung = b.parts.underbarrel !== 'ub_none' || b.parts.rail !== 'rail_none';
+  const hgLen = L >= 8 ? Math.max(3, Math.min(13, L * 0.6)) : !handgun && hung ? Math.min(L - 0.5, Math.max(2, L * 0.75)) : 0;
   anchors.push({ slot: 'barrel', x: pen.x(c0 + Math.max(hgLen + 1, L * 0.85)), y: bore - th, side: 'top', title: SLOT_NAMES.barrel, value: `${partName(b, 'barrel').replace(' profile', '')} ${L} in` });
 
   // ---- receiver (the action), handguard
