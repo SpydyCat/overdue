@@ -1075,14 +1075,15 @@ export class GameScene extends Phaser.Scene {
         : `${story}${missionType(this.seed.mission).name.toUpperCase()}\n${this.level?.lockdown ? 'Nobody else on the floor walks out: kill them all, then take the stairwell.' : brief(this.mission)}` +
           (this.doors.some((d) => d.lock === 'security') ? '\nA security door guards the objective. One guard carries the keycard (cyan badge).' : '');
     const text = this.add
-      .text(CONFIG.view.width / 2, 70, title, {
+      .text(CONFIG.view.width / 2, 48, title, {
         fontFamily: 'monospace',
-        fontSize: '16px',
+        fontSize: '12px',
         color: '#ffffff',
         align: 'center',
-        wordWrap: { width: 700 },
+        lineSpacing: 2,
+        wordWrap: { width: 480 },
       })
-      .setPadding(18, 12, 18, 12)
+      .setPadding(14, 8, 14, 8)
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(1000);
