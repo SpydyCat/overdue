@@ -206,8 +206,9 @@ export const CONFIG = {
     // Pitch dark: guards see this share of their range and notice you this much slower.
     dark: { sightMin: 0.45, awarenessMin: 0.35 },
     // Weapons put away (key 4) and small enough to hide: a calm guard notices you this much slower,
-    // and from further than checkRange px only comes over to look. Up close he sees through it.
-    conceal: { awarenessMul: 0.3, checkRange: 72 },
+    // and from further than checkRange px only gets suspicious and walks over to look (to within
+    // approachShare of checkRange). Up close he sees through it.
+    conceal: { awarenessMul: 0.45, checkRange: 128, approachShare: 0.6 },
     walkSpeed: 75, // px/s calm and investigating
     runSpeed: 150, // px/s alert or searching
     calmTurnSpeed: 3.5, // rad/s
@@ -410,6 +411,9 @@ export const CONFIG = {
     screamEvery: 2, // s
     screamRadius: 7, // tiles: guards hear a fleeing civilian's scream
     witnessRange: 9, // tiles: seeing a body frightens them
+    // tiles: seeing you this close with a weapon out (or a long gun that shows, or a body) frightens
+    // them. Footsteps never do; gunfire and fights do.
+    threatRange: 6,
     cowerBase: 0.5,
     cowerPerScale: 1 / 150,
     minChance: 0.1,

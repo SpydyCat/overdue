@@ -28,7 +28,7 @@ export interface AiConfig {
    * the rate, and from further than `checkRange` px gets no further than suspicious: he comes over
    * to look, and only a close look gives you away. Unset: concealment makes no difference.
    */
-  conceal?: { awarenessMul: number; checkRange: number };
+  conceal?: { awarenessMul: number; checkRange: number; approachShare: number };
   walkSpeed: number;
   runSpeed: number;
   calmTurnSpeed: number;
@@ -60,6 +60,8 @@ export interface Noise {
   pos: Vec2;
   radius: number;
   source: 'player' | 'guard' | 'impact';
+  /** An everyday sound (footsteps, a door handle): guards may come to look, civilians do not panic. */
+  mundane?: boolean;
 }
 
 export interface AiWorld {
@@ -604,6 +606,8 @@ export function updateGuard(
   // Neutral people (the smugglers) leave you alone until someone starts a fight.
   const sees = target.alive && !(g.type.neutral && g.state !== 'alert') && guardCanSee(g, target.pos, world, cfg);
   g.seesTarget = sees;
+  // Nothing on show: slower, and only a close look tells him you are trouble.
+  const hidden = target.discreet && cfg.conceal ? cfg.conceal : null;
   if (isBroken(g)) return updateBroken(g, world, cfg, dt);
   if (sees) {
     // A guard who was slicing toward you, already aimed where you were, gets a head start.
@@ -621,8 +625,6 @@ export function updateGuard(
       const heightened = g.state === 'suspicious' || g.state === 'search' ? cfg.heightenedRateMul : 1;
       // In the dark a shape takes longer to make out.
       const dim = cfg.dark ? darkMul(targetLight(g, target.pos, world, cfg), cfg.dark.awarenessMin) : 1;
-      // Nothing on show: slower, and only a close look tells him you are trouble.
-      const hidden = target.discreet && cfg.conceal ? cfg.conceal : null;
       const cap = hidden && d > hidden.checkRange ? Math.max(g.awareness, cfg.suspiciousThreshold + 0.05) : 1;
       // (No bonus for being close: he has to look you over, which takes a few seconds.)
       const gain = g.type.awarenessRate * (hidden ? hidden.awarenessMul : near) * heightened * dim * dt;
@@ -671,8 +673,15 @@ export function updateGuard(
     case 'suspicious': {
       const focus = g.focus!;
       if (sees) {
+        const toward = Math.atan2(focus.y - g.char.pos.y, focus.x - g.char.pos.x);
+        // Weapons concealed and too far to tell: walk over for a closer look, eyes on you.
+        if (hidden && dist(g.char.pos, target.pos) > hidden.checkRange * hidden.approachShare) {
+          const v = moveTo(g, focus, walk, world, cfg);
+          g.char.facing = turnToward(g.char.facing, toward, cfg.calmTurnSpeed * dt);
+          if (v) return { velocity: v, fire: false };
+        }
         // Stop and stare while awareness builds.
-        g.char.facing = turnToward(g.char.facing, Math.atan2(focus.y - g.char.pos.y, focus.x - g.char.pos.x), cfg.calmTurnSpeed * dt);
+        g.char.facing = turnToward(g.char.facing, toward, cfg.calmTurnSpeed * dt);
         return { velocity: STILL, fire: false };
       }
       const v = g.pauseTimer > 0 ? null : moveTo(g, focus, walk, world, cfg);

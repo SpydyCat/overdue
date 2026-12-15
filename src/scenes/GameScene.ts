@@ -1252,7 +1252,7 @@ export class GameScene extends Phaser.Scene {
       if (!this.keycard) return this.floatText(best.door.centre, 'SECURITY DOOR: needs the keycard', '#ff8a80');
       this.floatText(best.door.centre, 'KEYCARD', '#6fe0ff');
     } else if (best.lock === 'locked') {
-      this.emitNoise({ pos: { ...best.door.centre }, radius: CONFIG.doors.rattleNoise * CONFIG.tileSize, source: 'player' });
+      this.emitNoise({ pos: { ...best.door.centre }, radius: CONFIG.doors.rattleNoise * CONFIG.tileSize, source: 'player', mundane: true });
       return this.floatText(best.door.centre, 'LOCKED: hold E to pick, or shoot the lock', '#ffd34d');
     }
     if (best.open) {
@@ -2834,7 +2834,7 @@ export class GameScene extends Phaser.Scene {
         let tiles = (this.sprinting ? pc.footsteps.sprint : this.sneaking ? pc.footsteps.sneak : pc.footsteps.walk) * this.armorPen.noiseMul;
         if (this.upgrades.includes('silent')) tiles *= CONFIG.upgrades.silentMul;
         if (this.seed.params.includes('RAIN')) tiles *= CONFIG.modifiers.rain.footstepMul;
-        this.emitNoise({ pos: { ...this.player.pos }, radius: tiles * CONFIG.tileSize, source: 'player' });
+        this.emitNoise({ pos: { ...this.player.pos }, radius: tiles * CONFIG.tileSize, source: 'player', mundane: true });
       }
     } else {
       this.stepTimer = 0;
@@ -3703,6 +3703,21 @@ export class GameScene extends Phaser.Scene {
     return c;
   }
 
+  /**
+   * Does this civilian see someone who looks like trouble: a player close by with a weapon out, a
+   * long gun that shows, or a body over the shoulder? Weapons concealed, you are just another person.
+   */
+  protected seesThreat(ch: Character): boolean {
+    const range = CONFIG.civilians.threatRange * CONFIG.tileSize;
+    return this.players.some(
+      (p) =>
+        p.char.alive &&
+        (p.char.armed || p.meleeOut || !!p.dragging || (!p.char.concealed && (Object.values(p.guns).some((g) => g && !g.stats.concealable) || !!(p.melee && !p.melee.concealable)))) &&
+        Math.hypot(p.char.pos.x - ch.pos.x, p.char.pos.y - ch.pos.y) <= range &&
+        hasLineOfSight(ch.pos, p.char.pos, this.blockers),
+    );
+  }
+
   protected updateCivilianView(c: CivilianView, dt: number): void {
     const ch = c.civ.char;
     if (!ch.alive || c.civ.state === 'escaped') {
@@ -3720,6 +3735,7 @@ export class GameScene extends Phaser.Scene {
       c.marker.setPosition(ch.pos.x, ch.pos.y - 22).setText(ch.downFor > CONFIG.gadgets.taser.down ? 'asleep' : 'down');
       return;
     }
+    if (c.civ.state === 'calm' && this.seesThreat(ch)) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
     const out = updateCivilian(c.civ, CONFIG.civilians, this.civWorld, dt);
     out.velocity = { x: out.velocity.x * this.worldScale, y: out.velocity.y * this.worldScale };
     c.body.setVelocity(out.velocity.x, out.velocity.y);
@@ -3889,7 +3905,7 @@ export class GameScene extends Phaser.Scene {
       c.downFor = Math.min(c.downFor, CONFIG.campaign.sleeperWake);
     }
     for (const e of this.enemies) hearNoise(e.guard, n, CONFIG.ai);
-    if (n.source !== 'impact') {
+    if (n.source !== 'impact' && !n.mundane) {
       for (const c of this.civilians) {
         if (Math.hypot(c.civ.char.pos.x - n.pos.x, c.civ.char.pos.y - n.pos.y) <= n.radius) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
       }

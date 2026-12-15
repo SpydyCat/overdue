@@ -258,6 +258,19 @@ describe('concealed weapons', () => {
     expect(shots).toBe(0);
   });
 
+  it('from afar he walks over for a close look, and then sees through it', () => {
+    const g = guardAt({ x: 0, y: 0 }, 0);
+    const you = { x: 300, y: 0 };
+    let alertAt = Infinity;
+    for (let t = 0; t < 15 && alertAt === Infinity; t += DT) {
+      const out = updateGuard(g, { pos: you, alive: true, discreet: true }, openWorld(), AI, DT);
+      g.char.pos = { x: g.char.pos.x + out.velocity.x * DT, y: g.char.pos.y + out.velocity.y * DT };
+      if (g.state === 'alert') alertAt = t;
+    }
+    expect(alertAt).toBeLessThan(8);
+    expect(Math.hypot(g.char.pos.x - you.x, g.char.pos.y - you.y)).toBeLessThanOrEqual(AI.conceal.checkRange);
+  });
+
   it('a close look gives you away, but slower than with a gun out', () => {
     const near = { x: AI.conceal.checkRange - 20, y: 0 };
     const time = (discreet: boolean) => {
