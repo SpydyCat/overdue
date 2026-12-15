@@ -119,6 +119,7 @@ import { preloadUi, uiBox } from '../ui/uiKit';
 
 /** Objects at or above this depth are HUD: drawn by a second camera, without the screen filters. */
 const HUD_DEPTH = 986;
+import { chooseEscape } from '../logic/escape';
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
 import { applyShift, noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
@@ -1277,6 +1278,7 @@ export class GameScene extends Phaser.Scene {
         ),
       findPath: (from, to) => findPath(this.room, this.room.solid, ts, from, to, clearance),
       exitPoint: (from) => this.nearestExit(from),
+      escapeRoute: (from, threat) => chooseEscape(from, threat, this.room.exits, (a, b) => this.world.findPath(a, b), CONFIG.ai.escape),
       lightAt: (p) => this.lightLevel(p),
       findCover: (from, threat, radius) =>
         findCover(from, threat, radius, {
@@ -2912,6 +2914,12 @@ export class GameScene extends Phaser.Scene {
       if (!allies) this.shake(e, CONFIG.morale.alonePerSecond * dt);
     }
     if (g.escaped) this.escaped(e);
+    if (g.cornered) {
+      // Every way out went past you: he gives up where he stands.
+      g.cornered = false;
+      this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 16 }, 'CORNERED', '#ffffff');
+      this.dropWeapon(g.char);
+    }
     const sway = aimSway(this.elapsed, e.stats.sway, g.char.wounds, CONFIG.wounds, g.char.swayPhase);
     if (g.type.melee) {
       // A dog hunting you barks, and the guards come to see what it has found.
@@ -3673,10 +3681,16 @@ export class GameScene extends Phaser.Scene {
       if (!hasLineOfSight(c.pos, victim.pos, this.blockers)) continue;
       if (victim.team === 'enemy') this.shake(e, CONFIG.morale.allyDeathSeen);
     }
+    this.civiliansSee(victim.pos);
+  }
+
+  /** Civilians who can see this spot (within witnessRange) panic: someone was just taken down there. */
+  protected civiliansSee(at: Vec2): void {
+    const range = CONFIG.civilians.witnessRange * CONFIG.tileSize;
     for (const c of this.civilians) {
       const ch = c.civ.char;
-      if (!ch.alive || Math.hypot(ch.pos.x - victim.pos.x, ch.pos.y - victim.pos.y) > CONFIG.civilians.witnessRange * t) continue;
-      if (hasLineOfSight(ch.pos, victim.pos, this.blockers)) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
+      if (!ch.alive || c.civ.state !== 'calm' || ch.downFor > 0 || Math.hypot(ch.pos.x - at.x, ch.pos.y - at.y) > range) continue;
+      if (hasLineOfSight(ch.pos, at, this.blockers)) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
     }
   }
 
@@ -3811,6 +3825,9 @@ export class GameScene extends Phaser.Scene {
     if (!c.alive && c.deathCause !== 'escaped' && !this.mourned.has(c)) {
       this.mourned.add(c);
       this.witnesses(c);
+    } else if (c.alive && c.team === 'enemy' && (c.downFor > 0 || this.enemies.some((e) => e.guard.char === c && e.guard.state === 'tied'))) {
+      // Knocked out, tased or tied up, however quietly: a civilian who sees it panics.
+      this.civiliansSee(c.pos);
     }
     const civ = this.civilians.find((x) => x.civ.char === c);
     if (civ) {

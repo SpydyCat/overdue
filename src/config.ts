@@ -224,6 +224,13 @@ export const CONFIG = {
     allyAlertRadius: 320, // px, guards that become alert warn others within this radius
     fleeShoutEvery: 2.5, // s, a fleeing guard shouts the alarm this often
     fleeSpeedMul: 1.1, // fleeing guards run a little faster
+    // A guard who breaks backs off facing you for backOff s, then runs. Every rethink s, if you have
+    // moved more than rethinkMove px, he checks his way out again.
+    flee: { backOff: 0.6, backOffSpeedMul: 0.8, rethink: 1, rethinkMove: 48 },
+    // His way out may not come closer to you than safeRadius px (or than he already is), give or
+    // take slack; candidates are the nearest exit in each of `directions` sectors. No such route:
+    // cornered, he surrenders.
+    escape: { safeRadius: 160, slack: 16, directions: 8 },
     friendlyFireMargin: 6, // px beyond an ally's hit radius that blocks a guard's shot
     /** Fighting from cover (tactics.cover). */
     cover: {

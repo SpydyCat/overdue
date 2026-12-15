@@ -29,6 +29,11 @@ export interface AiConfig {
    * to look, and only a close look gives you away. Unset: concealment makes no difference.
    */
   conceal?: { awarenessMul: number; checkRange: number; approachShare: number };
+  /**
+   * Running away: back off facing you for backOff s first, then rethink the way out every rethink s
+   * if you have moved more than rethinkMove px. Unset: straight for the nearest exit.
+   */
+  flee?: { backOff: number; backOffSpeedMul: number; rethink: number; rethinkMove: number };
   walkSpeed: number;
   runSpeed: number;
   calmTurnSpeed: number;
@@ -71,6 +76,11 @@ export interface AiWorld {
   findPath(from: Vec2, to: Vec2): Vec2[] | null;
   /** The nearest way off the map from here, for fleeing. */
   exitPoint(from: Vec2): Vec2 | null;
+  /**
+   * A way off the map that keeps clear of `threat` (logic/escape.ts), or null when every way out
+   * goes past it: cornered. Optional: without it a fleeing guard heads for exitPoint.
+   */
+  escapeRoute?(from: Vec2, threat: Vec2 | null): Vec2 | null;
   /** A reachable floor point within `radius` of `centre`, or null. */
   randomFloorNear(centre: Vec2, radius: number): Vec2 | null;
   /** Cover from `threat` near `from` (within `radius`), or null. Optional: no cover without it. */
@@ -108,6 +118,10 @@ export interface Guard {
   morale: number; // 0..100; breaking point depends on the Fear / Mercy scale
   escaped: boolean; // fled off the map
   fleeGoal: Vec2 | null;
+  fleeTimer: number; // s until a fleeing guard rethinks his way out
+  fleeFrom: Vec2 | null; // where the threat was when he last chose it
+  /** Set when a fleeing guard finds every way out goes past you and gives up; the scene clears it. */
+  cornered: boolean;
   shoutTimer: number; // fleeing guards shout the alarm every few seconds
   /**
    * In the dark (blackout): the guard carries a flashlight and sees far only along its beam.
@@ -164,6 +178,9 @@ export function makeGuard(
     morale: 100,
     escaped: false,
     fleeGoal: null,
+    fleeTimer: 0,
+    fleeFrom: null,
+    cornered: false,
     shoutTimer: 0,
     flashlight: null,
     usesCover: null,
@@ -430,7 +447,10 @@ export function breakGuard(g: Guard, how: 'flee' | 'surrender', world: AiWorld):
   g.path = [];
   g.focus = null;
   if (how === 'flee') {
-    g.fleeGoal = world.exitPoint(g.char.pos);
+    // The way out is chosen on his first frame of running (updateBroken), knowing where you are.
+    g.fleeGoal = world.escapeRoute ? null : world.exitPoint(g.char.pos);
+    g.fleeTimer = 0;
+    g.fleeFrom = null;
     g.shoutTimer = 0;
   } else {
     g.char.armed = false;
@@ -561,13 +581,47 @@ const STILL: Vec2 = { x: 0, y: 0 };
  * One frame of guard behaviour. `speedMul` comes from leg wounds.
  * Mutates the guard (state, facing, timers); the caller applies velocity and fires.
  */
-function updateBroken(g: Guard, world: AiWorld, cfg: AiConfig, dt: number): AiOutput {
+function updateBroken(g: Guard, target: GuardTarget, sees: boolean, world: AiWorld, cfg: AiConfig, dt: number): AiOutput {
   const run = cfg.runSpeed;
   if (g.state === 'flee') {
+    if (sees) g.lastKnown = { ...target.pos };
+    const threat = sees ? target.pos : g.lastKnown;
     g.shoutTimer -= dt;
     if (g.shoutTimer <= 0 && g.lastKnown) {
       g.shoutTimer = cfg.fleeShoutEvery;
       g.shouldWarnAllies = true;
+    }
+    const f = cfg.flee;
+    // First he backs off, still facing you, before he turns his back and runs (not a dog).
+    if (f && threat && !g.type.melee && g.stateTime < f.backOff) {
+      const d = dist(g.char.pos, threat) || 1;
+      faceToward(g, threat, g.type.turnSpeed, dt);
+      const s = cfg.walkSpeed * f.backOffSpeedMul;
+      return { velocity: { x: ((g.char.pos.x - threat.x) / d) * s, y: ((g.char.pos.y - threat.y) / d) * s }, fire: false };
+    }
+    // Pick (or rethink) the way out: one that does not run past you.
+    if (world.escapeRoute && f) {
+      g.fleeTimer -= dt;
+      const moved = !!threat && (!g.fleeFrom || dist(threat, g.fleeFrom) > f.rethinkMove);
+      if (!g.fleeGoal || (g.fleeTimer <= 0 && moved)) {
+        g.fleeTimer = f.rethink;
+        g.fleeFrom = threat ? { ...threat } : null;
+        const goal = world.escapeRoute(g.char.pos, threat);
+        if (!goal) {
+          if (!g.type.melee && threat) {
+            // Every way out goes past you: he gives up.
+            setState(g, 'surrender');
+            g.path = [];
+            g.char.armed = false;
+            g.cornered = true;
+            return { velocity: STILL, fire: false };
+          }
+          g.fleeGoal ??= world.exitPoint(g.char.pos);
+        } else if (!g.fleeGoal || dist(goal, g.fleeGoal) > cfg.waypointReach) {
+          g.fleeGoal = goal;
+          g.path = [];
+        }
+      }
     }
     const v = g.fleeGoal ? moveTo(g, g.fleeGoal, run * cfg.fleeSpeedMul, world, cfg) : null;
     if (!v) {
@@ -608,7 +662,7 @@ export function updateGuard(
   g.seesTarget = sees;
   // Nothing on show: slower, and only a close look tells him you are trouble.
   const hidden = target.discreet && cfg.conceal ? cfg.conceal : null;
-  if (isBroken(g)) return updateBroken(g, world, cfg, dt);
+  if (isBroken(g)) return updateBroken(g, target, sees, world, cfg, dt);
   if (sees) {
     // A guard who was slicing toward you, already aimed where you were, gets a head start.
     if (g.reaction === 0 && g.state === 'alert' && tacticsOf(g).peek) {
@@ -744,7 +798,7 @@ export function updateGuard(
     case 'flee':
     case 'surrender':
     case 'tied':
-      return updateBroken(g, world, cfg, dt);
+      return updateBroken(g, target, false, world, cfg, dt);
 
     case 'search': {
       g.searchTimer -= dt;
