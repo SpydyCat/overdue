@@ -3904,7 +3904,10 @@ export class GameScene extends Phaser.Scene {
       this.sleepers.delete(c);
       c.downFor = Math.min(c.downFor, CONFIG.campaign.sleeperWake);
     }
-    for (const e of this.enemies) hearNoise(e.guard, n, CONFIG.ai);
+    for (const e of this.enemies) {
+      if (n.mundane && this.ignoresSteps(e.guard, n.pos)) continue;
+      hearNoise(e.guard, n, CONFIG.ai);
+    }
     if (n.source !== 'impact' && !n.mundane) {
       for (const c of this.civilians) {
         if (Math.hypot(c.civ.char.pos.x - n.pos.x, c.civ.char.pos.y - n.pos.y) <= n.radius) frighten(c.civ, this.reputation, CONFIG.civilians, this.civWorld);
@@ -4393,6 +4396,18 @@ export class GameScene extends Phaser.Scene {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Footsteps and door handles (mundane noise) from someone the guards let be are just people
+   * moving about: a customer in a public room, near a bouncer letting you be, or after the truce.
+   * Not once a shot or the alarm has gone up.
+   */
+  protected ignoresSteps(g: Guard, at: Vec2): boolean {
+    if (g.state === 'alert') return false;
+    if (this.truce) return true;
+    if (!this.level?.publicRooms || this.provoked || this.mission.alarmRaised) return false;
+    return this.customer(at) || this.passive.has(g);
   }
 
   /** Baal, before you reach him: nothing can hurt him. */
