@@ -87,6 +87,24 @@ export function framePoint(points: Vec2[]): Vec2 {
   return { x: sum.x / points.length, y: sum.y / points.length };
 }
 
+/**
+ * How far a shared camera zooms out so everyone stays on screen: 1 while the players are within
+ * `span` of each other (the spread one screen shows comfortably at normal zoom), less as they spread
+ * further, never below `min`.
+ */
+export function frameZoom(points: Vec2[], span: { x: number; y: number }, min: number): number {
+  if (points.length < 2) return 1;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const dx = Math.max(...xs) - Math.min(...xs);
+  const dy = Math.max(...ys) - Math.min(...ys);
+  const fit = Math.min(dx > 0 ? span.x / dx : Infinity, dy > 0 ? span.y / dy : Infinity);
+  return Math.max(min, Math.min(1, fit));
+}
+
+/** The furthest apart players may get on a shared screen: the normal span, at the furthest zoom out. */
+export const zoomedLeash = (span: { x: number; y: number }, min: number): { x: number; y: number } => ({ x: span.x / min, y: span.y / min });
+
 /** How a contract grows with more players: more guards, better-armoured ones, bigger pay. */
 export interface CoopScaling {
   guardsPerPlayer: number; // extra share of the guard count per player past the first

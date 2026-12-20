@@ -66,7 +66,7 @@ import {
   type SnapPlayer,
   type StartMsg,
 } from '../net/game';
-import { anyoneStanding, bleed, coopPayMul, framePoint, isStanding, leashVelocity, pickTarget, revive, takeLethalHit } from '../logic/coop';
+import { anyoneStanding, bleed, coopPayMul, framePoint, frameZoom, isStanding, leashVelocity, pickTarget, revive, takeLethalHit, zoomedLeash } from '../logic/coop';
 import type { RivalsMatch } from '../logic/pvp';
 import { inRect, newEscort, seesRect, startRun, updateEscort, updateRun, type Escort } from '../logic/escort';
 import { hazardBonus, hazardOf } from '../logic/hazard';
@@ -361,6 +361,25 @@ export class GameScene extends Phaser.Scene {
 
   protected get coop(): boolean {
     return this.players.length > 1;
+  }
+  /** Everyone on one screen (local co-op, Rivals on one screen): the camera frames them all and zooms out as they spread. */
+  protected get sharedScreen(): boolean {
+    return this.coop && !this.online;
+  }
+  /**
+   * Screen-wide layers (darkness, light, rain, pulse outlines) are pinned to the world at the view's
+   * top left each frame, so they stay right when the camera zooms. Their size: the view at the
+   * furthest zoom out, plus a pad all round.
+   */
+  protected overlaySize(): { width: number; height: number } {
+    const z = this.sharedScreen ? CONFIG.coop.zoomMin : 1;
+    const pad = CONFIG.camera.overlayPad;
+    return { width: Math.ceil(CONFIG.view.width / z) + 2 * pad, height: Math.ceil(CONFIG.view.height / z) + 2 * pad };
+  }
+  /** The world point at the top left of the screen-wide layers this frame. */
+  protected overlayOrigin(): Vec2 {
+    const v = this.cameras.main.worldView;
+    return { x: v.x - CONFIG.camera.overlayPad, y: v.y - CONFIG.camera.overlayPad };
   }
   /** The player whose body this is, if it is a player. */
   protected slotOf(c: Character | null | undefined): PlayerSlot | undefined {
@@ -972,6 +991,7 @@ export class GameScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
+    cam.setZoom(1); // a shared screen may have left it zoomed out
     this.camTarget = this.add.zone(this.player.pos.x, this.player.pos.y, 1, 1);
     cam.startFollow(this.camTarget, true, CONFIG.camera.lerp, CONFIG.camera.lerp);
     cam.setDeadzone(CONFIG.camera.deadzone.width, CONFIG.camera.deadzone.height);
@@ -1030,7 +1050,7 @@ export class GameScene extends Phaser.Scene {
     this.fxGfx = this.add.graphics().setDepth(985);
     if (params.includes('TIME')) this.timeLeft = CONFIG.modifiers.time.base + CONFIG.modifiers.time.perRoom * rooms;
     if (params.includes('BLKT')) this.startBlackout();
-    if (params.includes('RAIN')) this.rainGfx = this.add.graphics().setScrollFactor(0).setDepth(979);
+    if (params.includes('RAIN')) this.rainGfx = this.add.graphics().setDepth(979);
     setLoop('ambience', params.includes('RAIN') ? 'rain' : null);
     this.events.once('shutdown', stopAllLoops);
   }
@@ -1048,11 +1068,11 @@ export class GameScene extends Phaser.Scene {
       e.guard.type = { ...e.guard.type, sightRange: e.guard.type.sightRange * CONFIG.modifiers.blackout.sightMul };
       e.guard.flashlight = { fov: (fl.fov * Math.PI) / 180, range: fl.range * CONFIG.tileSize };
     }
-    this.darkRT = this.add.renderTexture(0, 0, CONFIG.view.width, CONFIG.view.height).setOrigin(0).setScrollFactor(0).setDepth(980);
+    const { width: vw, height: vh } = this.overlaySize();
+    this.darkRT = this.add.renderTexture(0, 0, vw, vh).setOrigin(0).setDepth(980);
     this.lightBrush = this.make.graphics({}, false);
     this.beamBrush = this.make.graphics({}, false);
     this.sightBrush = this.make.graphics({}, false);
-    const { width: vw, height: vh } = CONFIG.view;
     this.beamRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
     this.unseenRT = this.make.renderTexture({ x: 0, y: 0, width: vw, height: vh }, false).setOrigin(0);
     // Mid-mission: the room lights go out with it.
@@ -2615,12 +2635,17 @@ export class GameScene extends Phaser.Scene {
       }
     });
     // Aiming pushes the camera further along your aim; scopes push it further still.
-    if (this.coop && !this.online) {
+    if (this.sharedScreen) {
       // One screen for both: the middle of everyone still in the mission, no look-ahead
-      // (it would push the other player off screen).
+      // (it would push the other player off screen). Spread out, and the camera zooms out to keep
+      // everyone in view.
       const here = this.inMission().map((p) => p.char.pos);
-      const at = framePoint(here.length ? here : this.players.map((p) => p.char.pos));
+      const framed = here.length ? here : this.players.map((p) => p.char.pos);
+      const at = framePoint(framed);
       this.camTarget.setPosition(at.x, at.y);
+      const cam = this.cameras.main;
+      const want = frameZoom(framed, CONFIG.coop.leash, CONFIG.coop.zoomMin);
+      cam.setZoom(cam.zoom + (want - cam.zoom) * Math.min(1, CONFIG.coop.zoomRate * dt));
     } else if (this.cameraFocus() !== this.local) {
       // Out of the round: watch someone still in it.
       const f = this.cameraFocus().char.pos;
@@ -2819,10 +2844,10 @@ export class GameScene extends Phaser.Scene {
     const v = stepVelocity(this.playerBody.velocity, input, params, dt);
     const kick = stumble(v, this.player.wounds, CONFIG.wounds, this.rng, dt);
     let vel = { x: v.x + (kick?.x ?? 0), y: v.y + (kick?.y ?? 0) };
-    if (this.coop && !this.online) {
-      // One screen: you cannot wander off further than the camera can show you both.
+    if (this.sharedScreen) {
+      // One screen: you cannot wander off further than the camera can show you both, zoomed all the way out.
       const others = this.inMission().filter((p) => p !== this.me).map((p) => p.char.pos);
-      vel = leashVelocity(this.player.pos, vel, others, CONFIG.coop.leash, dt);
+      vel = leashVelocity(this.player.pos, vel, others, zoomedLeash(CONFIG.coop.leash, CONFIG.coop.zoomMin), dt);
     }
     this.playerBody.setVelocity(vel.x, vel.y);
     const speed = Math.hypot(v.x, v.y);
@@ -3465,13 +3490,16 @@ export class GameScene extends Phaser.Scene {
     const ts = CONFIG.tileSize;
     const cam = this.cameras.main;
     const view = cam.worldView;
-    const sx = (x: number) => x - view.x;
-    const sy = (y: number) => y - view.y;
+    const o = this.overlayOrigin();
+    const size = this.overlaySize();
+    const sx = (x: number) => x - o.x;
+    const sy = (y: number) => y - o.y;
     const fx = this.fxGfx;
-    fx.clear();
+    fx.clear().setPosition(o.x, o.y);
     if (this.darkRT) {
       const b = CONFIG.modifiers.blackout;
       const rt = this.darkRT;
+      rt.setPosition(o.x, o.y);
       rt.clear();
       rt.fill(0x000000, b.darkness);
       const g = this.lightBrush;
@@ -3511,12 +3539,14 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.rainGfx) {
       const r = this.rainGfx;
-      r.clear();
+      r.clear().setPosition(o.x, o.y);
       r.lineStyle(1, 0x9fb4c7, 0.35);
       const t = this.elapsed;
-      for (let i = 0; i < 90; i++) {
-        const x = ((i * 97 + t * 60) % (CONFIG.view.width + 40)) - 20;
-        const y = ((i * 53 + t * 700) % (CONFIG.view.height + 40)) - 20;
+      // As many drops per screen area however far the camera is zoomed out.
+      const drops = Math.round((90 * size.width * size.height) / (CONFIG.view.width * CONFIG.view.height));
+      for (let i = 0; i < drops; i++) {
+        const x = ((i * 97 + t * 60) % (size.width + 40)) - 20;
+        const y = ((i * 53 + t * 700) % (size.height + 40)) - 20;
         r.lineBetween(x, y, x - 4, y + 12);
       }
     }
@@ -3538,7 +3568,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.slowFor > 0) {
       fx.fillStyle(0x4fc3f7, 0.08);
-      fx.fillRect(0, 0, CONFIG.view.width, CONFIG.view.height);
+      fx.fillRect(0, 0, size.width, size.height);
     }
     void dt;
   }
@@ -5931,6 +5961,7 @@ export class GameScene extends Phaser.Scene {
       this.lightMap = new LightMap(
         this,
         { width: this.room.widthPx, height: this.room.heightPx },
+        this.overlaySize(),
         (x, y) => this.room.isOutdoors(Math.floor(x / ts), Math.floor(y / ts)),
         ts,
         lights,

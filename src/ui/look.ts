@@ -206,6 +206,7 @@ export class LightMap {
   constructor(
     scene: Phaser.Scene,
     world: { width: number; height: number },
+    view: { width: number; height: number }, // size of the light layer: the widest view, plus a pad
     isOutdoors: (x: number, y: number) => boolean,
     tile: number,
     lights: StaticLight[],
@@ -255,8 +256,8 @@ export class LightMap {
     if (scene.textures.exists(this.key)) scene.textures.remove(this.key);
     scene.textures.addCanvas(this.key, soft);
 
-    const { width: vw, height: vh } = CONFIG.view;
-    this.rt = scene.add.renderTexture(0, 0, vw, vh).setOrigin(0).setScrollFactor(0).setDepth(depth);
+    // Pinned to the world at the view's top left each frame (see update), so it holds when the camera zooms.
+    this.rt = scene.add.renderTexture(0, 0, view.width, view.height).setOrigin(0).setDepth(depth);
     this.rt.setBlendMode(Phaser.BlendModes.MULTIPLY);
     this.base = scene.make.image({ key: this.key, origin: 0 }, false).setScale(1 / res);
     this.glow = scene.make.image({ key: LIGHT_KEY }, false).setBlendMode(Phaser.BlendModes.ADD);
@@ -285,9 +286,10 @@ export class LightMap {
   update(cam: Phaser.Cameras.Scene2D.Camera, dtMs: number, you: Vec2[], beams: Vec2[][], views: Vec2[][] = []): void {
     const L = CONFIG.look.lighting;
     const ts = CONFIG.tileSize;
-    const vx = cam.worldView.x;
-    const vy = cam.worldView.y;
+    const vx = cam.worldView.x - CONFIG.camera.overlayPad;
+    const vy = cam.worldView.y - CONFIG.camera.overlayPad;
     const rt = this.rt;
+    rt.setPosition(vx, vy);
     rt.clear();
     rt.draw(this.base, -vx, -vy);
     const disc = (p: Vec2, radius: number, alpha: number, color: number) => {

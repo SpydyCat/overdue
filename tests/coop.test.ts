@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anyoneStanding, bleed, framePoint, leashVelocity, pickTarget, revive, standingState, takeLethalHit } from '../src/logic/coop';
+import { anyoneStanding, bleed, framePoint, frameZoom, leashVelocity, pickTarget, revive, standingState, takeLethalHit } from '../src/logic/coop';
 
 const cfg = { bleedOutSeconds: 20, reviveSeconds: 3, leash: { x: 700, y: 300 } };
 
@@ -62,5 +62,21 @@ describe('co-op: one screen', () => {
   it('frames the middle of the players', () => {
     expect(framePoint([{ x: 0, y: 0 }, { x: 200, y: 100 }])).toEqual({ x: 100, y: 50 });
     expect(framePoint([{ x: 5, y: 6 }])).toEqual({ x: 5, y: 6 });
+  });
+});
+
+describe('shared camera zoom', () => {
+  const span = { x: 720, y: 330 };
+  it('stays at 1 while players are within the span', () => {
+    expect(frameZoom([{ x: 0, y: 0 }, { x: 700, y: 300 }], span, 0.6)).toBe(1);
+    expect(frameZoom([{ x: 5, y: 5 }], span, 0.6)).toBe(1);
+    expect(frameZoom([{ x: 5, y: 5 }, { x: 5, y: 5 }], span, 0.6)).toBe(1);
+  });
+  it('zooms out by the axis that is furthest past the span', () => {
+    expect(frameZoom([{ x: 0, y: 0 }, { x: 900, y: 0 }], span, 0.6)).toBeCloseTo(0.8);
+    expect(frameZoom([{ x: 0, y: 0 }, { x: 800, y: 440 }], span, 0.6)).toBeCloseTo(0.75);
+  });
+  it('never goes below the minimum', () => {
+    expect(frameZoom([{ x: 0, y: 0 }, { x: 5000, y: 0 }], span, 0.6)).toBe(0.6);
   });
 });

@@ -680,6 +680,7 @@ export const CONFIG = {
     lerp: 0.12, // 0..1, lower is smoother
     deadzone: { width: 80, height: 60 },
     aimLookAhead: 0.25, // camera drifts toward the cursor by this fraction
+    overlayPad: 64, // px: screen-wide layers (light, darkness, rain) reach this far past the view, so a moving camera never shows their edge
   },
   debug: {
     startVisible: false,
@@ -702,7 +703,9 @@ export const CONFIG = {
     bleedOutSeconds: 20, // a downed player dies after this long without help
     reviveSeconds: 3, // a teammate holds use this long to get them up
     reviveRadius: 1.6, // tiles
-    leash: { x: 720, y: 330 }, // px: furthest apart two players may get, so both stay on screen
+    leash: { x: 720, y: 330 }, // px: how far apart players may get at normal zoom; further and the camera zooms out
+    zoomMin: 0.6, // the shared camera zooms out no further than this; at it the leash holds you (leash / zoomMin apart)
+    zoomRate: 3, // per s: how fast the shared camera eases toward the zoom it wants
     /** Body colours for player 2 (player 1 keeps colors.player). */
     palette2: { chest: 0xb08a3e, stomach: 0x94732f, arm: 0xc9a25a, leg: 0x4f4026, head: 0xc9ad8c },
     /** Online co-op: players 3 and 4. */
