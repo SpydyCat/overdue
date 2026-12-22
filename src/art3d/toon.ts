@@ -20,12 +20,19 @@ export type Light = 'top' | 'tilt';
 
 type P3 = readonly [number, number, number];
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, -y, z);
+/** Segments for a round shape at the current detail (never fewer than 6). */
+const seg = (n: number) => Math.max(6, Math.round(n * Model.detail));
 
 /**
  * One model being built. Meshes join the current part until part() starts a new one: the ink pass
  * draws a seam where two parts meet at the same height, and a line wherever one stands above another.
  */
 export class Model {
+  /**
+   * How finely round shapes are cut: 1 for the art sheets; less for what is drawn every frame,
+   * where a few thousand props have to stay cheap.
+   */
+  static detail = 1;
   readonly group = new THREE.Group();
   private partId = 1;
 
@@ -49,13 +56,13 @@ export class Model {
   /** A box: centre (x, y), from z0 up h; w across x, d across y; `r` rounds its edges, `rot` turns it. */
   box(x: number, y: number, z0: number, w: number, d: number, h: number, tone: Tone, o: { r?: number; rot?: number } = {}): THREE.Mesh {
     const r = Math.min(o.r ?? 0, w / 2 - 0.01, d / 2 - 0.01, h / 2 - 0.01);
-    const geom = r > 0 ? new RoundedBoxGeometry(w, d, h, 2, r) : new THREE.BoxGeometry(w, d, h);
+    const geom = r > 0 ? new RoundedBoxGeometry(w, d, h, Model.detail < 1 ? 1 : 2, r) : new THREE.BoxGeometry(w, d, h);
     return this.add(geom, tone, [x, y, z0 + h / 2], { rot: o.rot });
   }
 
   /** An ellipsoid centred at (x, y, z). */
   ball(x: number, y: number, z: number, rx: number, ry: number, rz: number, tone: Tone, rot = 0): THREE.Mesh {
-    return this.add(new THREE.SphereGeometry(1, 20, 14), tone, [x, y, z], { scale: [rx, ry, rz], rot });
+    return this.add(new THREE.SphereGeometry(1, seg(20), seg(14)), tone, [x, y, z], { scale: [rx, ry, rz], rot });
   }
 
   /** A faceted lump (a rock): an icosahedron squashed to rx, ry, rz, centred at (x, y, z). */
@@ -65,7 +72,7 @@ export class Model {
 
   /** An upright cylinder (or cone, with r2 the top radius), from z0 up h. */
   cyl(x: number, y: number, z0: number, r: number, h: number, tone: Tone, o: { r2?: number; seg?: number; sx?: number; sy?: number } = {}): THREE.Mesh {
-    const geom = new THREE.CylinderGeometry(o.r2 ?? r, r, h, o.seg ?? 20).rotateX(Math.PI / 2);
+    const geom = new THREE.CylinderGeometry(o.r2 ?? r, r, h, seg(o.seg ?? 20)).rotateX(Math.PI / 2);
     return this.add(geom, tone, [x, y, z0 + h / 2], { scale: [o.sx ?? 1, o.sy ?? 1, 1] });
   }
 
@@ -77,7 +84,7 @@ export class Model {
     const len = Math.max(0.01, dir.length());
     const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     const mid = pa.add(pb).multiplyScalar(0.5);
-    return this.add(new THREE.CapsuleGeometry(r, len, 4, 12), tone, [mid.x, -mid.y, mid.z], { quat });
+    return this.add(new THREE.CapsuleGeometry(r, len, Math.max(2, seg(4)), seg(12)), tone, [mid.x, -mid.y, mid.z], { quat });
   }
 
   /** A flat rectangle lying at height z (paint, paper, a rug). */
@@ -86,8 +93,8 @@ export class Model {
   }
 
   /** A flat disc lying at height z. */
-  disc(x: number, y: number, z: number, r: number, tone: Tone, seg = 24): THREE.Mesh {
-    return this.add(new THREE.CircleGeometry(r, seg), tone, [x, y, z]);
+  disc(x: number, y: number, z: number, r: number, tone: Tone, n = 24): THREE.Mesh {
+    return this.add(new THREE.CircleGeometry(r, seg(n)), tone, [x, y, z]);
   }
 
   /** A prism: the outline `pts` (game x, y) raised from z0 up h. */

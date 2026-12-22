@@ -88,6 +88,8 @@ export const CONFIG = {
      */
     toon: {
       ss: 4, // samples per art pixel each way (the ink is worked out at this size)
+      liveSS: 2, // the same for the live 3D view, drawn every frame (1 to 4)
+      liveDetail: 0.6, // how finely round shapes are cut in the live view (1 = as on the art sheets)
       zRange: 128, // px of height the ink pass can tell apart
       bands: [0.8, 0.4], // how square-on to the light a surface must be for the bright and middle tone
       tones: [1, 0.74, 0.5], // bright, middle, dark: multiplied by the surface's grey

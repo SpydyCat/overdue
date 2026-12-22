@@ -177,7 +177,7 @@ const water: Build = (m, rng) => {
  * on past the tile, the others get an edge (a light cap over the ink line), so walls read as one
  * dark mass with clean edges.
  */
-function wall(mask: number): Build {
+function wall(mask: number, hatch = true): Build {
   return (m, rng) => {
     const n = mask & 1, e = mask & 2, s = mask & 4, w = mask & 8;
     const x0 = w ? -H - 4 : -H;
@@ -189,7 +189,7 @@ function wall(mask: number): Build {
     // Hatching across the top, like a wall cut through on a plan: lines x - y = 8k, so they run on
     // unbroken from tile to tile.
     void rng;
-    for (let k = -8; k <= 8; k++) m.slab(4 * k, -4 * k, top + 0.05, 64, 0.9, 0.24, Math.PI / 4);
+    if (hatch) for (let k = -8; k <= 8; k++) m.slab(4 * k, -4 * k, top + 0.05, 64, 0.9, 0.24, Math.PI / 4);
     // A pale cap along each open side.
     const cap = 0.5;
     const t = 2.2;
@@ -629,6 +629,35 @@ export function worldCells(): Cell[] {
       light: spec.light ?? 'tilt',
     };
   });
+}
+
+// ---------------------------------------------------------------- whole pieces, for the live 3D view
+
+/**
+ * A world tile as the whole piece it belongs to, to stand in the live 3D view (render3d/world.ts):
+ * its build, and where the piece's middle is from the middle of the tile it is laid from (game px,
+ * before the tile is turned). Null for the second half of a two-tile piece and the other quarters
+ * of a crate stack (the first tile stands the whole thing). Variants match the sheet's.
+ */
+export function worldPiece(name: string): { build: (m: Model) => void; dx: number; dy: number } | null {
+  const spec = T[name];
+  if (!spec) return null;
+  const i = WORLD_TILES.indexOf(name);
+  if (typeof spec === 'function') return { build: (m) => spec(m, new Rng(1000 + i)), dx: 0, dy: 0 };
+  if (name.startsWith('crate-')) return name === 'crate-tl' ? { build: (m) => crateBlock(m, new Rng(2000 + i)), dx: H, dy: H } : null;
+  if (spec.half !== 0) return null;
+  return { build: (m) => spec.pair(m, new Rng(2000 + i)), dx: ((spec.of - 1) / 2) * TILE, dy: 0 };
+}
+
+/** A wall tile for the 3D view: as on the sheet, without the hatching (the material draws it). */
+export function wallPiece(mask: number): (m: Model) => void {
+  return (m) => wall(mask, false)(m, new Rng(1));
+}
+
+/** One of the parked cars (CAR_SPRITES order), nose along +x. */
+export function carPiece(index: number): (m: Model) => void {
+  const greys = [0.86, 0.6, 0.38, 0.72];
+  return (m) => car(m, greys[index] ?? 0.9, CAR_SPRITES[index] === 'police');
 }
 
 // ---------------------------------------------------------------- sprites that are not tiles

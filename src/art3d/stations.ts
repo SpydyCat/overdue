@@ -184,12 +184,25 @@ const notes: Build = (m, w, h, rng) => {
   m.box(cx - 6, 0, 12, 4, 16, 12, 0.36, { r: 1.6 });
 };
 
+/**
+ * A wall top's hatching over the rectangle x0..x1, y0..y1: lines along x - y = 8k, each cut to the
+ * rectangle (in the live 3D view nothing else trims them).
+ */
+function hatch(m: Model, x0: number, y0: number, x1: number, y1: number, z: number): void {
+  for (let c = Math.ceil((x0 - y1) / 8) * 8; c <= x1 - y0; c += 8) {
+    const lo = Math.max(x0, y0 + c);
+    const hi = Math.min(x1, y1 + c);
+    if (hi - lo < 0.5) continue;
+    m.slab((lo + hi) / 2, (lo + hi) / 2 - c, z, (hi - lo) * Math.SQRT2, 0.9, 0.24, Math.PI / 4);
+  }
+}
+
 /** The phone: an alcove in the wall with a phone on it, the message light on. */
 const pawn: Build = (m, w, h) => {
   const top = 60;
   const back = 13; // how far the wall comes in
   m.box(-w / 2 + back / 2 - 2, 0, 0, back + 4, h + 8, top, 0.17);
-  for (let k = -6; k <= 6; k++) m.slab(-w / 2 + back / 2 - 2 + 4 * k, -4 * k, top + 0.05, 48, 0.9, 0.24, Math.PI / 4);
+  hatch(m, -w / 2 - 2, -(h + 8) / 2, -w / 2 + back + 2, (h + 8) / 2, top + 0.05);
   m.part();
   m.slab(-w / 2 + back - 1.1, 0, top + 0.1, 2.2, h + 8, 0.5); // the cap along its face
   // The phone, on the wall at hand height.

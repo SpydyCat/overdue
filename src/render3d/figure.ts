@@ -1,0 +1,936 @@
+// People and guard dogs in the live 3D view (stage.ts). Each is a jointed model that follows its
+// character's Phaser container: the game still moves, turns, hides and stacks that, and the hit zones
+// stay the flat shapes of logic/body.ts, an invisible layer the model is drawn under. The model is
+// posed every frame from what the character is doing: arms down at the sides standing empty-handed,
+// a walk or run that steps the way they are going, a crouch when sneaking, a gun held ready or up to
+// the eye, recoil, a melee swing, a throw, a reload, hands up, cowering, tied up sitting, a fall when
+// they die. Wounded zones turn blood red. Rendering only.
+//
+// Built in game axes (x where they face, y to their right, z up, 1 unit = 1 game px), then turned
+// into three's (y up the screen) by bake.ts. Inside this file vectors are in three's axes; G() makes
+// one from game axes.
+import * as THREE from 'three';
+import { buildHead } from '../art3d/people';
+import type { Model } from '../art3d/toon';
+import { DOG_LOOK, type Look } from '../data/looks';
+import { bake, type ZoneOf } from './bake';
+import { badgeGeom, bluntGeom, knifeGeom, PISTOL_POINTS, pistolGeom, rifleGeom, riflePoints, ropeGeom, shieldFlatGeom, shieldGeom, type GunPoints } from './items';
+import { setHurt, toonMaterial } from './materials';
+import { Stage3D } from './stage';
+
+export type FigurePose = 'stand' | 'dead' | 'down' | 'tied' | 'surrender' | 'cower';
+export type Hold = 'none' | 'pistol' | 'rifle' | 'knife' | 'blunt';
+
+/** What a character is doing this frame, as far as their body shows it. */
+export interface Act {
+  pose: FigurePose;
+  hold: Hold;
+  /** How far the gun reaches ahead of the hand, game px. */
+  gunLength: number;
+  /** 0..1: the gun brought up to the eye. */
+  aim: number;
+  sneak: boolean;
+  sprint: boolean;
+  reload: boolean;
+  /** Wounded zone ids (config body.zones, body.dogZones). */
+  hurt: readonly string[];
+  shield: { arc: number; up: boolean } | null;
+  /** A keycard clipped on: its colour. */
+  badge: number | null;
+}
+
+export const STILL: Act = { pose: 'stand', hold: 'none', gunLength: 0, aim: 0, sneak: false, sprint: false, reload: false, hurt: [], shield: null, badge: null };
+
+/** The Phaser object a figure stands in for (a Container): where it is, which way it faces, whether it shows. */
+export interface Follow {
+  x: number;
+  y: number;
+  rotation: number;
+  visible: boolean;
+  scaleX: number;
+  depth: number;
+}
+
+/** Stage layers: bodies on the floor go under the living, with the furniture. */
+export const LAYER_FLOOR = 0;
+export const LAYER_BODIES = 1;
+/** Phaser depth below which a figure lies with the furniture (dead and downed views sit at 2). */
+const FLOOR_DEPTH = 4;
+
+const G = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, -y, z);
+const X = new THREE.Vector3(1, 0, 0);
+const Y = new THREE.Vector3(0, 1, 0);
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const smooth = (t: number) => {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
+};
+const _e = new THREE.Euler();
+/** A turn from game angles: yaw (clockwise on screen), pitch (lean forward), roll (lean right). */
+function quat(out: THREE.Quaternion, yaw: number, pitch: number, roll: number): THREE.Quaternion {
+  return out.setFromEuler(_e.set(roll, pitch, -yaw, 'ZYX'));
+}
+
+// ---------------------------------------------------------------- geometry
+
+const geoms = new Map<string, THREE.BufferGeometry>();
+function geom(key: string, zone: ZoneOf, partBase: number, build: (m: Model) => void): THREE.BufferGeometry {
+  let g = geoms.get(key);
+  if (!g) {
+    g = bake(build, { zone, partBase }) ?? new THREE.BufferGeometry();
+    geoms.set(key, g);
+  }
+  return g;
+}
+
+/** Each zone a bit in the hurt mask (bit 0 is "no zone"). */
+class Zones {
+  constructor(readonly ids: readonly string[]) {}
+  bit(id: string): number {
+    return this.ids.indexOf(id) + 1;
+  }
+  mask(hurt: readonly string[]): number {
+    let m = 0;
+    for (const id of hurt) {
+      const b = this.bit(id);
+      if (b > 0) m += 2 ** b;
+    }
+    return m;
+  }
+}
+
+const HUMAN = new Zones(['legL', 'legR', 'stomach', 'chest', 'armL', 'armR', 'head']);
+const DOG = new Zones(['legFL', 'legFR', 'legBL', 'legBR', 'tail', 'stomach', 'chest', 'head', 'snout']);
+
+// The skeleton, game px. The hip joints, then the waist above them, the shoulders and neck on the torso.
+const HIP_Z = 26.5;
+const HIP_Y = 4.2;
+const WAIST = 4.5;
+const SHOULDER_Y = 10;
+const SHOULDER_Z = 12.5;
+const NECK_Z = 15.5;
+const UPPER = 11;
+const FORE = 10.5;
+const THIGH = 12.6;
+const SHIN = 12.4;
+const ANKLE_Z = 2.6;
+
+function humanParts(look: Look) {
+  const k = (name: string) => `${look.id}:${name}`;
+  const top = look.top;
+  const torsoZone: ZoneOf = (p) => {
+    const gy = -p.y;
+    if (Math.abs(gy) > 8.2) return HUMAN.bit(gy < 0 ? 'armL' : 'armR');
+    return ((p.x + 1.5) / 5) ** 2 + (gy / 8) ** 2 <= 1 ? HUMAN.bit('chest') : HUMAN.bit('stomach');
+  };
+  const side = (s: 'L' | 'R') => (s === 'L' ? -1 : 1);
+  return {
+    pelvis: geom(k('pelvis'), HUMAN.bit('stomach'), 0, (m) => {
+      m.ball(0, 0, 1.2, 5.3, 7.4, 4.8, look.legs);
+    }),
+    torso: geom(k('torso'), torsoZone, 10, (m) => {
+      m.ball(0, 0, 7, 6.2, 9.4, 9, top);
+      if (look.vest !== undefined) {
+        m.part();
+        m.ball(0.4, 0, 7.2, 5.5, 7.6, 9.6, look.vest);
+        if (look.pouches !== undefined) {
+          m.part();
+          for (const y of [-3.4, 0, 3.4]) m.box(4.2, y, 11, 2.4, 2.8, 4.4, look.pouches, { r: 0.5 });
+        }
+      }
+      if (look.pack !== undefined) {
+        m.part();
+        m.box(-5.8, 0, 0, 4.2, 9.6, 13, look.pack, { r: 1.4 });
+      }
+      if (look.collar !== undefined) {
+        m.part();
+        m.prism([[3.4, -2.4], [6.6, 0], [3.4, 2.4]], 12, 2.6, Math.min(1, top + 0.08));
+        m.part();
+        m.box(5.6, 0, 11, 2.2, 1.3, 3.2, look.collar, { r: 0.4 });
+      }
+      for (const s of [-1, 1]) {
+        m.part();
+        m.ball(0, s * SHOULDER_Y, SHOULDER_Z - 0.6, 3.4, 3.3, 3.3, top);
+        if (look.accent !== undefined) {
+          m.part();
+          m.ball(0, s * (SHOULDER_Y + 0.2), SHOULDER_Z + 1.4, 3.1, 3, 1.9, { color: look.accent });
+        }
+      }
+    }),
+    head: (hat: boolean) =>
+      geom(k(hat ? 'head-hat' : 'head'), HUMAN.bit('head'), 30, (m) => {
+        m.limb([0, 0, -1.5], [0.4, 0, 2.5], 2.3, look.skin);
+        m.part();
+        buildHead(m, look, [0.5, 0, 5], hat);
+      }),
+    upper: (s: 'L' | 'R') =>
+      geom(k(`upper${s}`), HUMAN.bit(`arm${s}`), side(s) < 0 ? 50 : 55, (m) => {
+        m.limb([0, 0, 0], [UPPER, 0, 0], 2.3, top);
+      }),
+    fore: (s: 'L' | 'R') =>
+      geom(k(`fore${s}`), HUMAN.bit(`arm${s}`), side(s) < 0 ? 60 : 65, (m) => {
+        m.limb([0, 0, 0], [FORE - 1.6, 0, 0], 2, look.sleeves ?? top);
+        m.part();
+        m.ball(FORE, 0, 0, 1.9, 1.9, 1.9, look.skin);
+      }),
+    thigh: (s: 'L' | 'R') =>
+      geom(k(`thigh${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 70 : 75, (m) => {
+        m.limb([0, 0, 0], [THIGH, 0, 0], 2.9, look.legs);
+      }),
+    shin: (s: 'L' | 'R') =>
+      geom(k(`shin${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 80 : 85, (m) => {
+        m.limb([0, 0, 0], [SHIN, 0, 0], 2.5, look.legs);
+      }),
+    foot: (s: 'L' | 'R') =>
+      geom(k(`foot${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 90 : 95, (m) => {
+        m.box(1.6, 0, -ANKLE_Z, 6.4, 3.8, 3.6, look.boots, { r: 1.2 });
+      }),
+  };
+}
+
+// ---------------------------------------------------------------- two-bone IK
+
+const _d = new THREE.Vector3();
+const _p = new THREE.Vector3();
+
+/**
+ * Where the middle joint goes (elbow, knee) for a limb from `a` reaching for `t`, bones l1 and l2,
+ * bending toward `pole`. `end` gets the point actually reached (short of `t` if it is too far).
+ */
+function ik(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, joint: THREE.Vector3, end: THREE.Vector3): void {
+  _d.subVectors(t, a);
+  let d = _d.length();
+  if (d < 1e-4) {
+    _d.set(0, 0, -1);
+    d = 1e-4;
+  } else _d.divideScalar(d);
+  const dc = clamp(d, Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.001);
+  end.copy(a).addScaledVector(_d, dc);
+  const x = (l1 * l1 - l2 * l2 + dc * dc) / (2 * dc);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  _p.copy(pole).addScaledVector(_d, -pole.dot(_d));
+  if (_p.lengthSq() < 1e-6) {
+    // The pole lies along the limb: bend any way across it.
+    _p.set(_d.y, -_d.x, 0);
+    if (_p.lengthSq() < 1e-6) _p.set(1, 0, 0);
+  }
+  _p.normalize();
+  joint.copy(a).addScaledVector(_d, x).addScaledVector(_p, h);
+}
+
+/** Lay a bone mesh (built along +x from its origin) from `a` to `b`. */
+function bone(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3): void {
+  mesh.position.copy(a);
+  _d.subVectors(b, a);
+  if (_d.lengthSq() < 1e-8) return;
+  mesh.quaternion.setFromUnitVectors(X, _d.normalize());
+}
+
+// ---------------------------------------------------------------- figures
+
+let serial = 0;
+
+/** A figure: follows a Phaser object, tracks how it moves, owns a material (for its wounds). */
+abstract class Figure {
+  readonly root = new THREE.Group();
+  /** Tumbles the whole body over (a fall), inside root. */
+  protected readonly body = new THREE.Group();
+  protected readonly mat: THREE.ShaderMaterial;
+  protected layer = LAYER_BODIES;
+  protected time = 0;
+  protected speed = 0;
+  /** Which way they are moving, in their own frame (x ahead, y to the right), smoothed. */
+  protected move = { x: 1, y: 0 };
+  protected walked = 0;
+  private last: { x: number; y: number } | null = null;
+  private followed: Follow | null = null;
+  private readonly place = () => this.placeAt();
+  private hurtMask = -1;
+  protected flinch = 0;
+  /** The fall: pitch (back -, forward +), roll, lift and slide (game x, y) toward a target. */
+  protected tumble = { from: [0, 0, 0, 0, 0], to: [0, 0, 0, 0, 0], now: [0, 0, 0, 0, 0], t: 1, dur: 0.45, fall: true };
+  private alive = true;
+
+  constructor(
+    protected readonly stage: Stage3D,
+    private readonly zones: Zones,
+  ) {
+    this.mat = stage.own(toonMaterial('top', { hurt: true, id: (serial++ * 37) % 251 }));
+    this.body.matrixAutoUpdate = false;
+    this.root.add(this.body);
+    this.root.visible = false;
+    stage.beforeRender.add(this.place);
+  }
+
+  /** Stand where the followed object is now, shown if it is (just before the 3D view is drawn). */
+  private placeAt(): void {
+    const f = this.followed;
+    if (!f) return;
+    this.root.visible = f.visible && this.alive;
+    this.root.position.set(f.x, -f.y, 0);
+    this.root.rotation.z = -f.rotation;
+    this.root.scale.setScalar(f.scaleX || 1);
+    const layer = f.depth < FLOOR_DEPTH ? LAYER_FLOOR : LAYER_BODIES;
+    if (layer !== this.layer) {
+      this.layer = layer;
+      Stage3D.setLayer(this.root, layer);
+    }
+  }
+
+  protected mesh(g: THREE.BufferGeometry, parent: THREE.Object3D = this.body): THREE.Mesh {
+    const m = new THREE.Mesh(g, this.mat);
+    parent.add(m);
+    return m;
+  }
+
+  /** Put it on the stage (after every mesh is made: the layer is set on what is there). */
+  protected show(): void {
+    this.stage.add(this.root, this.layer);
+  }
+
+  /** Follow `f` and measure the move since last frame. False if it is hidden (no need to pose it). */
+  protected follow(dt: number, f: Follow): boolean {
+    this.time += dt;
+    this.followed = f;
+    let dist = 0;
+    if (this.last) {
+      const dx = f.x - this.last.x;
+      const dy = f.y - this.last.y;
+      dist = Math.hypot(dx, dy);
+      if (dist > 48) dist = 0; // put somewhere, not walked
+      else if (dist > 0.01) {
+        const c = Math.cos(f.rotation);
+        const s = Math.sin(f.rotation);
+        const k = 1 - Math.exp(-dt * 12);
+        this.move.x += ((dx * c + dy * s) / dist - this.move.x) * k;
+        this.move.y += ((-dx * s + dy * c) / dist - this.move.y) * k;
+        const l = Math.hypot(this.move.x, this.move.y) || 1;
+        this.move.x /= l;
+        this.move.y /= l;
+      }
+    }
+    this.last = { x: f.x, y: f.y };
+    const v = dt > 0 ? dist / dt : 0;
+    this.speed += (v - this.speed) * (1 - Math.exp(-dt * 14));
+    this.walked += dist;
+    return f.visible;
+  }
+
+  /** Paint the wounded zones; a new wound makes them flinch. */
+  protected wound(hurt: readonly string[]): void {
+    const m = this.zones.mask(hurt);
+    if (m === this.hurtMask) return;
+    if (this.hurtMask >= 0 && (m & ~this.hurtMask) !== 0) this.flinch = 1;
+    this.hurtMask = m;
+    setHurt(this.mat, m);
+  }
+
+  /** Head for the given tumble (pitch, roll, lift, slideX, slideY): falling accelerates, getting up eases. */
+  protected tumbleTo(to: readonly number[], dt: number): void {
+    const tb = this.tumble;
+    if (to.some((v, i) => Math.abs(v - tb.to[i]) > 1e-6)) {
+      tb.from = [...tb.now];
+      tb.to = [...to];
+      tb.t = 0;
+      tb.fall = Math.abs(to[0]) + Math.abs(to[1]) > Math.abs(tb.now[0]) + Math.abs(tb.now[1]);
+      tb.dur = tb.fall ? 0.45 : 0.7;
+    }
+    tb.t = Math.min(1, tb.t + dt / tb.dur);
+    const u = tb.fall ? tb.t * tb.t : smooth(tb.t);
+    for (let i = 0; i < 5; i++) tb.now[i] = tb.from[i] + (tb.to[i] - tb.from[i]) * u;
+    const [pitch, roll, lift, sx, sy] = tb.now;
+    const m = this.body.matrix;
+    m.makeRotationY(pitch);
+    if (roll) m.premultiply(new THREE.Matrix4().makeRotationX(roll));
+    m.setPosition(sx, -sy, lift);
+    this.body.matrixWorldNeedsUpdate = true;
+  }
+
+  destroy(): void {
+    this.alive = false;
+    this.stage.beforeRender.delete(this.place);
+    this.root.removeFromParent();
+  }
+}
+
+// Pose parameters, eased toward a target each frame. Vectors are game axes in the body's own frame.
+const P = {
+  pelX: 0, pelY: 1, pelZ: 2, pelYaw: 3, pelRoll: 4,
+  tYaw: 5, tPitch: 6, tRoll: 7, hYaw: 8, hPitch: 9,
+  hL: 10, hR: 13, eL: 16, eR: 19, fL: 22, fR: 25, kL: 28, kR: 31,
+  toeL: 34, toeR: 35, iYaw: 36, iPitch: 37, iRoll: 38,
+  sup: 39, onHead: 40, swingArms: 41, relo: 42,
+} as const;
+const N = 43;
+
+function set3(a: Float32Array, i: number, x: number, y: number, z: number): void {
+  a[i] = x;
+  a[i + 1] = y;
+  a[i + 2] = z;
+}
+
+const _q = new THREE.Quaternion();
+const qp = new THREE.Quaternion();
+const qt = new THREE.Quaternion();
+const qh = new THREE.Quaternion();
+const qi = new THREE.Quaternion();
+const v = Array.from({ length: 16 }, () => new THREE.Vector3());
+
+/** A person. */
+export class HumanFigure extends Figure {
+  private readonly pelvis: THREE.Mesh;
+  private readonly torso: THREE.Mesh;
+  private readonly head: THREE.Mesh;
+  private readonly upper: [THREE.Mesh, THREE.Mesh];
+  private readonly fore: [THREE.Mesh, THREE.Mesh];
+  private readonly thigh: [THREE.Mesh, THREE.Mesh];
+  private readonly shin: [THREE.Mesh, THREE.Mesh];
+  private readonly foot: [THREE.Mesh, THREE.Mesh];
+  private readonly item: THREE.Mesh;
+  private readonly shieldUp: THREE.Mesh;
+  private readonly shieldFlat: THREE.Mesh;
+  private readonly badge: THREE.Mesh;
+  private readonly rope: THREE.Mesh;
+  private readonly parts: ReturnType<typeof humanParts>;
+  private readonly cur = new Float32Array(N);
+  private readonly tgt = new Float32Array(N);
+  private readonly fin = new Float32Array(N);
+  private started = false;
+  private phase = 0;
+  private gait = 0;
+  private stride = 16;
+  private kickT = 0;
+  private swingT = -1;
+  private swingKind: 'cut' | 'stab' = 'cut';
+  private throwT = -1;
+  private reloadT = 0;
+  private aim = 0;
+  private hat = true;
+  private itemKey = '';
+  private holding = false;
+  private points: GunPoints = PISTOL_POINTS;
+  private shieldArc = 0;
+  private badgeColor: number | null = null;
+  /** Which way they fall and fling their arms (a coin per person). */
+  private readonly flip: number;
+
+  constructor(stage: Stage3D, look: Look, seed = 0) {
+    super(stage, HUMAN);
+    this.flip = seed % 2 ? -1 : 1;
+    const p = (this.parts = humanParts(look));
+    this.pelvis = this.mesh(p.pelvis);
+    this.torso = this.mesh(p.torso);
+    this.head = this.mesh(p.head(true));
+    this.upper = [this.mesh(p.upper('L')), this.mesh(p.upper('R'))];
+    this.fore = [this.mesh(p.fore('L')), this.mesh(p.fore('R'))];
+    this.thigh = [this.mesh(p.thigh('L')), this.mesh(p.thigh('R'))];
+    this.shin = [this.mesh(p.shin('L')), this.mesh(p.shin('R'))];
+    this.foot = [this.mesh(p.foot('L')), this.mesh(p.foot('R'))];
+    this.item = this.mesh(new THREE.BufferGeometry());
+    this.shieldUp = this.mesh(new THREE.BufferGeometry());
+    this.shieldFlat = this.mesh(shieldFlatGeom(), this.root);
+    this.shieldFlat.position.copy(G(2, 16, 0));
+    this.badge = this.mesh(new THREE.BufferGeometry(), this.torso);
+    this.badge.position.copy(G(2.6, -4.2, 14.4));
+    this.rope = this.mesh(ropeGeom());
+    for (const m of [this.item, this.shieldUp, this.shieldFlat, this.badge, this.rope]) m.visible = false;
+    this.show();
+  }
+
+  /** A shot: the gun kicks. */
+  kick(): void {
+    this.kickT = 1;
+  }
+
+  /** A melee blow: a swing across the front, or a thrust with the gun in hand (a bayonet, a gun butt). */
+  swing(kind: 'cut' | 'stab' = /^(pistol|rifle)/.test(this.itemKey) ? 'stab' : 'cut'): void {
+    this.swingT = 0;
+    this.swingKind = kind;
+  }
+
+  /** A throw (a grenade). */
+  throw(): void {
+    this.throwT = 0;
+  }
+
+  /** The pose to head for, and the tumble (pitch, roll, lift, slide x, slide y). */
+  private target(a: Float32Array, act: Act): number[] {
+    a.fill(0);
+    a[P.pelZ] = HIP_Z;
+    // Empty-handed and still: arms hang at the sides, the hands just showing past the shoulders.
+    set3(a, P.hL, 3, -14, 24.5);
+    set3(a, P.hR, 3, 14, 24.5);
+    set3(a, P.eL, -1, -0.4, 0);
+    set3(a, P.eR, -1, 0.4, 0);
+    set3(a, P.fL, 0.5, -4.8, ANKLE_Z);
+    set3(a, P.fR, 0.5, 4.8, ANKLE_Z);
+    set3(a, P.kL, 1, -0.15, 0);
+    set3(a, P.kR, 1, 0.15, 0);
+    a[P.swingArms] = 1;
+    const f = this.flip;
+    switch (act.pose) {
+      case 'dead':
+        // On their back, one arm flung up past the head, the other out to the side.
+        a[P.pelX] = -1;
+        set3(a, P.hL, -4.5, -19.5, f > 0 ? 55 : 33);
+        set3(a, P.hR, -4.5, 19.5, f > 0 ? 33 : 55);
+        set3(a, P.eL, -1, -0.3, 0);
+        set3(a, P.eR, -1, 0.3, 0);
+        set3(a, P.fL, -4, -7.5, 1.5);
+        set3(a, P.fR, -4, 6.5, 1);
+        a[P.hYaw] = 0.6 * f;
+        a[P.hPitch] = -0.3;
+        a[P.swingArms] = 0;
+        return [-Math.PI / 2, 0, 6.5, 26, 0];
+      case 'down':
+        a[P.pelX] = 1;
+        set3(a, P.hL, 5, -9, 56);
+        set3(a, P.hR, 5, 9, 56);
+        set3(a, P.eL, 1, -0.6, 0);
+        set3(a, P.eR, 1, 0.6, 0);
+        set3(a, P.fL, 4, -6, 1.5);
+        set3(a, P.fR, 4, 6, 1.5);
+        a[P.toeL] = a[P.toeR] = 1.4;
+        a[P.hYaw] = 1.2 * f;
+        a[P.swingArms] = 0;
+        return [Math.PI / 2, 0, 6.5, -26, 0];
+      case 'tied':
+        a[P.pelZ] = 7;
+        a[P.pelX] = -1;
+        a[P.tPitch] = -0.08;
+        set3(a, P.fL, 14, -5, ANKLE_Z);
+        set3(a, P.fR, 13, 5.5, ANKLE_Z);
+        set3(a, P.kL, 0.2, -0.2, 1);
+        set3(a, P.kR, 0.2, 0.2, 1);
+        set3(a, P.hL, -8.5, -2.6, 13);
+        set3(a, P.hR, -8.5, 2.6, 13);
+        set3(a, P.eL, -0.4, -1, 0);
+        set3(a, P.eR, -0.4, 1, 0);
+        a[P.swingArms] = 0;
+        return [0, 0, 0, 0, 0];
+      case 'surrender':
+        // Hands up by the head, elbows out wide: from above, a W.
+        set3(a, P.hL, 3, -10.5, 57);
+        set3(a, P.hR, 3, 10.5, 57);
+        set3(a, P.eL, 0.2, -1, -0.5);
+        set3(a, P.eR, 0.2, 1, -0.5);
+        a[P.swingArms] = 0;
+        return [0, 0, 0, 0, 0];
+      case 'cower':
+        a[P.pelZ] = 14;
+        a[P.pelX] = -3;
+        a[P.tPitch] = 0.55;
+        a[P.hPitch] = 0.4;
+        a[P.onHead] = 1;
+        set3(a, P.eL, 0.6, -1, 0);
+        set3(a, P.eR, 0.6, 1, 0);
+        set3(a, P.fL, 2, -6, ANKLE_Z);
+        set3(a, P.fR, 2, 6, ANKLE_Z);
+        set3(a, P.kL, 1, -0.4, 0.3);
+        set3(a, P.kR, 1, 0.4, 0.3);
+        a[P.swingArms] = 0;
+        return [0, 0, 0, 0, 0];
+    }
+    // On their feet.
+    if (act.sneak) {
+      a[P.pelZ] = HIP_Z - 5;
+      a[P.pelX] = -1;
+      a[P.tPitch] = 0.28;
+      a[P.hPitch] = -0.25;
+      set3(a, P.fL, 0.5, -5.4, ANKLE_Z);
+      set3(a, P.fR, 0.5, 5.4, ANKLE_Z);
+      set3(a, P.kL, 1, -0.3, 0);
+      set3(a, P.kR, 1, 0.3, 0);
+      set3(a, P.hL, 6, -11.5, 26);
+      set3(a, P.hR, 6, 11.5, 26);
+    } else if (act.sprint) {
+      a[P.tPitch] = 0.2;
+      a[P.hPitch] = -0.15;
+    }
+    const aim = this.aim;
+    if (act.shield?.up) {
+      set3(a, P.hL, 12.5, -3.5, 30);
+      set3(a, P.hR, 12, 4.5, 30);
+      set3(a, P.eL, 0, -1, -0.4);
+      set3(a, P.eR, 0, 1, -0.4);
+      a[P.swingArms] = 0;
+    } else if (act.hold === 'pistol') {
+      a[P.swingArms] = 0;
+      set3(a, P.eL, 0, -1, -0.6);
+      set3(a, P.eR, 0, 1, -0.6);
+      a[P.sup] = 1;
+      if (act.sprint) {
+        set3(a, P.hR, 9, 6, 30);
+        a[P.iPitch] = -0.7;
+        a[P.sup] = 0.4;
+      } else {
+        set3(a, P.hR, 12 + 4 * aim, 2.5 - 1.3 * aim, 36 + 7 * aim);
+        a[P.iPitch] = -0.15 * (1 - aim);
+      }
+      set3(a, P.hL, 11, -2, 36);
+    } else if (act.hold === 'rifle') {
+      a[P.swingArms] = 0;
+      a[P.tYaw] = 0.35;
+      a[P.hYaw] = -0.35;
+      set3(a, P.eL, 0, -0.4, -1);
+      set3(a, P.eR, -0.2, 1, -0.2);
+      a[P.sup] = 1;
+      if (act.sprint) {
+        set3(a, P.hR, 4, 5, 33);
+        a[P.iYaw] = -0.5;
+        a[P.iPitch] = -0.35;
+        a[P.tYaw] = 0.2;
+      } else {
+        set3(a, P.hR, 5 + 2 * aim, 3, 37 + 5 * aim);
+        a[P.iYaw] = -0.03;
+        a[P.iPitch] = -0.12 * (1 - aim);
+      }
+      set3(a, P.hL, 12, -2, 35);
+    } else if (act.hold === 'knife' || act.hold === 'blunt') {
+      a[P.swingArms] = 0.2;
+      set3(a, P.hR, 11, 7.5, 36);
+      a[P.iYaw] = 0.35;
+      a[P.iPitch] = 0.2;
+      set3(a, P.hL, 9, -6, 39);
+      set3(a, P.eL, 0, -1, -1);
+      set3(a, P.eR, 0, 1, -1);
+    } else if (act.sprint) {
+      // Running empty-handed: elbows bent, arms pumping.
+      set3(a, P.hL, 4, -11, 34);
+      set3(a, P.hR, 4, 11, 34);
+      set3(a, P.eL, -1, -0.3, -0.3);
+      set3(a, P.eR, -1, 0.3, -0.3);
+    }
+    a[P.relo] = act.reload && (act.hold === 'pistol' || act.hold === 'rifle') ? 1 : 0;
+    return [0, 0, 0, 0, 0];
+  }
+
+  /** The thing in hand, made to the gun's length (null: nothing). */
+  private hold(act: Act): void {
+    const kind = act.pose === 'stand' && !act.shield?.up ? act.hold : 'none';
+    const len = Math.round(act.gunLength);
+    const key = kind === 'pistol' || kind === 'rifle' ? `${kind}${len}` : kind;
+    if (key === this.itemKey) return;
+    this.itemKey = key;
+    this.holding = kind !== 'none';
+    if (kind === 'pistol') {
+      this.item.geometry = pistolGeom(len);
+      this.points = PISTOL_POINTS;
+    } else if (kind === 'rifle') {
+      this.item.geometry = rifleGeom(len + 13);
+      this.points = riflePoints(len + 13);
+    } else if (kind === 'knife') this.item.geometry = knifeGeom();
+    else if (kind === 'blunt') this.item.geometry = bluntGeom();
+  }
+
+  update(dt: number, f: Follow, act: Act): void {
+    if (!this.follow(dt, f)) return;
+    this.wound(act.hurt);
+    this.aim += (act.aim - this.aim) * (1 - Math.exp(-dt * 14));
+    this.hold(act);
+    // Gear: the shield, the keycard, the rope.
+    if (act.shield) {
+      if (act.shield.arc !== this.shieldArc) {
+        this.shieldArc = act.shield.arc;
+        this.shieldUp.geometry = shieldGeom(act.shield.arc);
+      }
+      const up = act.shield.up && act.pose === 'stand';
+      this.shieldUp.visible = up;
+      this.shieldFlat.visible = !up;
+    } else this.shieldUp.visible = this.shieldFlat.visible = false;
+    if (act.badge !== this.badgeColor) {
+      this.badgeColor = act.badge;
+      this.badge.visible = act.badge !== null;
+      if (act.badge !== null) this.badge.geometry = badgeGeom(act.badge);
+    }
+    const lying = act.pose === 'dead' || act.pose === 'down';
+    if (lying === this.hat) {
+      this.hat = !lying;
+      this.head.geometry = this.parts.head(this.hat);
+    }
+
+    // Ease toward the pose.
+    const tum = this.target(this.tgt, act);
+    if (!this.started) {
+      this.cur.set(this.tgt);
+      this.started = true;
+    }
+    const k = 1 - Math.exp(-dt * (lying ? 9 : 12));
+    for (let i = 0; i < N; i++) this.cur[i] += (this.tgt[i] - this.cur[i]) * k;
+    this.tumbleTo(tum, dt);
+    const a = this.fin;
+    a.set(this.cur);
+
+    // The walk: feet step along the way they move, hips sway, empty hands swing.
+    const standing = act.pose === 'stand';
+    const want = standing ? clamp((this.speed - 10) / 60, 0, 1) : 0;
+    this.gait += (want - this.gait) * (1 - Math.exp(-dt * 9));
+    const stride = clamp(this.speed * 0.12, 12, 26);
+    this.stride += (stride - this.stride) * (1 - Math.exp(-dt * 6));
+    if (standing && this.speed > 1) this.phase += ((this.speed * dt) / this.stride) * Math.PI;
+    const g = this.gait;
+    if (g > 0.001) {
+      const s = Math.sin(this.phase);
+      const c = Math.cos(this.phase);
+      const amp = Math.min(this.stride / 2, 10.5) * g;
+      const lift = (act.sneak ? 2.2 : act.sprint ? 5 : 3.6) * g;
+      const bob = (act.sprint ? 2.2 : 1.2) * g;
+      const { x: mx, y: my } = this.move;
+      a[P.fL] += mx * amp * s;
+      a[P.fL + 1] += my * amp * s;
+      a[P.fL + 2] += Math.max(0, c) * lift;
+      a[P.fR] -= mx * amp * s;
+      a[P.fR + 1] -= my * amp * s;
+      a[P.fR + 2] += Math.max(0, -c) * lift;
+      a[P.toeL] += 0.25 * Math.max(0, c) * g;
+      a[P.toeR] += 0.25 * Math.max(0, -c) * g;
+      a[P.pelZ] += bob * (0.3 - s * s);
+      a[P.pelYaw] += 0.12 * g * s * mx;
+      a[P.tYaw] -= 0.16 * g * s * mx;
+      a[P.pelRoll] += 0.05 * g * c;
+      const arm = (act.sprint ? 8 : 5.5) * g * a[P.swingArms];
+      a[P.hL] -= arm * s;
+      a[P.hR] += arm * s;
+      a[P.hL + 2] += 1.2 * arm * 0.2 * Math.max(0, -s);
+      a[P.hR + 2] += 1.2 * arm * 0.2 * Math.max(0, s);
+      // A held gun bobs with the step.
+      a[P.hR + 2] += 0.6 * g * c * (1 - a[P.swingArms]);
+    }
+
+    // Recoil, flinching, a swing, a throw.
+    this.kickT *= Math.exp(-dt * 22);
+    this.flinch *= Math.exp(-dt * 7);
+    const kk = this.kickT;
+    a[P.hR] -= 2.4 * kk;
+    a[P.hR + 2] += 0.8 * kk;
+    a[P.iPitch] += 0.3 * kk;
+    a[P.tPitch] -= 0.05 * kk;
+    const fl = this.flinch;
+    a[P.tPitch] -= 0.18 * fl;
+    a[P.hPitch] += 0.25 * fl;
+    a[P.pelX] -= 1.2 * fl;
+    if (this.swingT >= 0) {
+      this.swingT += dt / 0.26;
+      const t = this.swingT;
+      if (t >= 1) this.swingT = -1;
+      else {
+        const w = t < 0.1 ? t / 0.1 : t > 0.8 ? (1 - t) / 0.2 : 1;
+        if (this.swingKind === 'stab') {
+          const push = 8 * Math.sin(Math.PI * t);
+          a[P.hR] += push;
+          a[P.hL] += push;
+        } else {
+          const e = 1 - (1 - t) ** 3;
+          const th = 1.15 - 2.2 * e;
+          a[P.hR] += (2 + 15 * Math.cos(th) - a[P.hR]) * w;
+          a[P.hR + 1] += (1.5 + 14 * Math.sin(th) - a[P.hR + 1]) * w;
+          a[P.hR + 2] += (39 - 3 * t - a[P.hR + 2]) * w;
+          a[P.iYaw] += (th * 0.8 - a[P.iYaw]) * w;
+          a[P.tYaw] += 0.4 * (th / 1.15) * w;
+        }
+      }
+    }
+    let itemShown = this.holding;
+    if (this.throwT >= 0) {
+      // Wind up behind the shoulder, then the arm comes over and forward (the gun put away meanwhile).
+      this.throwT += dt / 0.55;
+      const t = this.throwT;
+      if (t >= 1) this.throwT = -1;
+      else {
+        const back = [-6, 12, 50];
+        const out = [17, 5, 46];
+        const u = t < 0.45 ? 0 : smooth((t - 0.45) / 0.25);
+        const w = t < 0.45 ? smooth(t / 0.45) : t > 0.7 ? 1 - smooth((t - 0.7) / 0.3) : 1;
+        const yaw = t < 0.45 ? 0.4 * w : 0.4 - 0.8 * u;
+        for (let j = 0; j < 3; j++) a[P.hR + j] += (back[j] + (out[j] - back[j]) * u - a[P.hR + j]) * w;
+        a[P.tYaw] += yaw * w;
+        a[P.sup] *= 1 - w;
+        itemShown = false;
+      }
+    }
+    this.reloadT = act.reload ? this.reloadT + dt : 0;
+
+    this.solve(a, act, itemShown);
+  }
+
+  private solve(a: Float32Array, act: Act, itemShown: boolean): void {
+    const [pel, waist, neck, shL, shR, hipL, hipR, grip, sup, hL, hR, jt, end, pole, tmp, foot] = v;
+    pel.copy(G(a[P.pelX], a[P.pelY], a[P.pelZ]));
+    quat(qp, a[P.pelYaw], 0, a[P.pelRoll]);
+    this.pelvis.position.copy(pel);
+    this.pelvis.quaternion.copy(qp);
+    waist.set(0, 0, WAIST).applyQuaternion(qp).add(pel);
+    qt.copy(qp).multiply(quat(_q, a[P.tYaw], a[P.tPitch], a[P.tRoll]));
+    this.torso.position.copy(waist);
+    this.torso.quaternion.copy(qt);
+    neck.set(0, 0, NECK_Z).applyQuaternion(qt).add(waist);
+    qh.copy(qt).multiply(quat(_q, a[P.hYaw], a[P.hPitch], 0));
+    this.head.position.copy(neck);
+    this.head.quaternion.copy(qh);
+    shL.copy(G(0, -SHOULDER_Y, SHOULDER_Z)).applyQuaternion(qt).add(waist);
+    shR.copy(G(0, SHOULDER_Y, SHOULDER_Z)).applyQuaternion(qt).add(waist);
+    hipL.copy(G(0, -HIP_Y, 0)).applyQuaternion(qp).add(pel);
+    hipR.copy(G(0, HIP_Y, 0)).applyQuaternion(qp).add(pel);
+
+    // The thing in hand, at the right hand; the left hand on it (or reloading it).
+    grip.copy(G(a[P.hR], a[P.hR + 1], a[P.hR + 2]));
+    const relo = a[P.relo];
+    quat(qi, a[P.iYaw], -(a[P.iPitch] + 0.2 * relo), a[P.iRoll] + 0.45 * relo);
+    if (relo > 0.001) grip.add(tmp.copy(G(-3, 0, -2)).multiplyScalar(relo));
+    this.item.position.copy(grip);
+    this.item.quaternion.copy(qi);
+    this.item.visible = itemShown;
+    hR.copy(grip);
+    hL.copy(G(a[P.hL], a[P.hL + 1], a[P.hL + 2]));
+    if (a[P.sup] > 0.001 && this.item.visible) {
+      sup.copy(this.points.support).applyQuaternion(qi).add(grip);
+      hL.lerp(sup, clamp(a[P.sup], 0, 1));
+    }
+    if (relo > 0.001 && this.item.visible) {
+      const cyc = 0.5 - 0.5 * Math.cos((2 * Math.PI * this.reloadT) / 0.75);
+      sup.copy(this.points.mag).applyQuaternion(qi).add(grip);
+      sup.z -= 7 * cyc;
+      hL.lerp(sup, relo);
+    }
+    const onHead = a[P.onHead];
+    if (onHead > 0.001) {
+      hL.lerp(tmp.copy(G(1, -3.8, 9.5)).applyQuaternion(qh).add(neck), onHead);
+      hR.lerp(tmp.copy(G(1, 3.8, 9.5)).applyQuaternion(qh).add(neck), onHead);
+    }
+
+    // Arms and legs reach for their targets.
+    pole.copy(G(a[P.eL], a[P.eL + 1], a[P.eL + 2])).applyQuaternion(qt);
+    ik(shL, hL, UPPER, FORE, pole, jt, end);
+    bone(this.upper[0], shL, jt);
+    bone(this.fore[0], jt, end);
+    const handL = tmp.copy(end);
+    pole.copy(G(a[P.eR], a[P.eR + 1], a[P.eR + 2])).applyQuaternion(qt);
+    ik(shR, hR, UPPER, FORE, pole, jt, end);
+    bone(this.upper[1], shR, jt);
+    bone(this.fore[1], jt, end);
+    this.rope.visible = act.pose === 'tied';
+    if (this.rope.visible) {
+      this.rope.position.copy(handL).add(end).multiplyScalar(0.5);
+      _d.subVectors(end, handL);
+      if (_d.lengthSq() > 1e-6) this.rope.quaternion.setFromUnitVectors(Y, _d.normalize());
+    }
+    for (const [i, hip, fi, ki, toe, splay] of [
+      [0, hipL, P.fL, P.kL, P.toeL, -0.12],
+      [1, hipR, P.fR, P.kR, P.toeR, 0.12],
+    ] as const) {
+      pole.copy(G(a[ki], a[ki + 1], a[ki + 2])).applyQuaternion(qp);
+      foot.set(a[fi], -a[fi + 1], a[fi + 2]);
+      ik(hip, foot, THIGH, SHIN, pole, jt, end);
+      bone(this.thigh[i], hip, jt);
+      bone(this.shin[i], jt, end);
+      this.foot[i].position.copy(end);
+      quat(this.foot[i].quaternion, a[P.pelYaw] * 0.5 + splay, a[toe], 0);
+    }
+    if (this.shieldUp.visible) this.shieldUp.quaternion.copy(qp);
+  }
+}
+
+// ---------------------------------------------------------------- dogs
+
+const DOG_HIPS: [number, number][] = [
+  [7, -3.9],
+  [7, 3.9],
+  [-9, -3.9],
+  [-9, 3.9],
+];
+const DOG_LEG_IDS = ['legFL', 'legFR', 'legBL', 'legBR'] as const;
+const DOG_UPPER = 6.4;
+const DOG_LOWER = 6.2;
+const DOG_HIP_Z = 12;
+
+function dogParts() {
+  const D = DOG_LOOK;
+  return {
+    body: geom('dog:body', (p) => DOG.bit(p.x > 1 ? 'chest' : 'stomach'), 0, (m) => {
+      m.ball(-3, 0, 13.5, 10, 5.5, 5.5, D.coat);
+      m.part();
+      m.ball(-4.5, 0, 15.2, 6.5, 3.2, 4.4, D.saddle);
+      m.part();
+      m.ball(4, 0, 14.5, 4.6, 5, 5.2, D.coat);
+      m.part();
+      m.cyl(6.6, 0, 13.5, 3.2, 2, D.collar, { sx: 0.8, seg: 20 });
+    }),
+    head: geom('dog:head', (p) => DOG.bit(p.x > 13 ? 'snout' : 'head'), 20, (m) => {
+      m.ball(11, 0, 18, 4, 4, 3.8, D.coat);
+      for (const sy of [-1, 1]) m.ball(9.2, 2.9 * sy, 21.2, 1.6, 1.2, 2.2, D.saddle);
+      m.part();
+      m.limb([13.2, 0, 17], [17.6, 0, 16.2], 1.7, D.coat);
+      m.part();
+      m.ball(18.4, 0, 16.6, 0.95, 0.95, 0.95, D.nose);
+    }),
+    tail: geom('dog:tail', DOG.bit('tail'), 30, (m) => {
+      m.limb([0, 0, 0], [7, 0, 1.5], 1, D.coat);
+    }),
+    upper: (i: number) =>
+      geom(`dog:upper${i}`, DOG.bit(DOG_LEG_IDS[i]), 40 + i * 4, (m) => {
+        m.limb([0, 0, 0], [DOG_UPPER, 0, 0], 1.9, D.coat);
+      }),
+    lower: (i: number) =>
+      geom(`dog:lower${i}`, DOG.bit(DOG_LEG_IDS[i]), 42 + i * 4, (m) => {
+        m.limb([0, 0, 0], [DOG_LOWER - 1, 0, 0], 1.5, D.coat);
+        m.part();
+        m.ball(DOG_LOWER, 0, 0, 1.9, 1.6, 1.1, D.coat);
+      }),
+  };
+}
+
+/** A guard dog: a trot with the legs in diagonal pairs, a wagging tail, on its side when down. */
+export class DogFigure extends Figure {
+  private readonly trunk: THREE.Mesh;
+  private readonly head: THREE.Mesh;
+  private readonly tail: THREE.Mesh;
+  private readonly upper: THREE.Mesh[];
+  private readonly lower: THREE.Mesh[];
+  private phase = 0;
+  private gait = 0;
+
+  constructor(stage: Stage3D) {
+    super(stage, DOG);
+    const p = dogParts();
+    this.trunk = this.mesh(p.body);
+    this.head = this.mesh(p.head);
+    this.tail = this.mesh(p.tail);
+    this.upper = [0, 1, 2, 3].map((i) => this.mesh(p.upper(i)));
+    this.lower = [0, 1, 2, 3].map((i) => this.mesh(p.lower(i)));
+    this.show();
+  }
+
+  update(dt: number, f: Follow, act: Act): void {
+    if (!this.follow(dt, f)) return;
+    this.wound(act.hurt);
+    const lying = act.pose === 'dead' || act.pose === 'down';
+    this.tumbleTo(lying ? [0, Math.PI / 2, 5.5, 0, -8] : [0, 0, 0, 0, 0], dt);
+    const want = lying ? 0 : clamp((this.speed - 10) / 60, 0, 1);
+    this.gait += (want - this.gait) * (1 - Math.exp(-dt * 9));
+    if (!lying) this.phase += ((this.speed * dt) / 18) * Math.PI;
+    const g = this.gait;
+    const s = Math.sin(this.phase);
+    const bob = lying ? 0 : 0.8 * g * Math.abs(Math.cos(this.phase));
+    this.trunk.position.set(0, 0, bob);
+    this.head.position.set(0, 0, bob * 1.2 + (lying ? -3 : 0));
+    const wag = lying ? 0 : Math.sin(this.time * (8 + 8 * g)) * (0.35 + 0.25 * g);
+    this.tail.position.copy(G(-12, 0, 15 + bob));
+    quat(this.tail.quaternion, wag, lying ? 0.6 : -0.3, 0);
+    const [hip, foot, jt, end, pole] = v;
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = DOG_HIPS[i];
+      const diag = i === 0 || i === 3 ? 1 : -1;
+      const sw = 3.2 * g * s * diag;
+      const up = 2 * g * Math.max(0, Math.cos(this.phase) * diag);
+      hip.copy(G(x, y, DOG_HIP_Z + bob));
+      if (lying) foot.copy(G(x + (i < 2 ? 4 : -4), y * 1.8, 2));
+      else foot.copy(G(x + sw * this.move.x, y * 1.3 + sw * this.move.y, 1.2 + up));
+      pole.copy(G(i < 2 ? -1 : 1, 0, 0));
+      ik(hip, foot, DOG_UPPER, DOG_LOWER, pole, jt, end);
+      bone(this.upper[i], hip, jt);
+      bone(this.lower[i], jt, end);
+    }
+  }
+}
+
+export type AnyFigure = HumanFigure | DogFigure;

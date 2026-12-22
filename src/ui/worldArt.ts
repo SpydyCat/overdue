@@ -10,6 +10,7 @@ import { BAY, COVER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND,
 import { roadIndex, type Building } from '../logic/building';
 import type { Rect } from '../logic/room';
 import { visionPolygon } from '../logic/vision';
+import type { World3D } from '../render3d/world';
 import type { StaticLight } from './look';
 
 const TILE_GID = new Map(WORLD_TILES.map((name, i) => [name, i + 1]));
@@ -72,9 +73,11 @@ export interface WorldArt {
   glass: Phaser.GameObjects.Graphics;
 }
 
-/** Optional swaps: other ground tiles. */
+/** Optional swaps: other ground tiles; the live 3D view to stand walls, furniture and cover in. */
 export interface ArtOptions {
   ground?: TileRef[];
+  /** Walls, furniture, cover and cars go here instead of the tile layers (floors, roads, water stay tiles). */
+  world?: World3D;
 }
 
 /**
@@ -101,6 +104,13 @@ export function buildWorldArt(
   const wl = map.createBlankLayer('walls', tileset)!.setDepth(wallDepth).setMask(mask);
   const pl = map.createBlankLayer('props', tileset)!.setDepth(4).setMask(mask);
   const sprites: Phaser.GameObjects.Image[] = [];
+  const w3 = opts.world;
+  /** A furniture or cover tile, turned `rot`: a tile, or its piece in the 3D view. */
+  const putProp = (ref: TileRef, x: number, y: number, rot = 0) => {
+    if (w3) return w3.tile(ref, x, y, rot);
+    const t = pl.putTileAt(gid(ref), x, y);
+    if (rot) t.rotation = rot;
+  };
 
   const owner = roomTiles(b);
   const prefabAt = (x: number, y: number) => {
@@ -162,11 +172,11 @@ export function buildWorldArt(
       }
       if (c === '=') {
         const k = y * W + x;
-        if (pairedLeft.has(k - 1)) pl.putTileAt(gid(FURNITURE_DEFAULT.pair![1]), x, y);
+        if (pairedLeft.has(k - 1)) putProp(FURNITURE_DEFAULT.pair![1], x, y);
         else if (FURNITURE_DEFAULT.pair && ch(x + 1, y) === '=') {
-          pl.putTileAt(gid(FURNITURE_DEFAULT.pair[0]), x, y);
+          putProp(FURNITURE_DEFAULT.pair[0], x, y);
           pairedLeft.add(k);
-        } else pl.putTileAt(gid(pick(FURNITURE_DEFAULT.single, r)), x, y);
+        } else putProp(pick(FURNITURE_DEFAULT.single, r), x, y);
         continue;
       }
       if (c === '#') {
@@ -178,19 +188,24 @@ export function buildWorldArt(
         }
         if (!prefab) {
           // A building wall, drawn to join the walls beside it.
-          wl.putTileAt(gid(wallTile(isWall(x, y - 1), isWall(x + 1, y), isWall(x, y + 1), isWall(x - 1, y))), x, y);
+          const n = isWall(x, y - 1);
+          const e = isWall(x + 1, y);
+          const s = isWall(x, y + 1);
+          const w = isWall(x - 1, y);
+          if (w3) w3.wall(x, y, (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0));
+          else wl.putTileAt(gid(wallTile(n, e, s, w)), x, y);
           continue;
         }
         // Furniture: two-wide pieces where a run allows, singles elsewhere.
         const art = FURNITURE[prefab] ?? FURNITURE_DEFAULT;
         const k = y * W + x;
         if (pairedLeft.has(k - 1)) {
-          pl.putTileAt(gid(art.pair![1]), x, y);
+          putProp(art.pair![1], x, y);
         } else if (art.pair && ch(x + 1, y) === '#' && prefabAt(x + 1, y) === prefab) {
-          pl.putTileAt(gid(art.pair[0]), x, y);
+          putProp(art.pair[0], x, y);
           pairedLeft.add(k);
         } else {
-          pl.putTileAt(gid(pick(art.single, r)), x, y);
+          putProp(pick(art.single, r), x, y);
         }
       } else if (c === '%' && siteArt && pieceAt.has(y * W + x)) {
         const pc = pieceAt.get(y * W + x)!;
@@ -203,25 +218,24 @@ export function buildWorldArt(
         const mark = (dx: number, dy: number) => doneCover.add((y + dy) * W + x + dx);
         if (w2 && h2 && ch(x + 1, y + 1) === '%') {
           COVER.block.forEach((ref, i) => {
-            pl.putTileAt(gid(ref), x + (i % 2), y + (i >> 1));
+            putProp(ref, x + (i % 2), y + (i >> 1));
             mark(i % 2, i >> 1);
           });
         } else if (w2) {
           const car = pick(COVER.car, r);
-          pl.putTileAt(gid(car[0]), x, y);
-          pl.putTileAt(gid(car[1]), x + 1, y);
+          putProp(car[0], x, y);
+          putProp(car[1], x + 1, y);
           mark(0, 0);
           mark(1, 0);
         } else if (h2) {
-          // A car parked the other way: both halves turned a quarter, front at the top.
+          // A car parked the other way: both halves turned a quarter.
           const car = pick(COVER.car, r);
-          const a = pl.putTileAt(gid(car[0]), x, y);
-          const bt = pl.putTileAt(gid(car[1]), x, y + 1);
-          a.rotation = bt.rotation = Math.PI / 2;
+          putProp(car[0], x, y, Math.PI / 2);
+          putProp(car[1], x, y + 1, Math.PI / 2);
           mark(0, 0);
           mark(0, 1);
         } else {
-          pl.putTileAt(gid(pick(COVER.single, r)), x, y);
+          putProp(pick(COVER.single, r), x, y);
           mark(0, 0);
         }
       }
@@ -245,6 +259,7 @@ export function buildWorldArt(
       // The sprite's nose points up; turned to lie along the piece, either way round.
       const frame = pc.kind === 'police' ? CAR_SPRITES.indexOf('police') : Math.floor(hash(code, 4241, pc.x, pc.y) * (CAR_SPRITES.length - 1));
       const turn = (across ? Math.PI / 2 : 0) + (r < 0.5 ? Math.PI : 0);
+      if (w3) return w3.car(frame, (pc.x + pc.w / 2) * ts, (pc.y + pc.h / 2) * ts, turn - Math.PI / 2);
       sprites.push(
         scene.add
           .image((pc.x + pc.w / 2) * ts, (pc.y + pc.h / 2) * ts, ART_KEYS.cars, frame)
@@ -255,17 +270,14 @@ export function buildWorldArt(
       return;
     }
     if (pc.kind === 'pump' || pc.kind === 'canopy') {
-      PUMP_TILES.forEach((ref, i) => {
-        const t = pl.putTileAt(gid(ref), pc.x + (across ? i : 0), pc.y + (across ? 0 : i));
-        if (!across) t.rotation = Math.PI / 2;
-      });
+      PUMP_TILES.forEach((ref, i) => putProp(ref, pc.x + (across ? i : 0), pc.y + (across ? 0 : i), across ? 0 : Math.PI / 2));
       return;
     }
     if (pc.kind === 'block') {
-      COVER.block.forEach((ref, i) => pl.putTileAt(gid(ref), pc.x + (i % 2), pc.y + (i >> 1)));
+      COVER.block.forEach((ref, i) => putProp(ref, pc.x + (i % 2), pc.y + (i >> 1)));
       return;
     }
-    for (let j = 0; j < pc.h; j++) for (let i = 0; i < pc.w; i++) pl.putTileAt(gid(pick(siteArt!.scenery, hash(code, pc.x + i, pc.y + j))), pc.x + i, pc.y + j);
+    for (let j = 0; j < pc.h; j++) for (let i = 0; i < pc.w; i++) putProp(pick(siteArt!.scenery, hash(code, pc.x + i, pc.y + j)), pc.x + i, pc.y + j);
   }
 
   // Drop shadows: walls and furniture cast a short dark band down and to the right (water does not).
@@ -277,6 +289,7 @@ export function buildWorldArt(
     return !!site?.water && ch(tx, ty) === '#' && !inBuilding(tx, ty);
   };
   for (const w of walls) if (!isWater(w)) shadows.fillRect(w.x + 5, w.y + 7, w.w, w.h);
+  w3?.finish();
   return { floor, decals, walls: wl, props: pl, sprites, shadows, glass };
 }
 

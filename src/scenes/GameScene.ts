@@ -106,14 +106,17 @@ import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, wo
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
 import { ART_KEYS } from '../art3d';
-import { GEAR_FRAMES } from '../art3d/people';
 import { GUN_SPRITES } from '../art3d/world';
-import { CIVILIAN_LOOKS, LOOK_ROW } from '../data/looks';
+import { CIVILIAN_LOOKS, LOOK_ROW, LOOKS } from '../data/looks';
+import { DogFigure, HumanFigure, type Act, type AnyFigure, type FigurePose, type Hold } from '../render3d/figure';
+import { Stage3D, stageAvailable } from '../render3d/stage';
+import { World3D } from '../render3d/world';
+import { Door3D, follow3D } from '../render3d/things';
+import { droppedGunGeom } from '../render3d/items';
 import { applyGrade, artReady, LightMap, prepareArt, type GradeSettings, type StaticLight } from '../ui/look';
 import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
-import { DOG_RIG, HUMAN_RIG, PersonSprite, walkFrame, type Pose } from './personSprite';
 import { accuracy, newTally, rangeBuilding, tallyHit, targetTiles, type RangeTally } from '../logic/range';
 import { loadRangeKit, saveRangeKit } from '../ui/profileStore';
 import { openWorkbench } from '../ui/workbench';
@@ -251,6 +254,7 @@ interface DoorView {
   block: Phaser.GameObjects.Rectangle; // static physics body while closed
   gfx: Phaser.GameObjects.Graphics;
   img: Phaser.GameObjects.Image | null; // the door art; null without the art sheets
+  fig?: Door3D; // the door in the 3D view (then there is no img)
   lock: 'none' | 'locked' | 'security';
   blown: boolean; // blown off its hinges by a door charge: open for good
   lockHp?: number; // what is left of a padlock that has been shot (CONFIG.doors.lock.hp when fresh)
@@ -745,11 +749,10 @@ export class GameScene extends Phaser.Scene {
   protected bodiesFound = 0; // bodies or tied-up guards a guard came across
   protected bullets: Bullet[] = [];
   protected impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
-  /** Riot shield guards drawn from the riot sheet: their images, made on first draw. */
-  /** Guards, civilians and hostages drawn from the art sheets, with what is needed to walk them. */
-  protected npcSprites = new Map<Character, { sprite: PersonSprite; last: Vec2; walked: number; pose: Pose; hurt: string }>();
-  /** A riot shield guard's shield: held up in front, or lying beside them once let go. */
-  protected shieldLooks = new WeakMap<Character, { up: Phaser.GameObjects.Image; flat: Phaser.GameObjects.Image }>();
+  /** The live 3D view (null without WebGL2: then bodies are drawn as their zone shapes). */
+  protected stage: Stage3D | null = null;
+  /** Everyone drawn in 3D: their model, and the container it follows (their invisible 2D body). */
+  protected figures = new Map<Character, { fig: AnyFigure; view: Phaser.GameObjects.Container }>();
   protected drops: DroppedWeapon[] = [];
   protected noises: NoiseRing[] = [];
   protected camTarget!: Phaser.GameObjects.Zone;
@@ -905,7 +908,8 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     prepareArt(this);
-    this.npcSprites = new Map();
+    this.figures = new Map();
+    this.stage = null;
     this.lightMap = null;
     this.beamPoly = null;
     this.darkFlashes = [];
@@ -943,6 +947,9 @@ export class GameScene extends Phaser.Scene {
 
     this.wallMaskGfx = this.make.graphics({}, false);
     const wallMask = this.wallMaskGfx.createGeometryMask();
+    // The 3D world in three layers: furniture and bodies on the floor (under the living), people,
+    // then walls and doors over them. The first and last show only where you can see.
+    if (stageAvailable()) this.stage = new Stage3D(this, [{ depth: 4, mask: wallMask }, { depth: 5.02 }, { depth: 7.6, mask: wallMask }]);
     // With the art sheets, floors, walls, furniture and cover are tiles; the rectangles below are
     // only the physics bodies. Without them (files missing) the rectangles are the art.
     if (art) this.buildArt(building, wallMask);
@@ -1019,7 +1026,8 @@ export class GameScene extends Phaser.Scene {
 
   /** World art for the whole map. */
   protected buildArt(building: Building, wallMask: Phaser.Display.Masks.GeometryMask): void {
-    buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6);
+    const world = this.stage ? new World3D(this.stage, { props: 0, walls: 2 }) : undefined;
+    buildWorldArt(this, building, this.seed.base, wallMask, this.room.walls, 7.6, { world });
   }
 
   /** Walls that get physics bodies up front (glass and water too: they block movement). */
@@ -1173,8 +1181,9 @@ export class GameScene extends Phaser.Scene {
       const block = this.add.rectangle(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, 0x000000, 0);
       group.add(block);
       const gfx = this.add.graphics().setDepth(DOOR_DEPTH);
-      const img = this.textures.exists(ART_KEYS.door) ? this.add.image(0, 0, ART_KEYS.door, 0).setDepth(DOOR_DEPTH) : null;
-      const view: DoorView = { door, open: false, block, gfx, img, lock: door.lock ?? 'none', blown: false };
+      const fig = this.stage ? new Door3D(this.stage, 2, r, door.inVerticalWall) : undefined;
+      const img = !fig && this.textures.exists(ART_KEYS.door) ? this.add.image(0, 0, ART_KEYS.door, 0).setDepth(DOOR_DEPTH) : null;
+      const view: DoorView = { door, open: false, block, gfx, img, fig, lock: door.lock ?? 'none', blown: false };
       this.doors.push(view);
       this.drawDoor(view);
     }
@@ -1424,7 +1433,6 @@ export class GameScene extends Phaser.Scene {
 
     this.playerGfx = this.add.graphics();
     this.playerView = this.add.container(this.player.pos.x, this.player.pos.y, [this.playerGfx]).setDepth(5);
-    this.me.sprite = PersonSprite.available(this) ? new PersonSprite(this, this.me.index, this.playerView, this.playerGfx) : null;
     this.redraw(this.player, this.playerGfx, this.me.palette);
   }
 
@@ -1618,6 +1626,7 @@ export class GameScene extends Phaser.Scene {
   /** The guard who carries the keycard wears a cyan badge. */
   protected giveKeycard(e: EnemyView): void {
     this.keycardCarrier = e;
+    if (this.stage) return; // the 3D model wears it (actOf)
     this.keycardBadge = this.add.rectangle(-5, 9, 7, 5, CONFIG.colors.keycard).setStrokeStyle(1, 0x000000, 0.9);
     e.view.add(this.keycardBadge);
   }
@@ -2292,6 +2301,8 @@ export class GameScene extends Phaser.Scene {
   }
   protected drawSwing(at: Vec2, facing: number, reach: number, color: number): void {
     sfx.swing(this.heard(at));
+    const who = this.figureAt(at);
+    if (who instanceof HumanFigure) who.swing();
     const arc = this.add.graphics().setDepth(7);
     arc.lineStyle(2, color, 0.8);
     arc.beginPath();
@@ -2631,13 +2642,7 @@ export class GameScene extends Phaser.Scene {
     this.forEachPlayer((p) => {
       p.view.setPosition(p.char.pos.x, p.char.pos.y);
       p.view.setRotation(p.char.facing + this.swayNow());
-      if (p.sprite) {
-        const speed = p.char.alive && !p.down.downed ? p.body.velocity.length() : 0;
-        p.walked += speed * dt;
-        p.sprite.setWalk(walkFrame(p.walked, speed));
-      }
     });
-    this.animateNpcs(dt);
     // Aiming pushes the camera further along your aim; scopes push it further still.
     if (this.sharedScreen) {
       // One screen for both: the middle of everyone still in the mission, no look-ahead
@@ -2664,6 +2669,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateVision();
+    this.animateFigures(dt);
     this.drawBleeding(dt);
     this.drawLaserAndLight();
     const lit = this.inMission();
@@ -3290,6 +3296,8 @@ export class GameScene extends Phaser.Scene {
     const t = segmentWallsT(o, end, this.blockers);
     const reach = t === null ? d : Math.max(0, t * d - 8); // bounce back off the wall a little
     const at = { x: o.x + Math.cos(a) * reach, y: o.y + Math.sin(a) * reach };
+    const fig = this.figures.get(this.player)?.fig;
+    if (fig instanceof HumanFigure) fig.throw();
     const view = this.add
       .circle(o.x, o.y, 4, kind === 'frag' ? 0x556b2f : 0xe0e0e0)
       .setStrokeStyle(1, 0x000000)
@@ -3912,6 +3920,8 @@ export class GameScene extends Phaser.Scene {
    * throws its pellets around that line, each its own projectile.
    */
   protected fireShot(shooter: Character, s: WeaponStats, spreadDeg: number, sway: number): void {
+    const fig = this.figures.get(shooter)?.fig;
+    if (fig instanceof HumanFigure) fig.kick();
     const half = ((spreadDeg / 2) * Math.PI) / 180;
     const angle = shooter.facing + sway + this.rng.range(-half, half);
     const ts = CONFIG.tileSize;
@@ -5346,6 +5356,12 @@ export class GameScene extends Phaser.Scene {
 
   /** A gun lying on the floor. */
   protected dropView(pos: Vec2, angle: number, shape: WeaponStats['shape']): Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image {
+    if (this.stage) {
+      // Only its place: the 3D gun lying there follows it.
+      const spot = this.add.rectangle(pos.x, pos.y, 12, 4, 0, 0).setRotation(angle).setDepth(3);
+      follow3D(this.stage, spot, droppedGunGeom(shape), 0);
+      return spot;
+    }
     return this.textures.exists(ART_KEYS.guns) && GUN_SPRITES.includes(shape)
       ? this.add.image(pos.x, pos.y, ART_KEYS.guns, GUN_SPRITES.indexOf(shape)).setRotation(angle).setDepth(3)
       : this.add.rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon).setStrokeStyle(1, 0xaaaaaa).setRotation(angle).setDepth(3);
@@ -5356,8 +5372,7 @@ export class GameScene extends Phaser.Scene {
   /** Draw a character's body zones in its local frame, bottom layer first, wounded zones in red. */
   protected redraw(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): void {
     g.clear();
-    const sprite = this.spriteFor(c, g, palette);
-    if (sprite) return this.redrawSprite(c, sprite);
+    if (this.figureFor(c, g, palette)) return this.redrawFigure(c, g);
     const sorted = [...(c.zones?.defs ?? ZONES)].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
     g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
@@ -5409,28 +5424,30 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * The sprite `c` is drawn with: a player's own, or for anyone else one made from the art sheets on
-   * first use (the look picked by their palette). Null without the art (the zone shapes are drawn).
+   * The 3D model `c` is drawn as, made on first use: a player in their own look, anyone else in the
+   * look their palette picks. It follows the container `g` is in. Null without the 3D view (the zone
+   * shapes are drawn instead).
    */
-  protected spriteFor(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): PersonSprite | null {
+  protected figureFor(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): AnyFigure | null {
+    const known = this.figures.get(c);
+    if (known) return known.fig;
+    const view = g.parentContainer;
+    if (!this.stage || !view) return null;
     const slot = this.slotOf(c);
-    if (slot) return slot.sprite;
-    const known = this.npcSprites.get(c);
-    if (known) return known.sprite;
-    const box = g.parentContainer;
-    const dog = c.zones?.defs === DOG_ZONES;
-    const rig = dog ? DOG_RIG : HUMAN_RIG;
-    if (!box || !PersonSprite.available(this, rig)) return null;
-    const sprite = new PersonSprite(this, dog ? 0 : this.lookRow(c, palette), box, g, rig);
-    this.npcSprites.set(c, { sprite, last: { ...c.pos }, walked: 0, pose: 'stand', hurt: '' });
-    if (c.shield && this.textures.exists(ART_KEYS.gear)) {
-      const img = (name: (typeof GEAR_FRAMES)[number]) => this.add.image(0, 0, ART_KEYS.gear, GEAR_FRAMES.indexOf(name));
-      const look = { up: img('shield-up'), flat: img('shield-flat').setPosition(2, 16) };
-      box.addAt(look.flat, box.getIndex(g) + 1);
-      box.addAt(look.up, box.getIndex(sprite.gun) + 1);
-      this.shieldLooks.set(c, look);
-    }
-    return sprite;
+    const look = LOOKS[slot ? slot.index % 4 : this.lookRow(c, palette)] ?? LOOKS[0];
+    const fig = c.zones?.defs === DOG_ZONES ? new DogFigure(this.stage) : new HumanFigure(this.stage, look, Math.floor(hash(c.id, 11) * 1e6));
+    this.figures.set(c, { fig, view });
+    view.once(Phaser.GameObjects.Events.DESTROY, () => {
+      fig.destroy();
+      this.figures.delete(c);
+    });
+    return fig;
+  }
+
+  /** The model standing at `at` (whoever swung there), if any. */
+  protected figureAt(at: Vec2): AnyFigure | null {
+    for (const [c, f] of this.figures) if (Math.abs(c.pos.x - at.x) < 1.5 && Math.abs(c.pos.y - at.y) < 1.5) return f.fig;
+    return null;
   }
 
   /** Which row of the people sheet (data/looks.ts) someone in `palette` wears. */
@@ -5444,8 +5461,8 @@ export class GameScene extends Phaser.Scene {
     return LOOK_ROW.grunt;
   }
 
-  /** How someone lies or stands: dead, knocked down, tied up, hands up, or on their feet. */
-  protected poseOf(c: Character): Pose {
+  /** How someone lies or stands: dead, knocked down, tied up, hands up, cowering, or on their feet. */
+  protected poseOf(c: Character): FigurePose {
     if (!c.alive) return 'dead';
     const slot = this.slotOf(c);
     if (slot) return slot.down.downed ? 'down' : 'stand';
@@ -5454,54 +5471,66 @@ export class GameScene extends Phaser.Scene {
     if (guard?.state === 'tied') return 'tied';
     if (guard?.state === 'surrender') return 'surrender';
     if (this.hostage?.char === c && !this.hostage.freed) return 'tied';
-    if (this.civilians.find((v) => v.civ.char === c)?.civ.state === 'cower') return 'surrender';
+    if (this.civilians.find((v) => v.civ.char === c)?.civ.state === 'cower') return 'cower';
     return 'stand';
   }
 
-  /** Each frame: guards, civilians and hostages walk, and take the pose of their state. */
-  protected animateNpcs(dt: number): void {
-    for (const [c, n] of this.npcSprites) {
-      const moved = Math.hypot(c.pos.x - n.last.x, c.pos.y - n.last.y);
-      n.last = { ...c.pos };
-      n.walked += moved;
-      const pose = this.poseOf(c);
-      const hurt = c.wounds.zones.join();
-      if (pose !== n.pose || hurt !== n.hurt) {
-        n.pose = pose;
-        n.hurt = hurt;
-        n.sprite.set({ hurt: c.wounds.zones, pose });
-        this.showShield(c);
-      }
-      n.sprite.setWalk(pose === 'stand' && dt > 0 ? walkFrame(n.walked, moved / dt) : null);
-    }
-  }
-
-  /** A riot shield up in front while held, on the floor beside them once let go. */
-  protected showShield(c: Character): void {
-    const look = this.shieldLooks.get(c);
-    if (!look || !c.shield) return;
-    const up = c.shield.up && c.alive && c.downFor <= 0;
-    look.up.setVisible(up);
-    look.flat.setVisible(!up);
-  }
-
-  /** Someone drawn from the art sheets: zone layers, red over wounded zones, poses when dead, down, tied. */
-  protected redrawSprite(c: Character, sprite: PersonSprite): void {
+  /** What `c` is doing, as their 3D model shows it. */
+  protected actOf(c: Character): Act {
     const slot = this.slotOf(c);
-    const dead = !c.alive;
-    sprite.under.fillStyle(0x000000, 0.3); // a soft shadow under everyone
-    sprite.under.fillCircle(1, 1, 14);
-    sprite.gun.clear();
-    const shieldUp = !!c.shield?.up && !dead;
-    if (sprite.rig !== DOG_RIG && (c.armed || slot?.meleeOut) && !dead && !shieldUp) this.drawGun(sprite.gun, c);
-    const pose = this.poseOf(c);
-    sprite.set({ hurt: c.wounds.zones, pose });
-    const n = this.npcSprites.get(c);
-    if (n) {
-      n.pose = pose;
-      n.hurt = c.wounds.zones.join();
+    const length = (s: WeaponStats) => (s.shape === 'rifle' ? 8 + s.oal * 0.45 : 9);
+    let hold: Hold = 'none';
+    let gunLength = 0;
+    let aim = 0;
+    let reload = false;
+    if (slot) {
+      const held = slot.guns[slot.hand];
+      if (slot.meleeOut && slot.melee) hold = slot.melee.lethal ? 'knife' : 'blunt';
+      else if (c.armed && held) {
+        hold = held.stats.shape;
+        gunLength = length(held.stats);
+        reload = held.gun.reloading > 0;
+        aim = slot.aimT;
+      }
+    } else if (c.armed) {
+      const e = this.enemies.find((x) => x.guard.char === c);
+      if (e && !e.guard.type.melee) {
+        hold = e.stats.shape;
+        gunLength = length(e.stats);
+        const s = e.guard.state;
+        aim = s === 'alert' ? 1 : s === 'suspicious' || s === 'search' ? 0.4 : 0;
+      }
     }
-    this.showShield(c);
+    return {
+      pose: this.poseOf(c),
+      hold,
+      gunLength,
+      aim,
+      sneak: !!slot?.sneaking,
+      sprint: !!slot?.sprinting,
+      reload,
+      hurt: c.wounds.zones,
+      shield: c.shield ? { arc: c.shield.arc, up: c.shield.up && c.alive && c.downFor <= 0 } : null,
+      badge: this.keycardCarrier?.guard.char === c ? CONFIG.colors.keycard : null,
+    };
+  }
+
+  /** Each frame: everyone's 3D model follows their body and takes the pose of what they are doing. */
+  protected animateFigures(dt: number): void {
+    for (const [c, f] of this.figures) f.fig.update(dt, f.view, this.actOf(c));
+    for (const d of this.doors) d.fig?.update(dt);
+  }
+
+  /**
+   * Someone drawn in 3D (their pose, gun, shield and wounds are worked out each frame by actOf):
+   * only the soft shadow under them and the blood where they fell are drawn here.
+   */
+  protected redrawFigure(c: Character, g: Phaser.GameObjects.Graphics): void {
+    const dead = !c.alive;
+    if (!dead) {
+      g.fillStyle(0x000000, 0.3);
+      g.fillCircle(1, 1, 14);
+    }
     if (dead) {
       this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
       this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
@@ -6197,6 +6226,7 @@ export class GameScene extends Phaser.Scene {
     const ts = CONFIG.tileSize;
     const thick = 6;
     g.clear();
+    d.fig?.set(d.open, d.blown, d.lock === 'security');
     if (d.blown) {
       // Off its hinges: splinters in the gap.
       d.img?.setVisible(false);
@@ -6204,6 +6234,7 @@ export class GameScene extends Phaser.Scene {
       for (const [dx, dy, w, h] of [[4, 6, 7, 3], [18, 20, 5, 3], [12, 13, 3, 6], [24, 8, 4, 2]]) g.fillRect(r.x + dx, r.y + dy, w, h);
       return;
     }
+    if (d.fig) return this.drawLock(d);
     if (d.img) {
       if (d.lock === 'security') d.img.setTint(CONFIG.colors.securityDoor);
       else d.img.clearTint();

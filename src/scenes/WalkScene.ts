@@ -4,6 +4,7 @@
 // Rendering only: the layout, reach and movement maths are pure functions.
 import Phaser from 'phaser';
 import { installStations } from '../art3d';
+import { stationCell } from '../art3d/stations';
 import { CONFIG } from '../config';
 import { UI_CURSOR, wallTile, type TileRef } from '../data/art';
 import type { ZoneDef } from '../logic/body';
@@ -13,7 +14,10 @@ import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDe
 import { artReady, prepareArt } from '../ui/look';
 import { preloadUi } from '../ui/uiKit';
 import { hash, tileGid, worldTilemap } from '../ui/worldArt';
-import { PersonSprite, walkFrame } from './personSprite';
+import { LOOKS } from '../data/looks';
+import { HumanFigure, STILL } from '../render3d/figure';
+import { Stage3D, stageAvailable } from '../render3d/stage';
+import { World3D, type Dimmable } from '../render3d/world';
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
 
@@ -35,8 +39,9 @@ interface StationView {
   s: Station;
   /** The hit area, outlined when you are in reach (the whole picture when there is no art). */
   frame: Phaser.GameObjects.Rectangle;
-  /** The station's prop, when the art is in. */
+  /** The station's prop, when the art is in: a picture, or a model in the 3D view. */
   prop: Phaser.GameObjects.Image | null;
+  model: Dimmable | null;
   label: Phaser.GameObjects.Text;
 }
 
@@ -44,8 +49,9 @@ export abstract class WalkScene extends Phaser.Scene {
   protected place!: PlaceMap;
   protected body2!: Phaser.Physics.Arcade.Body;
   protected you!: Phaser.GameObjects.Container;
-  private youSprite: PersonSprite | null = null;
-  private walked = 0;
+  /** The 3D view (null without WebGL2 or the art: flat tiles and shapes then). */
+  private stage: Stage3D | null = null;
+  private youFigure: HumanFigure | null = null;
   protected near: Station | null = null;
   /** True while a screen is open: you stand still and keys go to the screen. */
   protected busy = false;
@@ -81,7 +87,10 @@ export abstract class WalkScene extends Phaser.Scene {
     const mw = map.cols * ts;
     const mh = map.rows * ts;
     this.physics.world.setBounds(0, 0, mw, mh);
-    this.drawTiles(look);
+    // Walls, furniture and stations in one 3D layer under you, you in the other.
+    this.stage = artReady(this) && stageAvailable() ? new Stage3D(this, [{ depth: 2.5 }, { depth: 6.02 }]) : null;
+    const world = this.stage ? new World3D(this.stage, { props: 0, walls: 0 }) : null;
+    this.drawTiles(look, world);
 
     // Walls you bump into.
     const walls = this.physics.add.staticGroup();
@@ -89,19 +98,23 @@ export abstract class WalkScene extends Phaser.Scene {
     for (const s of map.stations) walls.add(this.add.rectangle(s.centre.x, s.centre.y, s.rect.w, s.rect.h, 0, 0));
     // Stations: the prop (a coloured block without the art) with its name over it, outlined when
     // you are in reach.
-    const props = artReady(this) ? installStations(this.textures, map.stations.map((s) => ({ id: s.id, w: s.rect.w, h: s.rect.h }))) : [];
+    const props = artReady(this) && !world ? installStations(this.textures, map.stations.map((s) => ({ id: s.id, w: s.rect.w, h: s.rect.h }))) : [];
     this.stationViews = map.stations.map((s, i) => {
       const key = props[i] ?? null;
       const prop = key ? this.add.image(s.centre.x, s.centre.y, key).setDepth(3) : null;
-      const frame = this.add.rectangle(s.centre.x, s.centre.y, s.rect.w - 4, s.rect.h - 4, s.color, prop ? 0 : 1).setDepth(3);
-      this.outline(frame, false, !!prop);
+      const cell = world ? stationCell(s.id, s.rect.w, s.rect.h) : null;
+      const model = cell && world ? world.single(`station-${s.id}-${s.rect.w}x${s.rect.h}`, cell.build, s.centre.x, s.centre.y) : null;
+      const art = !!prop || !!model;
+      const frame = this.add.rectangle(s.centre.x, s.centre.y, s.rect.w - 4, s.rect.h - 4, s.color, art ? 0 : 1).setDepth(3);
+      this.outline(frame, false, art);
       frame.setInteractive({ useHandCursor: true }).on('pointerdown', () => !this.busy && this.near === s && this.use(s));
       const label = this.add
         .text(s.centre.x, s.rect.y - 4, s.label, { fontFamily: 'monospace', fontSize: '11px', color: '#d8dde6', backgroundColor: '#000000a0', padding: { x: 4, y: 1 }, align: 'center' })
         .setOrigin(0.5, 1)
         .setDepth(8);
-      return { s, frame, prop, label };
+      return { s, frame, prop, model, label };
     });
+    world?.finish();
 
     // You.
     const at = spawn ?? map.spawn;
@@ -114,9 +127,8 @@ export abstract class WalkScene extends Phaser.Scene {
     const g = this.add.graphics();
     drawPerson(g, CONFIG.colors.player);
     this.you = this.add.container(at.x, at.y, [g]).setDepth(6);
-    this.youSprite = PersonSprite.available(this) ? new PersonSprite(this, 0, this.you, g) : null;
-    if (this.youSprite) g.clear().fillStyle(0x000000, 0.3).fillCircle(1, 1, 14); // just the shadow under the sprite
-    this.walked = 0;
+    this.youFigure = this.stage ? new HumanFigure(this.stage, LOOKS[0]) : null;
+    if (this.youFigure) g.clear().fillStyle(0x000000, 0.3).fillCircle(1, 1, 14); // just the shadow under the model
 
     // Camera: the map in the middle, below the status bar; follows you if the map is wider than the screen.
     const { width: W, height: H } = CONFIG.view;
@@ -189,11 +201,7 @@ export abstract class WalkScene extends Phaser.Scene {
     this.body2.setVelocity(v.x, v.y);
     if (Math.hypot(v.x, v.y) > 20) this.facing = Math.atan2(v.y, v.x);
     this.you.setPosition(this.body2.center.x, this.body2.center.y).setRotation(this.facing);
-    if (this.youSprite) {
-      const speed = Math.hypot(v.x, v.y);
-      this.walked += speed * dt;
-      this.youSprite.setWalk(walkFrame(this.walked, speed));
-    }
+    this.youFigure?.update(dt, this.you, STILL); // at home: nothing in your hands
 
     const near = this.busy ? null : stationInReach(this.place, this.where(), CONFIG.place.reach, (s) => this.usable(s));
     if (near !== this.near) {
@@ -201,9 +209,10 @@ export abstract class WalkScene extends Phaser.Scene {
       for (const sv of this.stationViews) {
         const on = sv.s === near;
         const ok = this.usable(sv.s);
-        this.outline(sv.frame, on, !!sv.prop);
+        this.outline(sv.frame, on, !!sv.prop || !!sv.model);
         sv.frame.setAlpha(ok ? 1 : 0.45);
         sv.prop?.setAlpha(ok ? 1 : 0.45);
+        sv.model?.dim(ok ? 1 : 0.5);
         sv.label.setColor(on ? '#ffd34d' : ok ? '#d8dde6' : '#7c8491');
       }
     }
@@ -225,7 +234,8 @@ export abstract class WalkScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- drawing
 
-  private drawTiles(look: PlaceLook): void {
+  /** Floor tiles; walls and furniture as tiles too, or in the 3D view when `world` is given. */
+  private drawTiles(look: PlaceLook, world: World3D | null): void {
     const map = this.place;
     const ts = CONFIG.tileSize;
     const id = this.scene.key;
@@ -255,9 +265,16 @@ export abstract class WalkScene extends Phaser.Scene {
         const under = look.ground && !(k === 'floor' && look.floor) ? look.ground : (look.floor ?? look.ground!);
         const t = floor.putTileAt(gid(pick(under, x, y)), x, y);
         if (under === look.ground && look.groundTint !== undefined) t.tint = look.groundTint;
-        if (k === 'wall') top.putTileAt(gid(look.wall.length ? pick(look.wall, x, y) : wallTile(isWall(x, y - 1), isWall(x + 1, y), isWall(x, y + 1), isWall(x - 1, y))), x, y);
-        else if (k === 'furniture' && look.furniture) top.putTileAt(gid(pick(look.furniture, x, y)), x, y);
-        else if (k === 'scenery' && look.scenery) top.putTileAt(gid(pick(look.scenery, x, y)), x, y);
+        const ref = k === 'wall' ? (look.wall.length ? pick(look.wall, x, y) : null) : k === 'furniture' ? (look.furniture ? pick(look.furniture, x, y) : null) : k === 'scenery' && look.scenery ? pick(look.scenery, x, y) : null;
+        const n = isWall(x, y - 1);
+        const e = isWall(x + 1, y);
+        const s = isWall(x, y + 1);
+        const w = isWall(x - 1, y);
+        if (world) {
+          if (ref) world.tile(ref, x, y);
+          else if (k === 'wall') world.wall(x, y, (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0));
+        } else if (ref) top.putTileAt(gid(ref), x, y);
+        else if (k === 'wall') top.putTileAt(gid(wallTile(n, e, s, w)), x, y);
         if (k === 'wall' || k === 'furniture' || k === 'scenery' || k === 'station') shadows.fillRect(x * ts + 5, y * ts + 7, ts, ts);
       }
     }

@@ -1,17 +1,11 @@
 // Makes the cel-shaded sheets once (three.js, see toon.ts) and hands them to Phaser as textures.
 // Rendering only.
 import Phaser from 'phaser';
-import { LOOKS } from '../data/looks';
-import { ROLES } from '../data/specialists';
-import { BODY_FRAME, DOG_FRAMES, GEAR_FRAME, GEAR_FRAMES, HUMAN_FRAMES, dogCells, gearCells, humanCells } from './people';
 import { stationCell } from './stations';
 import { ToonRenderer } from './toon';
 import { CAR_SPRITES, GUN_SPRITES, TILE, WORLD_TILES, carCells, doorCell, gunCells, worldCells } from './world';
 
 export const ART_KEYS = {
-  people: 'toon-people',
-  dog: 'toon-dog',
-  gear: 'toon-gear',
   world: 'toon-world',
   cars: 'toon-cars',
   door: 'toon-door',
@@ -34,11 +28,9 @@ export function makeArt(): Record<keyof typeof ART_KEYS, Sheet> {
   const t0 = performance.now();
   const r = new ToonRenderer();
   try {
-    const shieldArc = ROLES.shield.shield?.arc ?? Math.PI * 0.7;
+    // People are only ever live 3D models (render3d). These sheets are the floors, plus the walls,
+    // furniture, cars, doors and dropped guns for when the live view cannot run.
     sheets = {
-      people: { canvas: r.sheet(LOOKS.flatMap(humanCells), BODY_FRAME, BODY_FRAME, HUMAN_FRAMES.length), frameW: BODY_FRAME, frameH: BODY_FRAME },
-      dog: { canvas: r.sheet(dogCells(), BODY_FRAME, BODY_FRAME, DOG_FRAMES.length), frameW: BODY_FRAME, frameH: BODY_FRAME },
-      gear: { canvas: r.sheet(gearCells(shieldArc), GEAR_FRAME, GEAR_FRAME, GEAR_FRAMES.length), frameW: GEAR_FRAME, frameH: GEAR_FRAME },
       world: { canvas: r.sheet(worldCells(), TILE, TILE, WORLD_COLS), frameW: TILE, frameH: TILE },
       cars: { canvas: r.sheet(carCells(), TILE, TILE * 2, CAR_SPRITES.length), frameW: TILE, frameH: TILE * 2 },
       door: { canvas: r.sheet([doorCell()], 8, TILE, 1), frameW: 8, frameH: TILE },
