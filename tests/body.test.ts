@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG } from '../src/config';
-import { resolveHit, shapeContains, visibleAreas, type ZoneDef } from '../src/logic/body';
+import { hitLine, lineThrough, resolveLineHit, shapeContains, type ZoneDef } from '../src/logic/body';
 import { Rng } from '../src/logic/rng';
-import { areas, hitDistribution, zones } from './helpers';
+import { hitDistribution, zones } from './helpers';
+
+const count = (n: number, f: (rng: Rng) => string | null, seed = 1): Record<string, number> => {
+  const rng = new Rng(seed);
+  const out: Record<string, number> = {};
+  for (let i = 0; i < n; i++) {
+    const k = f(rng) ?? 'graze';
+    out[k] = (out[k] ?? 0) + 1;
+  }
+  return out;
+};
 
 describe('body zones', () => {
   it('shape containment respects padding', () => {
@@ -13,46 +22,57 @@ describe('body zones', () => {
     expect(shapeContains(circ, { x: 1.9, y: 0 })).toBe(true);
   });
 
-  it('visible area only credits the topmost layer', () => {
-    const stack: ZoneDef[] = [
-      { id: 'bottom', kind: 'chest', layer: 0, shape: { type: 'rect', x: 0, y: 0, w: 10, h: 10 } },
-      { id: 'top', kind: 'head', layer: 1, shape: { type: 'rect', x: 0, y: 0, w: 4, h: 10 } },
+  it('finds the stretch of a line inside each kind of shape', () => {
+    const a = { x: -10, y: 0 };
+    const b = { x: 10, y: 0 };
+    expect(lineThrough({ type: 'circle', x: 0, y: 0, r: 5 }, a, b)).toEqual([0.25, 0.75]);
+    const e = lineThrough({ type: 'ellipse', x: 0, y: 0, rx: 2, ry: 8 }, a, b)!;
+    expect(e[0]).toBeCloseTo(0.4);
+    expect(e[1]).toBeCloseTo(0.6);
+    expect(lineThrough({ type: 'rect', x: 5, y: 0, w: 4, h: 2 }, a, b)).toEqual([0.65, 0.85]);
+    expect(lineThrough({ type: 'rect', x: 0, y: 3, w: 4, h: 2 }, a, b)).toBeNull(); // passes beside it
+    expect(lineThrough({ type: 'circle', x: 0, y: 6, r: 5 }, a, b)).toBeNull();
+    // A diagonal line through a square corner to corner.
+    const d = lineThrough({ type: 'rect', x: 0, y: 0, w: 2, h: 2 }, { x: -2, y: -2 }, { x: 2, y: 2 })!;
+    expect(d[0]).toBeCloseTo(0.25);
+    expect(d[1]).toBeCloseTo(0.75);
+  });
+
+  it('hits only zones the line crosses, one at a time, by the length of line inside each', () => {
+    const row: ZoneDef[] = [
+      { id: 'short', kind: 'arm', layer: 0, shape: { type: 'rect', x: -6, y: 0, w: 2, h: 2 } },
+      { id: 'long', kind: 'chest', layer: 0, shape: { type: 'rect', x: 3, y: 0, w: 6, h: 2 } },
+      { id: 'off', kind: 'head', layer: 2, shape: { type: 'circle', x: 0, y: 5, r: 2 } },
     ];
-    const a = visibleAreas(stack, 0.25);
-    expect(a.get('top')).toBeCloseTo(40, 0);
-    expect(a.get('bottom')).toBeCloseTo(60, 0);
+    const n = 8000;
+    const c = count(n, (rng) => resolveLineHit(row, { x: -10, y: 0 }, { x: 10, y: 0 }, rng).zone?.id ?? null);
+    expect(c.off).toBeUndefined();
+    expect(c.graze).toBeUndefined();
+    expect(c.long / n).toBeCloseTo(0.75, 1);
+    expect(c.short / n).toBeCloseTo(0.25, 1);
   });
 
-  it('every configured zone has some visible area', () => {
-    for (const z of zones) expect(areas.get(z.id)).toBeGreaterThan(0);
+  it('the impact is where the line enters the zone that was hit', () => {
+    const one: ZoneDef[] = [{ id: 'z', kind: 'chest', layer: 0, shape: { type: 'circle', x: 0, y: 0, r: 4 } }];
+    const r = resolveLineHit(one, { x: -10, y: 0 }, { x: 10, y: 0 }, new Rng(1));
+    expect(r.zone?.id).toBe('z');
+    expect(r.impactLocal.x).toBeCloseTo(-4);
+    expect(r.candidates).toHaveLength(1);
+    expect(r.candidates[0].weight).toBeCloseTo(8);
   });
 
-  it('picks only among zones overlapping the impact point, weighted by visible area', () => {
-    const rng = new Rng(1);
-    const counts: Record<string, number> = {};
-    for (let i = 0; i < 4000; i++) {
-      const r = resolveHit(zones, areas, { x: 0.5, y: 0 }, CONFIG.body.impactRadius, rng);
-      counts[r.zone!.id] = (counts[r.zone!.id] ?? 0) + 1;
-    }
-    expect(counts.armL).toBeUndefined();
-    expect(counts.chest).toBeGreaterThan(counts.head);
+  it('a line that crosses no zone is a graze', () => {
+    const [a, b] = hitLine({ x: -13, y: 13 }, { x: 1, y: 1 }, 16);
+    expect(resolveLineHit(zones, a, b, new Rng(1)).zone).toBeNull();
   });
 
-  it('centre-mass hits are split between the chest and the stomach', () => {
-    const rng = new Rng(3);
-    const counts: Record<string, number> = {};
-    for (let i = 0; i < 6000; i++) {
-      const r = resolveHit(zones, areas, { x: rng.range(-3, 3), y: rng.range(-3, 3) }, CONFIG.body.impactRadius, rng);
-      if (r.zone) counts[r.zone.kind] = (counts[r.zone.kind] ?? 0) + 1;
-    }
-    // Before the stomach existed, about 80% of these were chest hits.
-    expect(counts.chest / 6000).toBeLessThan(0.4);
-    expect(counts.stomach).toBeGreaterThan(counts.chest * 0.8);
-  });
-
-  it('a point outside every zone is a graze', () => {
-    const r = resolveHit(zones, areas, { x: -13, y: 13 }, CONFIG.body.impactRadius, new Rng(1));
-    expect(r.zone).toBeNull();
+  it('a shot from the side through the shoulders can hit either arm, the torso or the head', () => {
+    // Across the body at the shoulders' line (local y), from the left.
+    const c = count(6000, (rng) => resolveLineHit(zones, { x: 6, y: -16 }, { x: 6, y: 16 }, rng).zone?.id ?? null);
+    expect(c.armL).toBeGreaterThan(0);
+    expect(c.armR).toBeGreaterThan(0);
+    expect(c.stomach).toBeGreaterThan(0);
+    expect(c.head).toBeUndefined(); // the head is not on that line
   });
 
   it('overall, torso hits are far more common than head hits, and every zone can be hit', () => {

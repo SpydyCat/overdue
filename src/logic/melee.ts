@@ -1,9 +1,10 @@
 // A melee swing: who it hits and what it does. No Phaser here. Weapons are in data/melee.ts.
-import { armorZone } from '../config';
+import { armorZone, type ZoneKind } from '../config';
 import type { MeleeData } from '../data/melee';
 import { armorHit } from './armor';
-import { resolveHit, type ZoneDef } from './body';
+import { hitLine, resolveLineHit, type ZoneDef } from './body';
 import type { Character } from './character';
+import { toLocal } from './geometry';
 import type { Vec2 } from './movement';
 import type { Rng } from './rng';
 import { shieldCovers } from './specialists';
@@ -18,13 +19,25 @@ export type MeleeResult =
 
 export interface MeleeContext {
   zones: readonly ZoneDef[];
-  areas: ReadonlyMap<string, number>;
-  impactRadius: number;
+  /** px: the line a hit is resolved along is nudged sideways by up to this. */
+  scatter: number;
+  /** How much each kind of zone counts, on top of the length of line inside it. */
+  lineWeight?: Partial<Record<ZoneKind, number>>;
   wounds: WoundConfig;
   rng: Rng;
 }
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * The line a blow from `from` is resolved along, in the target's local frame: from the attacker's
+ * side straight across the body, `side` px off its middle.
+ */
+export function strikeLine(target: Character, from: Vec2, side: number): [Vec2, Vec2] {
+  const dir = toLocal({ x: target.pos.x - from.x, y: target.pos.y - from.y }, target.facing);
+  const l = Math.hypot(dir.x, dir.y) || 1;
+  return hitLine({ x: (-dir.y / l) * side, y: (dir.x / l) * side }, l > 1e-9 ? dir : { x: 1, y: 0 }, target.hitRadius + 2);
+}
 
 /** The target is facing away from the attacker (more than 90 degrees off). */
 export function fromBehind(attacker: Vec2, target: Character): boolean {
@@ -72,7 +85,8 @@ export function meleeStrike(w: MeleeData, target: Character, attacker: Vec2, hel
     target.deathCause = w.name;
     return { kind: 'kill' };
   }
-  const res = resolveHit(ctx.zones, ctx.areas, { x: 0, y: 0 }, ctx.impactRadius, ctx.rng);
+  const [a, b] = strikeLine(target, attacker, ctx.rng.range(-ctx.scatter, ctx.scatter));
+  const res = resolveLineHit(ctx.zones, a, b, ctx.rng, ctx.lineWeight);
   if (!res.zone) return { kind: 'blocked', zone: null };
   const kind = res.zone.kind;
   if (armorHit(target.armor[armorZone(kind)], w.pierce).velocity <= 0) return { kind: 'blocked', zone: kind };

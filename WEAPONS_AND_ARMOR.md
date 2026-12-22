@@ -346,7 +346,7 @@ One melee slot, beside the two gun slots. No ammo. Every run starts with the kni
 **What a swing does.**
 
 - From behind, or on someone already down, stunned, asleep, tied up or giving up: a lethal weapon kills; a blunt one knocks them out cold (they can be tied up or dragged, and a colleague who finds them can shake them awake).
-- From the front: a lethal weapon cuts a random body zone, weighted by area like a bullet (head and chest kill, limbs wound); armor stops it if it would slow a round by at least the weapon's pierce. A blunt weapon knocks them down for a moment; hit them again while they are down to knock them out.
+- From the front: a lethal weapon cuts one body zone, picked along a line from you across their body like a bullet's (head and chest kill, limbs wound); armor stops it if it would slow a round by at least the weapon's pierce. A blunt weapon knocks them down for a moment; hit them again while they are down to knock them out.
 - A raised riot shield stops any swing from the front.
 - Blunt weapons never kill, however often they land.
 

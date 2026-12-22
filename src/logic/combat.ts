@@ -1,14 +1,14 @@
 // Bullets, impacts, armor and hit effects. No Phaser here.
 import { armorHit } from './armor';
-import { resolveHit, type HitResolution, type ZoneDef } from './body';
+import { hitLine, resolveLineHit, type HitResolution, type ZoneDef } from './body';
 import type { Character } from './character';
 import { shieldStops } from './specialists';
-import { segmentCircle, segmentWallsT, toLocal } from './geometry';
+import { segmentCircle, segmentWallsT, toLocal, toWorld } from './geometry';
 import type { Vec2 } from './movement';
 import type { Rect } from './room';
 import type { Rng } from './rng';
 import { applyHit, type WoundConfig } from './wounds';
-import { armorZone } from '../config';
+import { armorZone, type ZoneKind } from '../config';
 import { ARMOR_BY_ID } from '../data/armor';
 
 /** What a round does when it lands. */
@@ -68,9 +68,10 @@ export interface Bullet {
 
 export interface CombatConfig {
   zones: readonly ZoneDef[];
-  areas: ReadonlyMap<string, number>;
-  impactRadius: number;
+  /** px: the line a hit is resolved along is nudged sideways by up to this. */
   impactScatter: number;
+  /** How much each kind of zone counts, on top of the length of line inside it. */
+  lineWeight?: Partial<Record<ZoneKind, number>>;
   wounds: WoundConfig;
   ballistics: BallisticsConfig;
 }
@@ -139,17 +140,20 @@ export function stepBullet(
       events.push({ type: 'shield', point: { ...hit.closest }, target: c });
       return events;
     }
-    const impact = {
-      x: hit.closest.x + rng.range(-cfg.impactScatter, cfg.impactScatter),
-      y: hit.closest.y + rng.range(-cfg.impactScatter, cfg.impactScatter),
-    };
-    const local = toLocal({ x: impact.x - c.pos.x, y: impact.y - c.pos.y }, c.facing);
-    const res = resolveHit(c.zones?.defs ?? cfg.zones, c.zones?.areas ?? cfg.areas, local, cfg.impactRadius, rng);
+    // An invisible line across the body along the bullet's path (nudged a little sideways): one of
+    // the zones it crosses is hit, each with a chance in proportion to how much of the line it holds.
+    const speed = Math.hypot(b.vel.x, b.vel.y) || 1;
+    const side = rng.range(-cfg.impactScatter, cfg.impactScatter);
+    const through = { x: hit.closest.x - (b.vel.y / speed) * side - c.pos.x, y: hit.closest.y + (b.vel.x / speed) * side - c.pos.y };
+    const [la, lb] = hitLine(toLocal(through, c.facing), toLocal(b.vel, c.facing), c.hitRadius + 2);
+    const res = resolveLineHit(c.zones?.defs ?? cfg.zones, la, lb, rng, cfg.lineWeight);
     if (!res.zone) {
       b.ignore.add(c.id);
-      events.push({ type: 'graze', point: impact, target: c });
+      events.push({ type: 'graze', point: { x: c.pos.x + through.x, y: c.pos.y + through.y }, target: c });
       continue;
     }
+    const at = toWorld(res.impactLocal, c.facing);
+    const impact = { x: c.pos.x + at.x, y: c.pos.y + at.y };
     b.alive = false;
     b.pos = impact;
     const r = b.round;

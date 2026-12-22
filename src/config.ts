@@ -179,9 +179,13 @@ export const CONFIG = {
       { id: 'head', kind: 'head', layer: 3, shape: { type: 'circle', x: 11, y: 0, r: 4 } },
       { id: 'snout', kind: 'head', layer: 3, shape: { type: 'rect', x: 16, y: 0, w: 5, h: 3 } },
     ],
-    impactRadius: 2.5, // px, a zone is a candidate if it lies within this of the impact point
-    impactScatter: 2, // px, random jitter on the impact point
-    areaSampleStep: 0.25, // px, grid step for the visible-area estimate
+    // A hit draws a line across the body (along the bullet, or from the attacker for a blow); one
+    // of the zones it crosses is hit, each with a chance in proportion to the length of line inside it.
+    impactScatter: 2, // px, the line is nudged sideways by up to this
+    // Each zone's chance is also multiplied by its kind's weight here. A shot flies at about chest
+    // height, so the torso and head take more of it than their outline alone says, and the limbs
+    // reaching out to the sides less. Tuned to keep the old hit mix (scripts/simulate-hits.ts).
+    lineWeight: { head: 2.8, chest: 1.7, stomach: 1, arm: 0.22, leg: 0.55 } as Record<ZoneKind, number>,
   },
 
   wounds: {

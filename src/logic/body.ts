@@ -1,4 +1,5 @@
-// Layered body zones and hit resolution. No Phaser here.
+// Layered body zones and hit resolution: a hit draws a line across the body and picks one of the
+// zones it crosses. No Phaser here.
 import type { ZoneKind } from '../config';
 import type { Rng } from './rng';
 import type { Vec2 } from './movement';
@@ -35,69 +36,94 @@ export function shapeContains(shape: ZoneShape, p: Vec2, pad = 0): boolean {
   }
 }
 
-function shapeBounds(shape: ZoneShape): { x0: number; y0: number; x1: number; y1: number } {
-  switch (shape.type) {
-    case 'circle':
-      return { x0: shape.x - shape.r, y0: shape.y - shape.r, x1: shape.x + shape.r, y1: shape.y + shape.r };
-    case 'ellipse':
-      return { x0: shape.x - shape.rx, y0: shape.y - shape.ry, x1: shape.x + shape.rx, y1: shape.y + shape.ry };
-    case 'rect':
-      return { x0: shape.x - shape.w / 2, y0: shape.y - shape.h / 2, x1: shape.x + shape.w / 2, y1: shape.y + shape.h / 2 };
-  }
-}
-
 /**
- * Visible area of each zone seen from above: for every sample point, only the topmost
- * zone covering it gets credit. Estimated on a grid with spacing `step`.
+ * Where the line from a to b runs through a shape: the stretch inside it as [t0, t1] (0 at a, 1 at
+ * b), or null if it misses.
  */
-export function visibleAreas(zones: readonly ZoneDef[], step: number): Map<string, number> {
-  const areas = new Map<string, number>(zones.map((z) => [z.id, 0]));
-  if (zones.length === 0) return areas;
-  const b = zones.map((z) => shapeBounds(z.shape));
-  const x0 = Math.min(...b.map((r) => r.x0));
-  const y0 = Math.min(...b.map((r) => r.y0));
-  const x1 = Math.max(...b.map((r) => r.x1));
-  const y1 = Math.max(...b.map((r) => r.y1));
-  const byLayer = [...zones].sort((p, q) => q.layer - p.layer);
-  const cell = step * step;
-  for (let y = y0 + step / 2; y < y1; y += step) {
-    for (let x = x0 + step / 2; x < x1; x += step) {
-      const top = byLayer.find((z) => shapeContains(z.shape, { x, y }));
-      if (top) areas.set(top.id, areas.get(top.id)! + cell);
-    }
+export function lineThrough(shape: ZoneShape, a: Vec2, b: Vec2): [number, number] | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (shape.type !== 'rect') {
+    // An ellipse (a circle is one): scale it to the unit circle and solve the quadratic.
+    const rx = shape.type === 'circle' ? shape.r : shape.rx;
+    const ry = shape.type === 'circle' ? shape.r : shape.ry;
+    const px = (a.x - shape.x) / rx;
+    const py = (a.y - shape.y) / ry;
+    const qx = dx / rx;
+    const qy = dy / ry;
+    const A = qx * qx + qy * qy;
+    const B = 2 * (px * qx + py * qy);
+    const C = px * px + py * py - 1;
+    if (A === 0) return C <= 0 ? [0, 1] : null;
+    const disc = B * B - 4 * A * C;
+    if (disc <= 0) return null;
+    const root = Math.sqrt(disc);
+    const t0 = Math.max(0, (-B - root) / (2 * A));
+    const t1 = Math.min(1, (-B + root) / (2 * A));
+    return t1 > t0 ? [t0, t1] : null;
   }
-  return areas;
+  // A rectangle: clip the line to each pair of sides in turn.
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, d, lo, hi] of [
+    [a.x, dx, shape.x - shape.w / 2, shape.x + shape.w / 2],
+    [a.y, dy, shape.y - shape.h / 2, shape.y + shape.h / 2],
+  ]) {
+    if (Math.abs(d) < 1e-12) {
+      if (p < lo || p > hi) return null;
+      continue;
+    }
+    let ta = (lo - p) / d;
+    let tb = (hi - p) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 >= t1) return null;
+  }
+  return [t0, t1];
 }
 
 export interface HitResolution {
-  zone: ZoneDef | null; // null = the bullet grazed past without touching any zone
+  zone: ZoneDef | null; // null = the line passed the body without crossing any zone (a graze)
+  /** Every zone the line crossed, with its weight (the length of line inside it, times its kind's weight). */
   candidates: { id: string; weight: number }[];
+  /** Where the line enters the zone that was hit (the character's local frame). */
   impactLocal: Vec2;
 }
 
 /**
- * Resolve a bullet impact. `impactLocal` is the impact point in the character's local frame.
- * Every zone within `impactRadius` of it is a candidate; one is picked at random weighted by
- * its visible area, so overlapping stacks favour the zone you can see most of.
+ * Resolve a hit along a line drawn across the body, from a to b in the character's local frame
+ * (facing +x). Every zone the line crosses can be the one hit, with a chance in proportion to the
+ * length of line inside it times its kind's `weight` (1 if not given); exactly one is hit, or none
+ * if it crosses nothing.
  */
-export function resolveHit(
-  zones: readonly ZoneDef[],
-  areas: ReadonlyMap<string, number>,
-  impactLocal: Vec2,
-  impactRadius: number,
-  rng: Rng,
-): HitResolution {
-  const candidates = zones
-    .filter((z) => shapeContains(z.shape, impactLocal, impactRadius))
-    .map((z) => ({ zone: z, weight: areas.get(z.id) ?? 0 }))
+export function resolveLineHit(zones: readonly ZoneDef[], a: Vec2, b: Vec2, rng: Rng, weight: Partial<Record<ZoneKind, number>> = {}): HitResolution {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const crossed = zones
+    .map((z) => ({ zone: z, span: lineThrough(z.shape, a, b) }))
+    .filter((c): c is { zone: ZoneDef; span: [number, number] } => c.span !== null)
+    .map((c) => ({ ...c, weight: (c.span[1] - c.span[0]) * len * (weight[c.zone.kind] ?? 1) }))
     .filter((c) => c.weight > 0);
-  const total = candidates.reduce((s, c) => s + c.weight, 0);
-  const summary = candidates.map((c) => ({ id: c.zone.id, weight: c.weight }));
-  if (total <= 0) return { zone: null, candidates: summary, impactLocal };
+  const candidates = crossed.map((c) => ({ id: c.zone.id, weight: c.weight }));
+  const total = crossed.reduce((s, c) => s + c.weight, 0);
+  if (total <= 0) return { zone: null, candidates, impactLocal: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
   let roll = rng.next() * total;
-  for (const c of candidates) {
-    roll -= c.weight;
-    if (roll < 0) return { zone: c.zone, candidates: summary, impactLocal };
-  }
-  return { zone: candidates[candidates.length - 1].zone, candidates: summary, impactLocal };
+  const pick = crossed.find((c) => (roll -= c.weight) < 0) ?? crossed[crossed.length - 1];
+  const t = pick.span[0];
+  return { zone: pick.zone, candidates, impactLocal: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } };
+}
+
+/**
+ * The line a hit is resolved along, in the character's local frame: through the point `through`
+ * (local), running the way `dir` (local, any length), long enough to cross the whole body
+ * (`reach` px either side).
+ */
+export function hitLine(through: Vec2, dir: Vec2, reach: number): [Vec2, Vec2] {
+  const l = Math.hypot(dir.x, dir.y) || 1;
+  const ux = (dir.x / l) * reach;
+  const uy = (dir.y / l) * reach;
+  return [
+    { x: through.x - ux, y: through.y - uy },
+    { x: through.x + ux, y: through.y + uy },
+  ];
 }

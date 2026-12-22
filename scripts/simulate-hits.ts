@@ -2,7 +2,7 @@
 // Fires real bullets through stepBullet at an unarmored player from random directions and
 // distances, aimed at the centre with some spread, and tallies the zone each hit lands on.
 import { CONFIG } from '../src/config';
-import { visibleAreas, type ZoneDef } from '../src/logic/body';
+import type { ZoneDef } from '../src/logic/body';
 import { makeCharacter } from '../src/logic/character';
 import { spawnBullet, stepBullet, type CombatConfig } from '../src/logic/combat';
 import { Rng } from '../src/logic/rng';
@@ -11,17 +11,13 @@ const shots = Number(process.argv[2] ?? 100000);
 const spreadDeg = Number(process.argv[3] ?? 3);
 
 const zones = CONFIG.body.zones as unknown as ZoneDef[];
-const areas = visibleAreas(zones, CONFIG.body.areaSampleStep);
 const cfg: CombatConfig = {
   zones,
-  areas,
-  impactRadius: CONFIG.body.impactRadius,
   impactScatter: CONFIG.body.impactScatter,
+  lineWeight: CONFIG.body.lineWeight,
   wounds: CONFIG.wounds,
+  ballistics: CONFIG.ballistics,
 };
-
-console.log('Visible area (hit weight) per zone:');
-for (const [id, a] of areas) console.log(`  ${id.padEnd(8)} ${a.toFixed(1)} px^2`);
 
 const rng = new Rng(12345);
 const tally = new Map<string, number>();

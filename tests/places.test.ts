@@ -5,7 +5,7 @@ import { BUILDING_TYPES } from '../src/data/buildingTypes';
 import { ENEMY_TYPES } from '../src/data/enemies';
 import { TIER_ORDER } from '../src/data/enemyTiers';
 import { breakGuard, makeAlert, makeGuard, updateGuard, type AiWorld } from '../src/logic/ai';
-import { visibleAreas, type ZoneDef } from '../src/logic/body';
+import type { ZoneDef } from '../src/logic/body';
 import type { Building } from '../src/logic/building';
 import { makeCharacter } from '../src/logic/character';
 import { spawnBullet, stepBullet } from '../src/logic/combat';
@@ -179,7 +179,7 @@ describe('guard dogs', () => {
     let hits = 0;
     for (let i = 0; i < 200; i++) {
       const d = makeCharacter('dog', 'enemy', { x: 100, y: rng.range(-10, 10) }, rng.range(-Math.PI, Math.PI), 14, 0);
-      d.zones = { defs, areas: visibleAreas(defs, CONFIG.body.areaSampleStep) };
+      d.zones = { defs };
       const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
       const b = spawnBullet(shooter, 0, 2000);
       for (let k = 0; k < 10 && b.alive; k++) {

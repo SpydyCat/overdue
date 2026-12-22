@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { MELEE, MELEE_BY_ID, STARTING_MELEE } from '../src/data/melee';
 import { armorSet } from '../src/logic/armor';
-import { visibleAreas, type ZoneDef } from '../src/logic/body';
+import type { ZoneDef } from '../src/logic/body';
 import { makeCharacter, type Character } from '../src/logic/character';
 import { buyMelee, equipMelee, migrateKit, newKit, sellMelee, type Kit } from '../src/logic/kit';
 import { fromBehind, inReach, meleeStrike, pickMeleeTarget } from '../src/logic/melee';
@@ -10,8 +10,7 @@ import { rangeKit } from '../src/logic/range';
 import { Rng } from '../src/logic/rng';
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
-const AREAS = visibleAreas(ZONES, CONFIG.body.areaSampleStep);
-const ctx = (seed = 1) => ({ zones: ZONES, areas: AREAS, impactRadius: CONFIG.body.impactRadius, wounds: CONFIG.wounds, rng: new Rng(seed) });
+const ctx = (seed = 1) => ({ zones: ZONES, scatter: CONFIG.body.impactScatter, lineWeight: CONFIG.body.lineWeight, wounds: CONFIG.wounds, rng: new Rng(seed) });
 const knife = MELEE_BY_ID.knife;
 const baton = MELEE_BY_ID.baton;
 const machete = MELEE_BY_ID.machete;

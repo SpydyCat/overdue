@@ -42,7 +42,7 @@ import {
   type GuardState,
   type Noise,
 } from '../logic/ai';
-import { visibleAreas, type HitResolution, type ZoneDef } from '../logic/body';
+import { resolveLineHit, type HitResolution, type ZoneDef } from '../logic/body';
 import { makeCharacter, type Character } from '../logic/character';
 import { PlayerSlot, RemoteInput, type CoopPlayer } from './playerSlot';
 import type { NetSession } from '../net/session';
@@ -71,7 +71,7 @@ import type { RivalsMatch } from '../logic/pvp';
 import { inRect, newEscort, seesRect, startRun, updateEscort, updateRun, type Escort } from '../logic/escort';
 import { hazardBonus, hazardOf } from '../logic/hazard';
 import { hitsLock, lockDamage } from '../logic/lock';
-import { meleeStrike, pickMeleeTarget } from '../logic/melee';
+import { meleeStrike, pickMeleeTarget, strikeLine } from '../logic/melee';
 import { MELEE_BY_ID, STARTING_MELEE, type MeleeData } from '../data/melee';
 import {
   brief,
@@ -103,7 +103,6 @@ import { breakCamera, CAM_STATES, cameraWorks, inCameraCone, loopCamera, makeCam
 import { isRole, roleArmor, roleType, shieldCovers } from '../logic/specialists';
 import { ROLES } from '../data/specialists';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
-import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
 import { ART_KEYS } from '../art3d';
@@ -129,9 +128,8 @@ import { applyShift, noConduct, scaleShift, shakeMorale, startingMorale, type Co
 export type Palette = { chest: number; stomach: number; arm: number; leg: number; head: number };
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
-const AREAS = visibleAreas(ZONES, CONFIG.body.areaSampleStep); // computed once per page load
 const DOG_ZONES = CONFIG.body.dogZones as unknown as ZoneDef[];
-const DOG_BODY = { defs: DOG_ZONES, areas: visibleAreas(DOG_ZONES, CONFIG.body.areaSampleStep) };
+const DOG_BODY = { defs: DOG_ZONES };
 const ZONE_LABEL: Record<string, string> = { head: 'HEAD', chest: 'CHEST', stomach: 'GUT', arm: 'ARM', leg: 'LEG' };
 
 /** The firing range is not a contract: this seed only names it (and seeds its combat randomness). */
@@ -913,9 +911,8 @@ export class GameScene extends Phaser.Scene {
     this.darkFlashes = [];
     this.combat = {
       zones: ZONES,
-      areas: AREAS,
-      impactRadius: CONFIG.body.impactRadius,
       impactScatter: CONFIG.body.impactScatter,
+      lineWeight: CONFIG.body.lineWeight,
       wounds: CONFIG.wounds,
       ballistics: CONFIG.ballistics,
     };
@@ -2251,7 +2248,7 @@ export class GameScene extends Phaser.Scene {
     const g = e.guard;
     const at = { ...c.pos };
     const helpless = g.state === 'tied' || g.state === 'surrender';
-    const r = meleeStrike(w, c, o, helpless, { zones: c.zones?.defs ?? ZONES, areas: c.zones?.areas ?? AREAS, impactRadius: CONFIG.body.impactRadius, wounds: CONFIG.wounds, rng: this.rng });
+    const r = meleeStrike(w, c, o, helpless, { zones: c.zones?.defs ?? ZONES, scatter: CONFIG.body.impactScatter, lineWeight: CONFIG.body.lineWeight, wounds: CONFIG.wounds, rng: this.rng });
     if (r.kind === 'kill') {
       this.recordKill(c);
       this.floatText(at, w.id === 'knife' ? 'STAB' : 'CUT DOWN', '#ff5555');
@@ -2345,7 +2342,8 @@ export class GameScene extends Phaser.Scene {
       this.floatText(c.pos, 'STAB', '#ff5555');
       this.splatter(c.pos, 3);
     } else {
-      const res = resolveHit(c.zones?.defs ?? ZONES, c.zones?.areas ?? AREAS, { x: 0, y: 0 }, CONFIG.body.impactRadius, this.rng);
+      const [la, lb] = strikeLine(c, this.player.pos, this.rng.range(-CONFIG.body.impactScatter, CONFIG.body.impactScatter));
+      const res = resolveLineHit(c.zones?.defs ?? ZONES, la, lb, this.rng, CONFIG.body.lineWeight);
       if (res.zone) {
         const out = applyMeleeHit(c, res.zone.kind, res.zone.id, this.rng);
         if (out) this.recordKill(c);

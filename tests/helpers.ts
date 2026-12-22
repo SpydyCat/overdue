@@ -1,6 +1,6 @@
 import { buildingFor } from '../src/buildingFor';
 import { CONFIG } from '../src/config';
-import { visibleAreas, type ZoneDef } from '../src/logic/body';
+import type { ZoneDef } from '../src/logic/body';
 import type { Building } from '../src/logic/building';
 import { makeCharacter } from '../src/logic/character';
 import { newKit, type Kit } from '../src/logic/kit';
@@ -11,14 +11,12 @@ import { Rng } from '../src/logic/rng';
 import { parseSeedString } from '../src/logic/seed';
 
 export const zones = CONFIG.body.zones as unknown as ZoneDef[];
-export const areas = visibleAreas(zones, CONFIG.body.areaSampleStep);
 
 export function combatCfg(): CombatConfig {
   return {
     zones,
-    areas,
-    impactRadius: CONFIG.body.impactRadius,
     impactScatter: CONFIG.body.impactScatter,
+    lineWeight: CONFIG.body.lineWeight,
     wounds: CONFIG.wounds,
     ballistics: CONFIG.ballistics,
   };
