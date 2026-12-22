@@ -1,6 +1,6 @@
 // The look: the cel-shaded art sheets (src/art3d, made once with three.js), a grade + vignette (+
-// optional film grain, off by default) shader over the camera that keeps the world black and white
-// with colour accents, and the light map (lit rooms, dark rooms, flashlights, muzzle flashes).
+// optional film grain, off by default) shader over the camera that keeps the world's muted colour
+// and the strong accents (blood, screens), and the light map (lit rooms, dark rooms, flashlights, muzzle flashes).
 // Rendering only: nothing here changes what anyone can see or hit.
 import Phaser from 'phaser';
 import { ART_KEYS, installArt } from '../art3d';
@@ -63,7 +63,8 @@ void main() {
   vec4 c = texture2D(uMainSampler, outTexCoord);
   vec3 col = c.rgb;
   float l = dot(col, vec3(0.299, 0.587, 0.114));
-  // Colour drains to grey, except strong colour (the accents: blood, screens, lasers) when asked.
+  // Colour drains towards grey by uSaturation, except strong colour (the accents: blood, screens,
+  // lasers), which uAccent keeps.
   float hi = max(col.r, max(col.g, col.b));
   float lo = min(col.r, min(col.g, col.b));
   float sat = hi > 0.001 ? (hi - lo) / hi : 0.0;

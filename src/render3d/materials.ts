@@ -140,8 +140,9 @@ float depthAt(ivec2 q) { return texelFetch(tDepth, clamp(q, ivec2(0), hi), 0).r;
 const vec2 AROUND[8] = vec2[8](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
   vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071), vec2(0.7071, -0.7071), vec2(-0.7071, -0.7071));
 bool outline(ivec2 q, float d, float r) {
+  int j0 = r < 1.5 ? 2 : 1; // a line one sample wide: both distances are the same sample
   for (int k = 0; k < 8; k++) {
-    for (int j = 1; j <= 2; j++) {
+    for (int j = j0; j <= 2; j++) {
       ivec2 n = q + ivec2(round(AROUND[k] * max(1.0, r * float(j) * 0.5)));
       float dn = depthAt(n);
       if (dn >= 1.0 || d - dn > uStep) return true;

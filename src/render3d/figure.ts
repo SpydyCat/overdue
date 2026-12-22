@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { buildHead } from '../art3d/people';
 import type { Model } from '../art3d/toon';
+import { shade } from '../art3d/tone';
 import { DOG_LOOK, type Look } from '../data/looks';
 import { bake, type ZoneOf } from './bake';
 import { badgeGeom, bluntGeom, knifeGeom, PISTOL_POINTS, pistolGeom, rifleGeom, riflePoints, ropeGeom, shieldFlatGeom, shieldGeom, type GunPoints } from './items';
@@ -145,7 +146,7 @@ function humanParts(look: Look) {
       }
       if (look.collar !== undefined) {
         m.part();
-        m.prism([[3.4, -2.4], [6.6, 0], [3.4, 2.4]], 12, 2.6, Math.min(1, top + 0.08));
+        m.prism([[3.4, -2.4], [6.6, 0], [3.4, 2.4]], 12, 2.6, shade(top, 0.08));
         m.part();
         m.box(5.6, 0, 11, 2.2, 1.3, 3.2, look.collar, { r: 0.4 });
       }

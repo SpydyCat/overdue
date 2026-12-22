@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { applyGrade } from '../ui/look';
-import { fitScreen } from '../ui/resolution';
+import { fitScreen, SOFTWARE_GL } from '../ui/resolution';
 import { CONFIG } from '../config';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
@@ -77,6 +77,17 @@ export class MenuScene extends Phaser.Scene {
     this.add
       .text(W / 2, 128, 'Take the contract. Pay the rent. Stay alive.', { fontFamily: 'monospace', fontSize: '15px', color: '#8b93a1' })
       .setOrigin(0.5);
+    if (SOFTWARE_GL) {
+      // The browser draws without the graphics card: the game runs, but slowly and at low detail.
+      this.add
+        .text(
+          W / 2,
+          24,
+          'Your browser is drawing without the graphics card, so the game is slow and low detail.\nTurn on graphics (hardware) acceleration in its settings and restart it. In Edge: Settings > System and performance.',
+          { fontFamily: 'monospace', fontSize: '12px', color: '#ffd34d', align: 'center' },
+        )
+        .setOrigin(0.5);
+    }
 
     const run = peekRun('survival');
     const camp = peekRun('campaign');

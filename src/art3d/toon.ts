@@ -1,5 +1,5 @@
 // The cel-shaded art pipeline: models built from simple 3D shapes (three.js), lit from above in three
-// flat tones of grey, seen from straight above through an orthographic camera (true top down: the
+// flat tones of their colour (muted, tone.ts), seen from straight above through an orthographic camera (true top down: the
 // top of a head, the top of a desk), then inked (ink.ts) and shrunk to game pixels. Done once when
 // the game starts; the sheets it makes are ordinary Phaser textures. Rendering only.
 //
@@ -8,12 +8,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CONFIG } from '../config';
 import { ink } from './ink';
+import type { Tone } from './tone';
+
+export { tint, HUE, type Tone } from './tone';
 
 // Colours go through as given (0.5 grey renders as 128).
 THREE.ColorManagement.enabled = false;
-
-/** A surface: a grey (0 black .. 1 white), or a colour. `glow` ignores the light (screens, LEDs). */
-export type Tone = number | { color: number; glow?: boolean };
 
 /** Where the light comes from: straight above (things that turn, like people), or above and to the top left. */
 export type Light = 'top' | 'tilt';

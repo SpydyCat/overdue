@@ -6,6 +6,37 @@ import Phaser from 'phaser';
 import { CONFIG } from '../config';
 
 /**
+ * True when the browser draws WebGL without the graphics card (hardware acceleration turned off, or
+ * a blocked driver): the processor works out every pixel, many times slower. The game then draws at
+ * CONFIG.view.softwareScale with no supersampling, and the menu says how to turn acceleration on.
+ * `?gpu=soft` or `?gpu=hard` in the address overrides it.
+ */
+function softwareGl(): boolean {
+  if (typeof document === 'undefined') return false; // tests
+  const asked = new URLSearchParams(window.location.search).get('gpu');
+  if (asked) return asked === 'soft';
+  // The renderer's name, or null where a context cannot be made with these attributes.
+  const probe = (attrs?: WebGLContextAttributes): string | null => {
+    const gl = document.createElement('canvas').getContext('webgl2', attrs);
+    if (!gl) return null;
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  };
+  try {
+    const name = probe();
+    if (name === null) return false; // no WebGL2 at all: the flat fallback, nothing to scale down
+    // The browser refuses a context that must be fast when it can only make a slow one.
+    return probe({ failIfMajorPerformanceCaveat: true }) === null || /swiftshader|basic render|llvmpipe|softpipe|software/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
+export const SOFTWARE_GL = softwareGl();
+
+/**
  * Screen pixels per view px: enough for the whole screen (the window can be made full screen), in
  * halves, at most CONFIG.view.maxScale. `?res=1.5` in the address overrides it.
  */
@@ -13,6 +44,7 @@ function pickRes(): number {
   if (typeof window === 'undefined') return 1; // tests
   const asked = Number(new URLSearchParams(window.location.search).get('res'));
   if (asked > 0) return Math.min(4, Math.max(0.5, Math.round(asked * 2) / 2));
+  if (SOFTWARE_GL) return CONFIG.view.softwareScale;
   const dpr = window.devicePixelRatio || 1;
   const fit = dpr * Math.min(window.screen.width / CONFIG.view.width, window.screen.height / CONFIG.view.height);
   // Round up to the next half, unless only just over one (a little too sharp beats blurred).

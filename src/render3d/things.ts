@@ -3,6 +3,7 @@
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import type { Tone } from '../art3d/toon';
+import { DOOR } from '../art3d/world';
 import { CONFIG } from '../config';
 import { doorGeom } from './items';
 import { toonMaterial } from './materials';
@@ -46,7 +47,7 @@ export class Door3D {
     this.closed = vertical ? Math.PI / 2 : Math.PI;
     this.angle = this.want = this.closed;
     this.hinge.position.set(hx, -hy, 0);
-    this.plank = new THREE.Mesh(doorGeom(len, DOOR_W, 0.58), thingMaterial(stage));
+    this.plank = new THREE.Mesh(doorGeom(len, DOOR_W, DOOR), thingMaterial(stage));
     this.plank.position.set(len / 2, -DOOR_W / 2, 0);
     this.hinge.add(this.plank);
     this.len = len;
@@ -60,7 +61,7 @@ export class Door3D {
     this.hinge.visible = !blown;
     if (security !== this.security) {
       this.security = security;
-      const tone: Tone = security ? { color: CONFIG.colors.securityDoor } : 0.58;
+      const tone: Tone = security ? { color: CONFIG.colors.securityDoor } : DOOR;
       this.plank.geometry = doorGeom(this.len, DOOR_W, tone);
     }
   }

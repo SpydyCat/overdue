@@ -8,6 +8,7 @@ import Phaser from 'phaser';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { inkMaterial } from './materials';
+import { SOFTWARE_GL } from '../ui/resolution';
 
 /** Screen px drawn past each edge of the view: the Phaser camera moves a little after we draw. */
 const PAD = 32;
@@ -97,7 +98,7 @@ export class Stage3D {
     });
     // Samples per screen pixel: fewer on a very big screen, so a layer stays within the budget.
     const T = CONFIG.look.toon;
-    let ss = Math.max(1, Math.min(4, Math.round(T.liveSS)));
+    let ss = Math.max(1, Math.min(4, Math.round(SOFTWARE_GL ? T.softwareSS : T.liveSS)));
     while (ss > 1 && this.w * this.h * ss * ss > T.liveSamples) ss--;
     this.ss = ss;
     const depth = new THREE.DepthTexture(this.w * this.ss, this.h * this.ss);

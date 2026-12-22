@@ -18,7 +18,7 @@ Sound effects in `public/audio` are processed copies of files from these packs (
 
 ## Art
 
-The world, people, dogs, cars, doors, dropped guns and the flat's stations are made for this game: modelled in code in `src/art3d` and drawn in 3D with three.js (MIT), black and white with a cel-shaded ink outline. No art packs are used for them.
+The world, people, dogs, cars, doors, dropped guns and the flat's stations are made for this game: modelled in code in `src/art3d` and drawn in 3D with three.js (MIT), cel-shaded in muted colours with a black ink outline. No art packs are used for them.
 
 ## UI
 

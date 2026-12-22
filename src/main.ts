@@ -24,6 +24,11 @@ function start(): void {
     pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     physics: { default: 'arcade', arcade: { debug: false } },
+    // Each frame moves the game on by the real time since the last (averaged over a few frames), but
+    // by at most 1 / minFps, so a slow frame slows the game a little instead of making it jump. No
+    // panic cool-down: Phaser's holds the first 120 frames (and those after the window regains focus)
+    // to 1/60 s each, which on a slow machine is a crawl that then suddenly speeds up.
+    fps: { min: CONFIG.view.minFps, panicMax: 0 },
     scene: [MenuScene, HubScene, GameScene, RivalsScene, GameOverScene, CampaignEndScene], // the first one starts
   });
   startPadMenuBridge(game);

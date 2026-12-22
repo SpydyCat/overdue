@@ -1,9 +1,10 @@
 // The flat's stations (data/places.ts) as cel-shaded props, each built to its footprint on the
-// layout (w x h game px, the middle at (0, 0), the back wall towards -y). Greys, with the accents
-// the rest of the art uses: screens glow, the medicine cross and the contract pins are red.
-// Rendering only.
+// layout (w x h game px, the middle at (0, 0), the back wall towards -y). Furniture in muted colours
+// (tone.ts) like the rest of the world, walls grey, and the same accents: screens glow, the medicine
+// cross and the contract pins are red. Rendering only.
 import { Rng } from '../logic/rng';
 import type { Cell, Model, Tone } from './toon';
+import { HUE, tint } from './tone';
 
 const SCREEN: Tone = { color: 0x5fe6ff, glow: true };
 const RED: Tone = { color: 0xd8262c };
@@ -23,7 +24,7 @@ const board: Build = (m, w, h, rng) => {
   const tw = w - 6;
   const td = h - 8;
   const top = 26;
-  m.box(0, 0, 0, tw, td, top, 0.58, { r: 0.8 });
+  m.box(0, 0, 0, tw, td, top, tint(0.58, HUE.timber), { r: 0.8 });
   const pins: [number, number][] = [];
   const n = Math.max(3, Math.round(tw / 16));
   for (let i = 0; i < n; i++) {
@@ -53,8 +54,8 @@ const board: Build = (m, w, h, rng) => {
   }
   // A mug at one end.
   m.part();
-  m.cyl(tw / 2 - 5, td / 2 - 5, top, 2.2, 4, 0.85);
-  m.cyl(tw / 2 - 5, td / 2 - 5, top + 3.4, 1.6, 0.8, 0.2);
+  m.cyl(tw / 2 - 5, td / 2 - 5, top, 2.2, 4, tint(0.62, HUE.crimson));
+  m.cyl(tw / 2 - 5, td / 2 - 5, top + 3.4, 1.6, 0.8, tint(0.2, HUE.darkWood));
 };
 
 /** The gun locker: a tall steel cabinet with a rifle case lying on top. */
@@ -62,7 +63,7 @@ const locker: Build = (m, w, h) => {
   const lw = w - 6;
   const ld = h - 10;
   const top = 58;
-  m.box(0, -2, 0, lw, ld, top, 0.34, { r: 0.6 });
+  m.box(0, -2, 0, lw, ld, top, tint(0.34, HUE.olive), { r: 0.6 });
   m.part();
   m.slab(0, -2, top + 0.05, 0.9, ld - 2, 0.2); // the doors meet
   for (let i = 0; i < 4; i++) m.slab(-lw / 2 + 5, -2 - ld / 2 + 4 + i * 2.5, top + 0.05, 5, 0.7, 0.24);
@@ -82,12 +83,12 @@ const workbench: Build = (m, w, h, rng) => {
   const bd = h - 7;
   const top = 26;
   const L = -bw / 2;
-  m.box(0, -1, 0, bw, bd, top, 0.56, { r: 0.6 });
+  m.box(0, -1, 0, bw, bd, top, tint(0.56, HUE.timber), { r: 0.6 });
   // Vice at the left end.
   m.part();
-  m.box(L + 9, -3, top, 9, 8, 6, 0.28, { r: 0.6 });
+  m.box(L + 9, -3, top, 9, 8, 6, tint(0.28, HUE.drum), { r: 0.6 });
   m.part();
-  m.box(L + 9, 2.5, top, 9, 3, 7, 0.36);
+  m.box(L + 9, 2.5, top, 9, 3, 7, tint(0.36, HUE.drum));
   m.limb([L + 3, 5, top + 4], [L + 15, 5, top + 4], 0.7, 0.7);
   // The rifle, stripped: receiver, barrel, stock, magazine, bolt.
   const rx = L + 34;
@@ -109,12 +110,12 @@ const workbench: Build = (m, w, h, rng) => {
   m.part();
   m.limb([tx + 3, -6, top + 0.6], [tx + 9, -7, top + 0.6], 0.5, 0.72);
   m.part();
-  m.limb([tx - 2, -5.5, top + 0.8], [tx + 3, -6, top + 0.8], 1.1, 0.3);
+  m.limb([tx - 2, -5.5, top + 0.8], [tx + 3, -6, top + 0.8], 1.1, tint(0.34, HUE.crimson));
   // A tray of small parts.
   if (bw > 100) {
     const px = bw / 2 - 26;
     m.part();
-    m.box(px, 2, top, 10, 8, 2, 0.4, { r: 0.6 });
+    m.box(px, 2, top, 10, 8, 2, tint(0.4, HUE.steel), { r: 0.6 });
     m.part();
     m.box(px, 2, top + 1.2, 8.6, 6.6, 1, 0.24);
     for (let i = 0; i < 6; i++) m.ball(px + rng.range(-3, 3), 2 + rng.range(-2, 2), top + 2.1, 0.8, 0.8, 0.5, 0.7);
@@ -139,7 +140,7 @@ const clinic: Build = (m, w, h, rng) => {
   // The kit, on a low shelf beside it.
   const kx = w / 2 - 15;
   m.part();
-  m.box(kx, -2, 0, 22, h - 12, 18, 0.5, { r: 0.6 });
+  m.box(kx, -2, 0, 22, h - 12, 18, tint(0.5, HUE.timber), { r: 0.6 });
   m.part();
   m.box(kx - 2, -2, 18, 14, 10, 5, 0.86, { r: 1.2 });
   m.part();
@@ -149,7 +150,7 @@ const clinic: Build = (m, w, h, rng) => {
     m.part();
     const bx = kx + 7;
     const by = -6 + i * 4 + rng.range(-0.4, 0.4);
-    m.cyl(bx, by, 18, 1.5, 4, 0.66);
+    m.cyl(bx, by, 18, 1.5, 4, tint(0.56, HUE.terracotta));
     m.cyl(bx, by, 22, 1.5, 0.8, 0.95);
   }
 };
@@ -160,7 +161,7 @@ const notes: Build = (m, w, h, rng) => {
   const dd = h - 6;
   const top = 28;
   const dx = w / 2 - dw / 2 - 2;
-  m.box(dx, 0, 0, dw, dd, top, 0.6, { r: 0.8 });
+  m.box(dx, 0, 0, dw, dd, top, tint(0.6, HUE.timber), { r: 0.8 });
   // The laptop, open towards you.
   m.part();
   m.box(dx - 2, -4, top, 10, 13, 1.2, 0.2, { r: 0.6 });
@@ -175,13 +176,13 @@ const notes: Build = (m, w, h, rng) => {
   m.part();
   m.cyl(dx + 5, dd / 2 - 7, top, 3, 1, 0.3);
   m.part();
-  m.cyl(dx + 5, dd / 2 - 7, top + 6, 4.5, 3, 0.5, { r2: 2.5 });
+  m.cyl(dx + 5, dd / 2 - 7, top + 6, 4.5, 3, tint(0.45, HUE.forest), { r2: 2.5 });
   // The chair, pulled out.
   const cx = dx - dw / 2 - 9;
   m.part();
-  m.box(cx, 0, 0, 16, 16, 12, 0.42, { r: 2 });
+  m.box(cx, 0, 0, 16, 16, 12, tint(0.42, HUE.navy), { r: 2 });
   m.part();
-  m.box(cx - 6, 0, 12, 4, 16, 12, 0.36, { r: 1.6 });
+  m.box(cx - 6, 0, 12, 4, 16, 12, tint(0.36, HUE.navy), { r: 1.6 });
 };
 
 /**
@@ -227,27 +228,27 @@ const door: Build = (m, w, h) => {
     m.box(s * (w / 2 - jamb / 2), 0, 0, jamb, h + 8, top, 0.17);
   }
   m.part();
-  m.box(0, 4, 0, w - jamb * 2, 5, 56, 0.5);
+  m.box(0, 4, 0, w - jamb * 2, 5, 56, tint(0.5, HUE.timber));
   m.part();
-  m.slab(0, 4, 56.05, w - jamb * 2 - 4, 1.4, 0.42);
+  m.slab(0, 4, 56.05, w - jamb * 2 - 4, 1.4, tint(0.42, HUE.timber));
   m.part();
-  m.ball(w / 2 - jamb - 6, 0.6, 34, 1.4, 1.4, 1.4, 0.8); // the knob
+  m.ball(w / 2 - jamb - 6, 0.6, 34, 1.4, 1.4, 1.4, tint(0.78, HUE.mustard)); // the knob
   m.part();
-  m.box(0, -h / 2 + 7, 0, Math.min(36, w - 20), 11, 1, 0.3, { r: 0.6 });
-  for (let i = 0; i < 5; i++) m.slab(-14 + i * 7, -h / 2 + 7, 1.05, 0.8, 9, 0.24);
+  m.box(0, -h / 2 + 7, 0, Math.min(36, w - 20), 11, 1, tint(0.34, HUE.coat), { r: 0.6 });
+  for (let i = 0; i < 5; i++) m.slab(-14 + i * 7, -h / 2 + 7, 1.05, 0.8, 9, tint(0.26, HUE.coat));
 };
 
 /** The Army envelope on the kitchen table, opened, the letter half out. */
 const envelope: Build = (m, w, h, rng) => {
-  m.cyl(0, 0, 0, Math.min(w, h) / 2 - 3, 24, 0.62, { seg: 28 });
+  m.cyl(0, 0, 0, Math.min(w, h) / 2 - 3, 24, tint(0.62, HUE.timber), { seg: 28 });
   const rot = rng.range(-0.4, 0.2);
   m.part();
-  m.box(0, 1, 24, 15, 9.5, 0.6, 0.78, { rot });
+  m.box(0, 1, 24, 15, 9.5, 0.6, tint(0.76, HUE.cardboard), { rot });
   m.part();
   m.box(-1.5, -2.5, 24.6, 12, 9, 0.4, 0.97, { rot: rot - 0.25 });
   for (let l = 0; l < 3; l++) m.slab(-1.5 + Math.sin(rot - 0.25) * (l - 1) * 2.4, -2.5 - Math.cos(rot - 0.25) * (l - 1) * 2.4, 25.05, 8, 0.6, 0.55, rot - 0.25);
   m.part();
-  m.disc(4, 3.5, 24.65, 1.6, 0.3, 12); // the stamp
+  m.disc(4, 3.5, 24.65, 1.6, tint(0.4, HUE.crimson), 12); // the stamp
 };
 
 const STATIONS: Record<string, Build> = { board, presets: locker, workbench, clinic, notes, pawn, door, envelope };

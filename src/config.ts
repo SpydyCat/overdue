@@ -5,6 +5,8 @@ export const CONFIG = {
     width: 960,
     height: 540,
     maxScale: 3, // at most this many screen pixels per view px (a 4K screen draws at 3)
+    softwareScale: 1, // ... and this many when the browser draws without the graphics card
+    minFps: 15, // below this many frames a second the game slows down rather than jumping ahead
     background: '#1b1d22',
   },
   tileSize: 32,
@@ -86,25 +88,27 @@ export const CONFIG = {
   look: {
     /**
      * The cel-shaded art (src/art3d): models rendered by three.js from straight above when the game
-     * starts, in greys, with black ink lines. Colour is kept for accents (blood, screens, lasers).
+     * starts, in muted colours (art3d/tone.ts), with black ink lines. Strong colour is kept for the
+     * accents (blood, screens, lasers).
      */
     toon: {
       ss: 4, // samples per game px each way on the art sheets (the ink is worked out at this size)
       liveSS: 2, // samples per screen pixel each way in the live 3D view, drawn every frame (1 to 4)
+      softwareSS: 1, // ... when the browser draws without the graphics card
       liveSamples: 10e6, // ...fewer if a layer would take more samples than this (very big screens)
       liveDetail: 1, // how finely round shapes are cut in the live view (1 = as on the art sheets)
       line: 0.9, // outline width, game px
       lineMin: 1.25, // ...but at least this many screen pixels (the shared camera zoomed out)
       zRange: 128, // px of height the ink pass can tell apart
       bands: [0.8, 0.4], // how square-on to the light a surface must be for the bright and middle tone
-      tones: [1, 0.74, 0.5], // bright, middle, dark: multiplied by the surface's grey
+      tones: [1, 0.74, 0.5], // bright, middle, dark: multiplied by the surface's tone
       ink: 0x0b0b0c, // outlines
       step: 2.5, // px: a surface this much above its neighbour gets a line round it
       seam: 0.62, // seams between parts at the same height: the surface darkened this much
     },
-    /** Screen filters over the world (not the HUD): black and white, with the accents kept. */
+    /** Screen filters over the world (not the HUD): the art's muted colour, the accents kept whole. */
     grade: {
-      saturation: 0, // 1 = untouched, 0 = black and white
+      saturation: 0.85, // 1 = untouched, 0 = black and white (the art is muted already: art3d/tone.ts)
       accent: 1, // strong colours stay (blood, screens, lasers, the players' bands)
       accentBand: [0.42, 0.62], // saturation where colour starts to stay, and is all kept
       contrast: 1.04,
