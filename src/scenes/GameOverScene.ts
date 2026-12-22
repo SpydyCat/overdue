@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { applyGrade } from '../ui/look';
+import { fitScreen } from '../ui/resolution';
 import { CONFIG } from '../config';
 import { DIFFICULTIES, MISSION_TYPES, type MissionCode } from '../data/missionTags';
 import { JOB_BY_ID } from '../data/campaign';
@@ -35,7 +36,7 @@ export class GameOverScene extends Phaser.Scene {
 
   create(data: GameOverData): void {
     stopAllLoops();
-    applyGrade(this.cameras.main, CONFIG.look.menuGrade);
+    applyGrade(fitScreen(this.cameras.main), CONFIG.look.menuGrade);
     this.input.setDefaultCursor(UI_CURSOR);
     const { width: W, height: H } = CONFIG.view;
     const { over, previous, isRecord, summary, history = [], campaign } = data;

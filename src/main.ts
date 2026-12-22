@@ -10,15 +10,17 @@ import { unlockAudio } from './ui/sfx';
 import { GradePipeline } from './ui/look';
 import { initAccount } from './ui/account';
 import { startPadMenuBridge } from './ui/controls';
+import { RES, sharpText } from './ui/resolution';
 
 function start(): void {
+  sharpText();
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
-    width: CONFIG.view.width,
-    height: CONFIG.view.height,
+    // At the screen's own resolution (ui/resolution.ts): every camera zooms by RES.
+    width: CONFIG.view.width * RES,
+    height: CONFIG.view.height * RES,
     backgroundColor: CONFIG.view.background,
-    pixelArt: true,
     pipeline: { Grade: GradePipeline } as unknown as Phaser.Types.Core.PipelineConfig,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     physics: { default: 'arcade', arcade: { debug: false } },

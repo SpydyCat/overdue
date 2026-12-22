@@ -1,6 +1,6 @@
 // The live cel-shaded look, on the GPU: a toon material (three flat tones of grey from the light,
 // colour only for accents) that also writes each part's id into alpha, and the ink pass that turns
-// a supersampled render of it into game pixels with black outlines, by the same rules as the CPU
+// a supersampled render of it into screen pixels with smooth black outlines, by the same rules as the CPU
 // ink of the art sheets (art3d/ink.ts). Rendering only.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
@@ -118,10 +118,11 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
-// For each output pixel, look at its ss x ss samples. A sample is outline where a neighbour is empty
-// or stands above it by more than uStep (so the line goes on the lower surface), seam where a
-// neighbour is a different part at about the same height. Then: ink if any sample is outline and
-// enough of them are drawn; else the samples' average (darker on a seam), if enough are drawn.
+// For each output pixel, look at its ss x ss samples. A sample is outline where something within
+// uLine samples of it is empty or stands above it by more than uStep (so the line goes on the lower
+// surface), seam where a neighbour half as far is a different part at about the same height. The
+// pixel is the average of its samples, as opaque as the share of them drawn (premultiplied), so
+// edges and lines come out smooth.
 const INK_FRAG = /* glsl */ `
 precision highp float;
 precision highp int;
@@ -130,19 +131,40 @@ uniform sampler2D tDepth;
 uniform int uSS;
 uniform float uStep;
 uniform float uSeam;
-uniform float uCut;
-uniform float uLineCut;
+uniform float uLine;
 uniform vec3 uInk;
 uniform vec2 uOrigin;
 out vec4 fragOut;
-float idAt(ivec2 q) { return floor(texelFetch(tColor, q, 0).a * 255.0 + 0.5); }
+ivec2 hi;
+float depthAt(ivec2 q) { return texelFetch(tDepth, clamp(q, ivec2(0), hi), 0).r; }
+const vec2 AROUND[8] = vec2[8](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+  vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071), vec2(0.7071, -0.7071), vec2(-0.7071, -0.7071));
+bool outline(ivec2 q, float d, float r) {
+  for (int k = 0; k < 8; k++) {
+    for (int j = 1; j <= 2; j++) {
+      ivec2 n = q + ivec2(round(AROUND[k] * max(1.0, r * float(j) * 0.5)));
+      float dn = depthAt(n);
+      if (dn >= 1.0 || d - dn > uStep) return true;
+    }
+  }
+  return false;
+}
+bool seam(ivec2 q, float d, float id, int s) {
+  for (int k = 0; k < 4; k++) {
+    ivec2 n = q + ivec2(AROUND[k]) * s;
+    float dn = depthAt(n);
+    if (dn >= 1.0 || abs(dn - d) > uStep) continue;
+    if (floor(texelFetch(tColor, clamp(n, ivec2(0), hi), 0).a * 255.0 + 0.5) > id) return true;
+  }
+  return false;
+}
 void main() {
+  hi = textureSize(tDepth, 0) - 1;
   ivec2 o = ivec2(gl_FragCoord.xy - uOrigin);
-  ivec2 size = textureSize(tDepth, 0);
-  int drawn = 0;
-  int lines = 0;
-  int seams = 0;
+  float r = max(1.0, floor(uLine + 0.5));
+  int s = max(1, int(r * 0.5 + 0.5));
   vec3 sum = vec3(0.0);
+  float drawn = 0.0;
   for (int sy = 0; sy < 4; sy++) {
     if (sy >= uSS) break;
     for (int sx = 0; sx < 4; sx++) {
@@ -150,27 +172,17 @@ void main() {
       ivec2 q = o * uSS + ivec2(sx, sy);
       float d = texelFetch(tDepth, q, 0).r;
       if (d >= 1.0) continue;
-      drawn++;
-      vec4 c = texelFetch(tColor, q, 0);
-      sum += c.rgb;
-      float id = floor(c.a * 255.0 + 0.5);
-      int mark = 0;
-      for (int k = 0; k < 4; k++) {
-        ivec2 n = q + (k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : k == 2 ? ivec2(0, 1) : ivec2(0, -1));
-        if (n.x < 0 || n.y < 0 || n.x >= size.x || n.y >= size.y) continue;
-        float dn = texelFetch(tDepth, n, 0).r;
-        if (dn >= 1.0 || d - dn > uStep) { mark = 2; break; }
-        float idn = idAt(n);
-        if (idn != id && idn > id && abs(dn - d) <= uStep) mark = 1;
+      drawn += 1.0;
+      if (outline(q, d, r)) {
+        sum += uInk;
+        continue;
       }
-      if (mark == 2) lines++;
-      else if (mark == 1) seams++;
+      vec4 c = texelFetch(tColor, q, 0);
+      sum += c.rgb * (seam(q, d, floor(c.a * 255.0 + 0.5), s) ? uSeam : 1.0);
     }
   }
-  float share = float(drawn) / float(uSS * uSS);
-  if (lines > 0 && share >= uLineCut) fragOut = vec4(uInk, 1.0);
-  else if (drawn > 0 && share >= uCut) fragOut = vec4(sum / float(drawn) * (seams > 0 ? uSeam : 1.0), 1.0);
-  else fragOut = vec4(0.0);
+  float total = float(uSS * uSS);
+  fragOut = vec4(sum / total, drawn / total);
 }`;
 
 /** The ink pass: a full-screen triangle pair reading a render target's colour and depth. */
@@ -190,8 +202,7 @@ export function inkMaterial(): THREE.ShaderMaterial {
       uSS: { value: 2 },
       uStep: { value: 0 },
       uSeam: { value: T.seam },
-      uCut: { value: T.cut },
-      uLineCut: { value: T.lineCut },
+      uLine: { value: 2 },
       uInk: { value: new THREE.Vector3(ink.r, ink.g, ink.b) },
       uOrigin: { value: new THREE.Vector2() },
     },

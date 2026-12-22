@@ -95,7 +95,11 @@ export class Stage3D {
       if (l.mask) img.setMask(l.mask);
       return img;
     });
-    this.ss = CONFIG.look.toon.liveSS;
+    // Samples per screen pixel: fewer on a very big screen, so a layer stays within the budget.
+    const T = CONFIG.look.toon;
+    let ss = Math.max(1, Math.min(4, Math.round(T.liveSS)));
+    while (ss > 1 && this.w * this.h * ss * ss > T.liveSamples) ss--;
+    this.ss = ss;
     const depth = new THREE.DepthTexture(this.w * this.ss, this.h * this.ss);
     this.rt = new THREE.WebGLRenderTarget(this.w * this.ss, this.h * this.ss, {
       minFilter: THREE.NearestFilter,
@@ -161,9 +165,10 @@ export class Stage3D {
     const view = this.scene.cameras.main;
     const zoom = view.zoom;
     const wv = view.worldView;
-    // Whole world px at zoom 1, so the 3D world lines up with the tiles under it.
-    const x0 = Math.floor(wv.x - PAD / zoom);
-    const y0 = Math.floor(wv.y - PAD / zoom);
+    // The view's top left is a whole screen pixel, so the picture lands on screen pixel for pixel
+    // (no resampling), and the world inside it is drawn where it is, to a fraction of a pixel.
+    const x0 = wv.x - PAD / zoom;
+    const y0 = wv.y - PAD / zoom;
     const ww = this.w / zoom;
     const wh = this.h / zoom;
     const cam = this.cam;
@@ -184,6 +189,7 @@ export class Stage3D {
     ink.tDepth.value = this.rt.depthTexture;
     ink.uSS.value = this.ss;
     ink.uStep.value = CONFIG.look.toon.step / (FAR - NEAR);
+    ink.uLine.value = Math.max(CONFIG.look.toon.lineMin, CONFIG.look.toon.line * zoom) * this.ss;
     for (let i = 0; i < n; i++) {
       r.setRenderTarget(this.rt);
       r.clear(true, true, false);

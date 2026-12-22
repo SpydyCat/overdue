@@ -1,6 +1,6 @@
-// The look: the cel-shaded art sheets (src/art3d, made once with three.js), a grade + film grain +
-// vignette shader over the camera that keeps the world black and white with colour accents, and the
-// light map (lit rooms, dark rooms, flashlights, muzzle flashes).
+// The look: the cel-shaded art sheets (src/art3d, made once with three.js), a grade + vignette (+
+// optional film grain, off by default) shader over the camera that keeps the world black and white
+// with colour accents, and the light map (lit rooms, dark rooms, flashlights, muzzle flashes).
 // Rendering only: nothing here changes what anyone can see or hit.
 import Phaser from 'phaser';
 import { ART_KEYS, installArt } from '../art3d';

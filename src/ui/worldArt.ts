@@ -3,7 +3,7 @@
 // lamps outside). Rendering only: the walls you collide with and see past are still the rectangles
 // from logic/room.ts.
 import Phaser from 'phaser';
-import { ART_KEYS, EXTRUDE } from '../art3d';
+import { ART_KEYS, ART_RES, EXTRUDE } from '../art3d';
 import { CAR_SPRITES, WORLD_TILES } from '../art3d/world';
 import { CONFIG } from '../config';
 import { BAY, COVER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND, OIL, PUMP_TILES, SITE_ART, WATER, wallTile, type TileRef } from '../data/art';
@@ -21,12 +21,17 @@ export function tileGid(ref: TileRef): number {
   return g;
 }
 
-/** A tilemap over the world sheet, one tile per game tile. */
+/** A tilemap over the world sheet, one tile per game tile (make its layers with worldLayer). */
 export function worldTilemap(scene: Phaser.Scene, cols: number, rows: number): { map: Phaser.Tilemaps.Tilemap; tileset: Phaser.Tilemaps.Tileset } {
-  const ts = CONFIG.tileSize;
+  const ts = Math.round(CONFIG.tileSize * ART_RES); // the sheet's tiles are finer than game tiles
   const map = scene.make.tilemap({ tileWidth: ts, tileHeight: ts, width: cols, height: rows });
   const tileset = map.addTilesetImage('world', ART_KEYS.world, ts, ts, EXTRUDE, EXTRUDE * 2, 1)!;
   return { map, tileset };
+}
+
+/** A blank layer of a worldTilemap, scaled to game tiles. */
+export function worldLayer(map: Phaser.Tilemaps.Tilemap, name: string, tileset: Phaser.Tilemaps.Tileset): Phaser.Tilemaps.TilemapLayer {
+  return map.createBlankLayer(name, tileset)!.setScale(1 / ART_RES);
 }
 
 /** A fixed hash of a few integers and a string: picks tile variants and dark rooms the same way every time. */
@@ -99,10 +104,10 @@ export function buildWorldArt(
   const ts = CONFIG.tileSize;
   const { map, tileset } = worldTilemap(scene, W, H);
   const gid = tileGid;
-  const floor = map.createBlankLayer('floor', tileset)!.setDepth(0);
-  const decals = map.createBlankLayer('decals', tileset)!.setDepth(0.1);
-  const wl = map.createBlankLayer('walls', tileset)!.setDepth(wallDepth).setMask(mask);
-  const pl = map.createBlankLayer('props', tileset)!.setDepth(4).setMask(mask);
+  const floor = worldLayer(map, 'floor', tileset).setDepth(0);
+  const decals = worldLayer(map, 'decals', tileset).setDepth(0.1);
+  const wl = worldLayer(map, 'walls', tileset).setDepth(wallDepth).setMask(mask);
+  const pl = worldLayer(map, 'props', tileset).setDepth(4).setMask(mask);
   const sprites: Phaser.GameObjects.Image[] = [];
   const w3 = opts.world;
   /** A furniture or cover tile, turned `rot`: a tile, or its piece in the 3D view. */
@@ -263,6 +268,7 @@ export function buildWorldArt(
       sprites.push(
         scene.add
           .image((pc.x + pc.w / 2) * ts, (pc.y + pc.h / 2) * ts, ART_KEYS.cars, frame)
+          .setScale(1 / ART_RES)
           .setRotation(turn)
           .setDepth(4)
           .setMask(mask),

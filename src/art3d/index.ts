@@ -3,6 +3,7 @@
 import Phaser from 'phaser';
 import { stationCell } from './stations';
 import { ToonRenderer } from './toon';
+import { RES } from '../ui/resolution';
 import { CAR_SPRITES, GUN_SPRITES, TILE, WORLD_TILES, carCells, doorCell, gunCells, worldCells } from './world';
 
 export const ART_KEYS = {
@@ -13,6 +14,8 @@ export const ART_KEYS = {
 } as const;
 /** Tiles across the world sheet. */
 export const WORLD_COLS = 16;
+/** Sheet pixels per game px: images and tile layers made from the sheets are scaled by 1 / ART_RES. */
+export const ART_RES = RES;
 
 interface Sheet {
   canvas: HTMLCanvasElement;
@@ -30,11 +33,14 @@ export function makeArt(): Record<keyof typeof ART_KEYS, Sheet> {
   try {
     // People are only ever live 3D models (render3d). These sheets are the floors, plus the walls,
     // furniture, cars, doors and dropped guns for when the live view cannot run.
+    // At the screen's resolution: ART_RES pixels per game px (images from them are scaled down by it).
+    const res = ART_RES;
+    const px = (n: number) => Math.round(n * res);
     sheets = {
-      world: { canvas: r.sheet(worldCells(), TILE, TILE, WORLD_COLS), frameW: TILE, frameH: TILE },
-      cars: { canvas: r.sheet(carCells(), TILE, TILE * 2, CAR_SPRITES.length), frameW: TILE, frameH: TILE * 2 },
-      door: { canvas: r.sheet([doorCell()], 8, TILE, 1), frameW: 8, frameH: TILE },
-      guns: { canvas: r.sheet(gunCells(), TILE, TILE, GUN_SPRITES.length), frameW: TILE, frameH: TILE },
+      world: { canvas: r.sheet(worldCells(), TILE, TILE, WORLD_COLS, res), frameW: px(TILE), frameH: px(TILE) },
+      cars: { canvas: r.sheet(carCells(), TILE, TILE * 2, CAR_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE * 2) },
+      door: { canvas: r.sheet([doorCell()], 8, TILE, 1, res), frameW: px(8), frameH: px(TILE) },
+      guns: { canvas: r.sheet(gunCells(), TILE, TILE, GUN_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE) },
     };
   } finally {
     r.dispose();
@@ -110,7 +116,7 @@ export function installStations(textures: Phaser.Textures.TextureManager, list: 
   if (missing.length) {
     const r = new ToonRenderer();
     try {
-      for (const s of missing) if (!textures.exists(keyOf(s))) textures.addCanvas(keyOf(s), r.sheet([stationCell(s.id, s.w, s.h)!], s.w, s.h, 1));
+      for (const s of missing) if (!textures.exists(keyOf(s))) textures.addCanvas(keyOf(s), r.sheet([stationCell(s.id, s.w, s.h)!], s.w, s.h, 1, ART_RES));
     } finally {
       r.dispose();
     }

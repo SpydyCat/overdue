@@ -105,7 +105,7 @@ import { ROLES } from '../data/specialists';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
-import { ART_KEYS } from '../art3d';
+import { ART_KEYS, ART_RES } from '../art3d';
 import { GUN_SPRITES } from '../art3d/world';
 import { CIVILIAN_LOOKS, LOOK_ROW, LOOKS } from '../data/looks';
 import { DogFigure, HumanFigure, type Act, type AnyFigure, type FigurePose, type Hold } from '../render3d/figure';
@@ -114,6 +114,7 @@ import { World3D } from '../render3d/world';
 import { Door3D, follow3D } from '../render3d/things';
 import { droppedGunGeom } from '../render3d/items';
 import { applyGrade, artReady, LightMap, prepareArt, type GradeSettings, type StaticLight } from '../ui/look';
+import { hudCamera, RES } from '../ui/resolution';
 import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
@@ -1001,9 +1002,10 @@ export class GameScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
-    cam.setZoom(1); // a shared screen may have left it zoomed out
+    cam.setZoom(RES); // a shared screen may have left it zoomed out
     this.camTarget = this.add.zone(this.player.pos.x, this.player.pos.y, 1, 1);
-    cam.startFollow(this.camTarget, true, CONFIG.camera.lerp, CONFIG.camera.lerp);
+    // Not rounded to whole pixels: that made the view judder as it eased after you.
+    cam.startFollow(this.camTarget, false, CONFIG.camera.lerp, CONFIG.camera.lerp);
     cam.setDeadzone(CONFIG.camera.deadzone.width, CONFIG.camera.deadzone.height);
 
     this.setupInput();
@@ -2654,7 +2656,8 @@ export class GameScene extends Phaser.Scene {
       this.camTarget.setPosition(at.x, at.y);
       const cam = this.cameras.main;
       const want = frameZoom(framed, CONFIG.coop.leash, CONFIG.coop.zoomMin);
-      cam.setZoom(cam.zoom + (want - cam.zoom) * Math.min(1, CONFIG.coop.zoomRate * dt));
+      const z = cam.zoom / RES; // how far out it is, 1 = normal
+      cam.setZoom(RES * (z + (want - z) * Math.min(1, CONFIG.coop.zoomRate * dt)));
     } else if (this.cameraFocus() !== this.local) {
       // Out of the round: watch someone still in it.
       const f = this.cameraFocus().char.pos;
@@ -5363,7 +5366,7 @@ export class GameScene extends Phaser.Scene {
       return spot;
     }
     return this.textures.exists(ART_KEYS.guns) && GUN_SPRITES.includes(shape)
-      ? this.add.image(pos.x, pos.y, ART_KEYS.guns, GUN_SPRITES.indexOf(shape)).setRotation(angle).setDepth(3)
+      ? this.add.image(pos.x, pos.y, ART_KEYS.guns, GUN_SPRITES.indexOf(shape)).setScale(1 / ART_RES).setRotation(angle).setDepth(3)
       : this.add.rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon).setStrokeStyle(1, 0xaaaaaa).setRotation(angle).setDepth(3);
   }
 
@@ -6048,13 +6051,7 @@ export class GameScene extends Phaser.Scene {
     }
     const main = this.cameras.main;
     applyGrade(main, this.gradeSettings());
-    const hud = this.cameras.add(0, 0, CONFIG.view.width, CONFIG.view.height);
-    const split = () => {
-      for (const o of this.children.list) o.cameraFilter = (o as unknown as { depth: number }).depth >= HUD_DEPTH ? main.id : hud.id;
-    };
-    split();
-    this.events.on(Phaser.Scenes.Events.PRE_RENDER, split);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.PRE_RENDER, split));
+    hudCamera(this, HUD_DEPTH);
   }
 
   protected beamsDrawn = false;

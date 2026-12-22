@@ -74,10 +74,10 @@ function quat(out: THREE.Quaternion, yaw: number, pitch: number, roll: number): 
 // ---------------------------------------------------------------- geometry
 
 const geoms = new Map<string, THREE.BufferGeometry>();
-function geom(key: string, zone: ZoneOf, partBase: number, build: (m: Model) => void): THREE.BufferGeometry {
+function geom(key: string, zone: ZoneOf, partBase: number, build: (m: Model) => void, matrix?: THREE.Matrix4): THREE.BufferGeometry {
   let g = geoms.get(key);
   if (!g) {
-    g = bake(build, { zone, partBase }) ?? new THREE.BufferGeometry();
+    g = bake(build, { zone, partBase, matrix }) ?? new THREE.BufferGeometry();
     geoms.set(key, g);
   }
   return g;
@@ -114,6 +114,7 @@ const FORE = 10.5;
 const THIGH = 12.6;
 const SHIN = 12.4;
 const ANKLE_Z = 2.6;
+const HEAD_SCALE = new THREE.Matrix4().makeScale(1.14, 1.14, 1.14);
 
 function humanParts(look: Look) {
   const k = (name: string) => `${look.id}:${name}`;
@@ -150,40 +151,47 @@ function humanParts(look: Look) {
       }
       for (const s of [-1, 1]) {
         m.part();
-        m.ball(0, s * SHOULDER_Y, SHOULDER_Z - 0.6, 3.4, 3.3, 3.3, top);
+        m.ball(0, s * SHOULDER_Y, SHOULDER_Z - 0.6, 4, 3.9, 3.8, top);
         if (look.accent !== undefined) {
           m.part();
-          m.ball(0, s * (SHOULDER_Y + 0.2), SHOULDER_Z + 1.4, 3.1, 3, 1.9, { color: look.accent });
+          m.ball(0, s * (SHOULDER_Y + 0.3), SHOULDER_Z + 1.6, 3.6, 3.4, 2.1, { color: look.accent });
         }
       }
     }),
+    // A little bigger than life, and limbs a little thicker: a person from above, not a stick figure.
     head: (hat: boolean) =>
-      geom(k(hat ? 'head-hat' : 'head'), HUMAN.bit('head'), 30, (m) => {
-        m.limb([0, 0, -1.5], [0.4, 0, 2.5], 2.3, look.skin);
-        m.part();
-        buildHead(m, look, [0.5, 0, 5], hat);
-      }),
+      geom(
+        k(hat ? 'head-hat' : 'head'),
+        HUMAN.bit('head'),
+        30,
+        (m) => {
+          m.limb([0, 0, -1.5], [0.4, 0, 2.5], 2.4, look.skin);
+          m.part();
+          buildHead(m, look, [0.5, 0, 5], hat);
+        },
+        HEAD_SCALE,
+      ),
     upper: (s: 'L' | 'R') =>
       geom(k(`upper${s}`), HUMAN.bit(`arm${s}`), side(s) < 0 ? 50 : 55, (m) => {
-        m.limb([0, 0, 0], [UPPER, 0, 0], 2.3, top);
+        m.limb([0, 0, 0], [UPPER, 0, 0], 3.1, top);
       }),
     fore: (s: 'L' | 'R') =>
       geom(k(`fore${s}`), HUMAN.bit(`arm${s}`), side(s) < 0 ? 60 : 65, (m) => {
-        m.limb([0, 0, 0], [FORE - 1.6, 0, 0], 2, look.sleeves ?? top);
+        m.limb([0, 0, 0], [FORE - 1.8, 0, 0], 2.7, look.sleeves ?? top);
         m.part();
-        m.ball(FORE, 0, 0, 1.9, 1.9, 1.9, look.skin);
+        m.ball(FORE - 0.2, 0, 0, 2.6, 2.4, 2.4, look.skin);
       }),
     thigh: (s: 'L' | 'R') =>
       geom(k(`thigh${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 70 : 75, (m) => {
-        m.limb([0, 0, 0], [THIGH, 0, 0], 2.9, look.legs);
+        m.limb([0, 0, 0], [THIGH, 0, 0], 3.8, look.legs);
       }),
     shin: (s: 'L' | 'R') =>
       geom(k(`shin${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 80 : 85, (m) => {
-        m.limb([0, 0, 0], [SHIN, 0, 0], 2.5, look.legs);
+        m.limb([0, 0, 0], [SHIN, 0, 0], 3.3, look.legs);
       }),
     foot: (s: 'L' | 'R') =>
       geom(k(`foot${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 90 : 95, (m) => {
-        m.box(1.6, 0, -ANKLE_Z, 6.4, 3.8, 3.6, look.boots, { r: 1.2 });
+        m.box(1.9, 0, -ANKLE_Z, 7.4, 4.8, 3.9, look.boots, { r: 1.7 });
       }),
   };
 }
@@ -398,7 +406,6 @@ export class HumanFigure extends Figure {
   private started = false;
   private phase = 0;
   private gait = 0;
-  private stride = 16;
   private kickT = 0;
   private swingT = -1;
   private swingKind: 'cut' | 'stab' = 'cut';
@@ -665,14 +672,16 @@ export class HumanFigure extends Figure {
     const standing = act.pose === 'stand';
     const want = standing ? clamp((this.speed - 10) / 60, 0, 1) : 0;
     this.gait += (want - this.gait) * (1 - Math.exp(-dt * 9));
-    const stride = clamp(this.speed * 0.12, 12, 26);
-    this.stride += (stride - this.stride) * (1 - Math.exp(-dt * 6));
-    if (standing && this.speed > 1) this.phase += ((this.speed * dt) / this.stride) * Math.PI;
+    // Steps a second, rising with speed as people's do (about 2 walking, 3 and a bit running),
+    // rather than a step every so many px, which at game speeds had the legs going like pistons.
+    // The feet swing as far as a stride can reach and slide the rest, which from above is unseen.
+    const cadence = clamp(1.4 + this.speed * 0.008, 1.6, 3.4);
+    if (standing && this.speed > 1) this.phase += cadence * Math.PI * dt;
     const g = this.gait;
     if (g > 0.001) {
       const s = Math.sin(this.phase);
       const c = Math.cos(this.phase);
-      const amp = Math.min(this.stride / 2, 10.5) * g;
+      const amp = Math.min(act.sneak ? 9 : 13, this.speed / (2 * cadence)) * g;
       const lift = (act.sneak ? 2.2 : act.sprint ? 5 : 3.6) * g;
       const bob = (act.sprint ? 2.2 : 1.2) * g;
       const { x: mx, y: my } = this.move;
@@ -868,11 +877,11 @@ function dogParts() {
     }),
     upper: (i: number) =>
       geom(`dog:upper${i}`, DOG.bit(DOG_LEG_IDS[i]), 40 + i * 4, (m) => {
-        m.limb([0, 0, 0], [DOG_UPPER, 0, 0], 1.9, D.coat);
+        m.limb([0, 0, 0], [DOG_UPPER, 0, 0], 2.3, D.coat);
       }),
     lower: (i: number) =>
       geom(`dog:lower${i}`, DOG.bit(DOG_LEG_IDS[i]), 42 + i * 4, (m) => {
-        m.limb([0, 0, 0], [DOG_LOWER - 1, 0, 0], 1.5, D.coat);
+        m.limb([0, 0, 0], [DOG_LOWER - 1, 0, 0], 1.9, D.coat);
         m.part();
         m.ball(DOG_LOWER, 0, 0, 1.9, 1.6, 1.1, D.coat);
       }),
@@ -907,7 +916,8 @@ export class DogFigure extends Figure {
     this.tumbleTo(lying ? [0, Math.PI / 2, 5.5, 0, -8] : [0, 0, 0, 0, 0], dt);
     const want = lying ? 0 : clamp((this.speed - 10) / 60, 0, 1);
     this.gait += (want - this.gait) * (1 - Math.exp(-dt * 9));
-    if (!lying) this.phase += ((this.speed * dt) / 18) * Math.PI;
+    // Strides a second, about one and a half trotting to three at a run (not one every 36 px).
+    if (!lying && this.speed > 1) this.phase += clamp(1.2 + this.speed * 0.008, 1.4, 3.2) * 2 * Math.PI * dt;
     const g = this.gait;
     const s = Math.sin(this.phase);
     const bob = lying ? 0 : 0.8 * g * Math.abs(Math.cos(this.phase));
@@ -920,7 +930,7 @@ export class DogFigure extends Figure {
     for (let i = 0; i < 4; i++) {
       const [x, y] = DOG_HIPS[i];
       const diag = i === 0 || i === 3 ? 1 : -1;
-      const sw = 3.2 * g * s * diag;
+      const sw = 4.6 * g * s * diag;
       const up = 2 * g * Math.max(0, Math.cos(this.phase) * diag);
       hip.copy(G(x, y, DOG_HIP_Z + bob));
       if (lying) foot.copy(G(x + (i < 2 ? 4 : -4), y * 1.8, 2));

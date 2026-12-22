@@ -164,11 +164,14 @@ export class ToonRenderer {
 
   /**
    * Render `cells` (each cellW x cellH game px, the model's (0, 0) in the middle) into one canvas,
-   * `cols` cells across, row after row.
+   * `cols` cells across, row after row, `res` canvas pixels per game px.
    */
-  sheet(cells: Cell[], cellW: number, cellH: number, cols: number): HTMLCanvasElement {
+  sheet(cells: Cell[], gameW: number, gameH: number, cols: number, res = 1): HTMLCanvasElement {
     const T = CONFIG.look.toon;
-    const ss = T.ss;
+    // Cells in canvas pixels; about T.ss samples per game px each way, at least one per pixel.
+    const cellW = Math.round(gameW * res);
+    const cellH = Math.round(gameH * res);
+    const ss = Math.max(1, Math.round(T.ss / res));
     const rows = Math.ceil(cells.length / cols);
     const out = document.createElement('canvas');
     out.width = cols * cellW;
@@ -177,10 +180,10 @@ export class ToonRenderer {
     const max = Math.min(this.r.capabilities.maxTextureSize, 4096);
     const bc = Math.max(1, Math.floor(max / (cellW * ss)));
     const br = Math.max(1, Math.floor(max / (cellH * ss)));
-    this.cam.left = -cellW / 2;
-    this.cam.right = cellW / 2;
-    this.cam.top = cellH / 2;
-    this.cam.bottom = -cellH / 2;
+    this.cam.left = -gameW / 2;
+    this.cam.right = gameW / 2;
+    this.cam.top = gameH / 2;
+    this.cam.bottom = -gameH / 2;
     this.cam.updateProjectionMatrix();
     for (let start = 0; start < cells.length; start += bc * br) {
       const batch = cells.slice(start, start + bc * br);
@@ -224,7 +227,7 @@ export class ToonRenderer {
       this.r.readRenderTargetPixels(rtData, 0, 0, W, H, data);
       rtColor.dispose();
       rtData.dispose();
-      const px = ink({ w: W, h: H, ss, cellW, cellH, color, data }, { ...T, step: (T.step / T.zRange) * 255 });
+      const px = ink({ w: W, h: H, ss, cellW, cellH, color, data }, { ink: T.ink, seam: T.seam, step: (T.step / T.zRange) * 255, line: T.line * res * ss });
       const img = new ImageData(px, W / ss, H / ss);
       batch.forEach((_, k) => {
         const i = start + k;

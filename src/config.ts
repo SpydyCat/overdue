@@ -1,8 +1,10 @@
 // All tunable numbers live here.
 export const CONFIG = {
   view: {
+    // The layout size in view px. The canvas is drawn at the screen's resolution (ui/resolution.ts).
     width: 960,
     height: 540,
+    maxScale: 3, // at most this many screen pixels per view px (a 4K screen draws at 3)
     background: '#1b1d22',
   },
   tileSize: 32,
@@ -29,7 +31,7 @@ export const CONFIG = {
     range: 16, // tiles
     nearRadius: 1.6, // tiles: you sense anyone this close, even behind you
     rayStepDeg: 1,
-    fog: 0.35, // how dark what you cannot see is (the light map darkens it further)
+    fog: 0.3, // how dark what you cannot see is (the light map darkens it further)
   },
   enemy: {
     hitRadius: 14,
@@ -87,30 +89,31 @@ export const CONFIG = {
      * starts, in greys, with black ink lines. Colour is kept for accents (blood, screens, lasers).
      */
     toon: {
-      ss: 4, // samples per art pixel each way (the ink is worked out at this size)
-      liveSS: 2, // the same for the live 3D view, drawn every frame (1 to 4)
-      liveDetail: 0.6, // how finely round shapes are cut in the live view (1 = as on the art sheets)
+      ss: 4, // samples per game px each way on the art sheets (the ink is worked out at this size)
+      liveSS: 2, // samples per screen pixel each way in the live 3D view, drawn every frame (1 to 4)
+      liveSamples: 10e6, // ...fewer if a layer would take more samples than this (very big screens)
+      liveDetail: 1, // how finely round shapes are cut in the live view (1 = as on the art sheets)
+      line: 0.9, // outline width, game px
+      lineMin: 1.25, // ...but at least this many screen pixels (the shared camera zoomed out)
       zRange: 128, // px of height the ink pass can tell apart
       bands: [0.8, 0.4], // how square-on to the light a surface must be for the bright and middle tone
       tones: [1, 0.74, 0.5], // bright, middle, dark: multiplied by the surface's grey
       ink: 0x0b0b0c, // outlines
       step: 2.5, // px: a surface this much above its neighbour gets a line round it
       seam: 0.62, // seams between parts at the same height: the surface darkened this much
-      cut: 0.5, // share of an art pixel that must be covered for it to show
-      lineCut: 0.25, // ...or this much, if it is outline
     },
     /** Screen filters over the world (not the HUD): black and white, with the accents kept. */
     grade: {
       saturation: 0, // 1 = untouched, 0 = black and white
       accent: 1, // strong colours stay (blood, screens, lasers, the players' bands)
       accentBand: [0.42, 0.62], // saturation where colour starts to stay, and is all kept
-      contrast: 1.12,
-      brightness: 1.0,
-      grain: 0.06, // film grain strength
-      vignette: 0.45, // how dark the corners get
+      contrast: 1.04,
+      brightness: 1.04,
+      grain: 0, // film grain strength (it flickered and read as a horror film)
+      vignette: 0.16, // how dark the corners get
     },
     /** Hub and menus: same filters, gentler, colours kept for the UI. */
-    menuGrade: { saturation: 0.9, contrast: 1.04, brightness: 1, grain: 0.05, vignette: 0.4 },
+    menuGrade: { saturation: 0.9, contrast: 1.02, brightness: 1.02, grain: 0, vignette: 0.14 },
     /** Tints for the UI pieces (data/art.ts UI_PIECES): multiplied over their light grey. */
     ui: {
       button: 0x3a3e48, // menu buttons and panels at rest
@@ -126,8 +129,8 @@ export const CONFIG = {
       bar: 0xb0b4bd, // bar fills: only slightly dimmed
     },
     lighting: {
-      ambient: 0x555b68, // unlit rooms: the light map's base (multiplied over the world)
-      outdoorAmbient: 0x5c6680, // moonlight in the yard
+      ambient: 0x6c727e, // unlit rooms: the light map's base (multiplied over the world)
+      outdoorAmbient: 0x7a849a, // moonlight in the yard
       lamp: 0xffe6bf, // ceiling lights
       streetLamp: 0xc8d4ff,
       lampRadius: 1.1, // x the room cell's half-diagonal

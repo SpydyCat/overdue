@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ink, type InkStyle } from '../src/art3d/ink';
 
-const STYLE: InkStyle = { ink: 0x000000, step: 4, seam: 0.5, cut: 0.5, lineCut: 0.25 };
+const STYLE: InkStyle = { ink: 0x000000, step: 4, seam: 0.5, line: 1 };
 
 /**
  * Buffers from a picture, top row first: '.' empty, a digit is a surface of that height (x10) and
@@ -48,7 +48,7 @@ describe('ink', () => {
     const b = buffers(['11111', '11111', '11511', '11111', '11111']);
     const out = ink({ ...b, ss: 1, cellW: 5, cellH: 5 }, STYLE);
     // No ink round the edge (the cell is full); a ring round the raised middle, on the base.
-    expect(picture(out, 5)).toEqual(['ooooo', 'oo#oo', 'o#o#o', 'oo#oo', 'ooooo']);
+    expect(picture(out, 5)).toEqual(['ooooo', 'o###o', 'o#o#o', 'o###o', 'ooooo']);
   });
 
   it('draws seams, not ink, between parts at the same height', () => {
@@ -63,11 +63,17 @@ describe('ink', () => {
     expect(picture(out, 4)).toEqual(['oo..', 'oo..']);
   });
 
-  it('downsamples: a pixel is opaque when enough samples are drawn', () => {
-    // 4x4 samples to 2x2 pixels; the bottom-right pixel has only one drawn sample (an outline one).
+  it('draws wider lines when asked, still inside the shape', () => {
+    const b = buffers(['........', '.111111.', '.111111.', '.111111.', '.111111.', '.111111.', '.111111.', '........']);
+    const out = ink({ ...b, ss: 1, cellW: 8, cellH: 8 }, { ...STYLE, line: 2 });
+    expect(picture(out, 8)).toEqual(['........', '.######.', '.######.', '.##oo##.', '.##oo##.', '.######.', '.######.', '........']);
+  });
+
+  it('downsamples: a pixel is as opaque as the share of its samples drawn', () => {
+    // 4x4 samples to 2x2 pixels; the bottom-right pixel has only one drawn sample of four.
     const b = buffers(['1111', '1111', '11..', '11.1']);
-    const out = ink({ ...b, ss: 2, cellW: 2, cellH: 2 }, { ...STYLE, lineCut: 0.3 });
-    expect(out[(1 * 2 + 1) * 4 + 3]).toBe(0);
+    const out = ink({ ...b, ss: 2, cellW: 2, cellH: 2 }, STYLE);
+    expect(out[(1 * 2 + 1) * 4 + 3]).toBe(64);
     expect(out[3]).toBe(255);
   });
 });

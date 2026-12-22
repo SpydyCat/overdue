@@ -3,7 +3,7 @@
 // them. E (or a click on a lit station) uses it; the scene that extends this decides what that does.
 // Rendering only: the layout, reach and movement maths are pure functions.
 import Phaser from 'phaser';
-import { installStations } from '../art3d';
+import { ART_RES, installStations } from '../art3d';
 import { stationCell } from '../art3d/stations';
 import { CONFIG } from '../config';
 import { UI_CURSOR, wallTile, type TileRef } from '../data/art';
@@ -13,7 +13,8 @@ import { PadReader, type BridgeKey, type PadKeyMap } from '../ui/controls';
 import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDef } from '../logic/place';
 import { artReady, prepareArt } from '../ui/look';
 import { preloadUi } from '../ui/uiKit';
-import { hash, tileGid, worldTilemap } from '../ui/worldArt';
+import { hudCamera, RES } from '../ui/resolution';
+import { hash, tileGid, worldLayer, worldTilemap } from '../ui/worldArt';
 import { LOOKS } from '../data/looks';
 import { HumanFigure, STILL } from '../render3d/figure';
 import { Stage3D, stageAvailable } from '../render3d/stage';
@@ -44,6 +45,9 @@ interface StationView {
   model: Dimmable | null;
   label: Phaser.GameObjects.Text;
 }
+
+/** Depth from which things are fixed to the screen (the status bar, screens, prompts). */
+const UI_DEPTH = 40;
 
 export abstract class WalkScene extends Phaser.Scene {
   protected place!: PlaceMap;
@@ -101,7 +105,7 @@ export abstract class WalkScene extends Phaser.Scene {
     const props = artReady(this) && !world ? installStations(this.textures, map.stations.map((s) => ({ id: s.id, w: s.rect.w, h: s.rect.h }))) : [];
     this.stationViews = map.stations.map((s, i) => {
       const key = props[i] ?? null;
-      const prop = key ? this.add.image(s.centre.x, s.centre.y, key).setDepth(3) : null;
+      const prop = key ? this.add.image(s.centre.x, s.centre.y, key).setScale(1 / ART_RES).setDepth(3) : null;
       const cell = world ? stationCell(s.id, s.rect.w, s.rect.h) : null;
       const model = cell && world ? world.single(`station-${s.id}-${s.rect.w}x${s.rect.h}`, cell.build, s.centre.x, s.centre.y) : null;
       const art = !!prop || !!model;
@@ -138,8 +142,10 @@ export abstract class WalkScene extends Phaser.Scene {
     const bh = Math.max(mh + top + bottom, H);
     const cam = this.cameras.main;
     cam.setBounds((mw - bw) / 2, (mh - bh) / 2 - (top - bottom) / 2, bw, bh);
-    cam.startFollow(this.you, true, 0.15, 0.15);
-    cam.setRoundPixels(true);
+    cam.setZoom(RES);
+    cam.startFollow(this.you, false, 0.15, 0.15);
+    // The status bar, screens and prompts (depth 40 and up) are fixed to the screen.
+    hudCamera(this, UI_DEPTH);
 
     this.prompt = this.add
       .text(W / 2, H - bottom / 2, '', { fontFamily: 'monospace', fontSize: '14px', color: '#ffd34d', backgroundColor: '#000000b0', padding: { x: 8, y: 3 } })
@@ -252,8 +258,8 @@ export abstract class WalkScene extends Phaser.Scene {
     }
     const { map: tm, tileset } = worldTilemap(this, map.cols, map.rows);
     const gid = tileGid;
-    const floor = tm.createBlankLayer('floor', tileset)!.setDepth(0);
-    const top = tm.createBlankLayer('top', tileset)!.setDepth(2);
+    const floor = worldLayer(tm, 'floor', tileset).setDepth(0);
+    const top = worldLayer(tm, 'top', tileset).setDepth(2);
     const pick = (list: TileRef[], x: number, y: number) => list[Math.floor(hash(id, x, y) * list.length) % list.length];
     const isWall = (x: number, y: number) => x >= 0 && y >= 0 && x < map.cols && y < map.rows && map.kind(x, y) === 'wall';
     const shadows = this.add.graphics().setDepth(1);

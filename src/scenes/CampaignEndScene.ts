@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { applyGrade } from '../ui/look';
+import { fitScreen } from '../ui/resolution';
 import { CONFIG } from '../config';
 import { ENDING_IDS, SPEAKERS, type EndingId } from '../data/campaign';
 import { endingPages } from '../logic/campaign';
@@ -37,7 +38,7 @@ export class CampaignEndScene extends Phaser.Scene {
 
   create(data: CampaignEndData): void {
     stopAllLoops();
-    applyGrade(this.cameras.main, CONFIG.look.menuGrade);
+    applyGrade(fitScreen(this.cameras.main), CONFIG.look.menuGrade);
     this.input.setDefaultCursor(UI_CURSOR);
     this.data_ = data;
     this.page = 0;
