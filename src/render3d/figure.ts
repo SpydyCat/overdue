@@ -107,7 +107,8 @@ const DOG = new Zones(['legFL', 'legFR', 'legBL', 'legBR', 'tail', 'stomach', 'c
 const HIP_Z = 26.5;
 const HIP_Y = 4.2;
 const WAIST = 4.5;
-const SHOULDER_Y = 10;
+// Wide enough that arms hanging at the sides clear the chest: from above they are under the shoulders.
+const SHOULDER_Y = 11;
 const SHOULDER_Z = 12.5;
 const NECK_Z = 15.5;
 const UPPER = 11;
@@ -465,11 +466,12 @@ export class HumanFigure extends Figure {
   private target(a: Float32Array, act: Act): number[] {
     a.fill(0);
     a[P.pelZ] = HIP_Z;
-    // Empty-handed and still: arms hang at the sides, the hands just showing past the shoulders.
-    set3(a, P.hL, 3, -14, 24.5);
-    set3(a, P.hR, 3, 14, 24.5);
-    set3(a, P.eL, -1, -0.4, 0);
-    set3(a, P.eR, -1, 0.4, 0);
+    // Empty-handed and still: arms hang straight down beside the hips, under the shoulders, so from
+    // above they are hidden by them (hands out past the shoulders read as thin sticks: spindly).
+    set3(a, P.hL, 1.5, -11.6, 23.5);
+    set3(a, P.hR, 1.5, 11.6, 23.5);
+    set3(a, P.eL, -1, -0.1, 0);
+    set3(a, P.eR, -1, 0.1, 0);
     set3(a, P.fL, 0.5, -4.8, ANKLE_Z);
     set3(a, P.fR, 0.5, 4.8, ANKLE_Z);
     set3(a, P.kL, 1, -0.15, 0);
@@ -603,11 +605,11 @@ export class HumanFigure extends Figure {
       set3(a, P.eL, 0, -1, -1);
       set3(a, P.eR, 0, 1, -1);
     } else if (act.sprint) {
-      // Running empty-handed: elbows bent, arms pumping.
-      set3(a, P.hL, 4, -11, 34);
-      set3(a, P.hR, 4, 11, 34);
-      set3(a, P.eL, -1, -0.3, -0.3);
-      set3(a, P.eR, -1, 0.3, -0.3);
+      // Running empty-handed: elbows bent and tucked in, arms pumping close to the body.
+      set3(a, P.hL, 3, -11.2, 33);
+      set3(a, P.hR, 3, 11.2, 33);
+      set3(a, P.eL, -1, -0.1, -0.5);
+      set3(a, P.eR, -1, 0.1, -0.5);
     }
     a[P.relo] = act.reload && (act.hold === 'pistol' || act.hold === 'rifle') ? 1 : 0;
     return [0, 0, 0, 0, 0];
@@ -698,11 +700,29 @@ export class HumanFigure extends Figure {
       a[P.pelYaw] += 0.12 * g * s * mx;
       a[P.tYaw] -= 0.16 * g * s * mx;
       a[P.pelRoll] += 0.05 * g * c;
-      const arm = (act.sprint ? 8 : 5.5) * g * a[P.swingArms];
-      a[P.hL] -= arm * s;
-      a[P.hR] += arm * s;
-      a[P.hL + 2] += 1.2 * arm * 0.2 * Math.max(0, -s);
-      a[P.hR + 2] += 1.2 * arm * 0.2 * Math.max(0, s);
+      const swing = g * a[P.swingArms];
+      if (act.sprint) {
+        // Running: each arm swings from the shoulder with the elbow bent, the hand coming up in front
+        // and the elbow going back (a hand slid back and forth threw the elbow out behind).
+        const shX = a[P.pelX] + SHOULDER_Z * Math.sin(a[P.tPitch]);
+        const shZ = a[P.pelZ] + WAIST + SHOULDER_Z * Math.cos(a[P.tPitch]);
+        for (const [i, side] of [
+          [P.hL, -1],
+          [P.hR, 1],
+        ] as const) {
+          const th = 0.55 * side * s; // the upper arm, forward of straight down
+          const ph = 1.3 * th + 0.6; // the forearm, up from level: bent well up, so the hands stay near the chest
+          a[i] += (shX + UPPER * Math.sin(th) + FORE * Math.cos(ph) - a[i]) * swing;
+          a[i + 2] += (shZ - UPPER * Math.cos(th) + FORE * Math.sin(ph) - a[i + 2]) * swing;
+        }
+      } else {
+        // Walking: the hanging arms swing a little, opposite the legs.
+        const arm = 5 * swing;
+        a[P.hL] -= arm * s;
+        a[P.hR] += arm * s;
+        a[P.hL + 2] += 0.24 * arm * Math.max(0, -s);
+        a[P.hR + 2] += 0.24 * arm * Math.max(0, s);
+      }
       // A held gun bobs with the step.
       a[P.hR + 2] += 0.6 * g * c * (1 - a[P.swingArms]);
     }
