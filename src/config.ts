@@ -82,16 +82,29 @@ export const CONFIG = {
 
   /** The look (ui/look.ts): how the art sheets are graded, the lighting and the screen filters. */
   look: {
-    /** Applied once to the bright tile sheets when they load. */
-    sheets: { saturation: 0.38, brightness: 0.8, contrast: 0.9 },
-    /** Screen filters over the world (not the HUD). */
+    /**
+     * The cel-shaded art (src/art3d): models rendered by three.js from straight above when the game
+     * starts, in greys, with black ink lines. Colour is kept for accents (blood, screens, lasers).
+     */
+    toon: {
+      ss: 4, // samples per art pixel each way (the ink is worked out at this size)
+      zRange: 128, // px of height the ink pass can tell apart
+      bands: [0.8, 0.4], // how square-on to the light a surface must be for the bright and middle tone
+      tones: [1, 0.74, 0.5], // bright, middle, dark: multiplied by the surface's grey
+      ink: 0x0b0b0c, // outlines
+      step: 2.5, // px: a surface this much above its neighbour gets a line round it
+      seam: 0.62, // seams between parts at the same height: the surface darkened this much
+      cut: 0.5, // share of an art pixel that must be covered for it to show
+      lineCut: 0.25, // ...or this much, if it is outline
+    },
+    /** Screen filters over the world (not the HUD): black and white, with the accents kept. */
     grade: {
-      saturation: 0.55, // 1 = untouched, 0 = black and white
+      saturation: 0, // 1 = untouched, 0 = black and white
+      accent: 1, // strong colours stay (blood, screens, lasers, the players' bands)
+      accentBand: [0.42, 0.62], // saturation where colour starts to stay, and is all kept
       contrast: 1.12,
       brightness: 1.0,
-      shadowTint: [0.9, 0.97, 1.06], // cold shadows
-      highlightTint: [1.05, 1.0, 0.92], // warm, dirty highlights
-      grain: 0.075, // film grain strength
+      grain: 0.06, // film grain strength
       vignette: 0.45, // how dark the corners get
     },
     /** Hub and menus: same filters, gentler, colours kept for the UI. */
@@ -748,10 +761,11 @@ export const CONFIG = {
     speed: 165, // px/s walking around at home (no sprinting, no aiming)
     hudTop: 64, // px of screen kept above the map for the status bar
     hudBottom: 34, // px below it for the key hints
+    /** Your flat: world tiles by name (src/art3d/world.ts); no wall tiles means walls join up. */
     flat: {
-      floor: ['c:44', 'c:44', 'c:43'] as `${'d' | 'c'}:${number}`[],
-      wall: ['c:37', 'c:38'] as `${'d' | 'c'}:${number}`[],
-      furniture: ['d:216', 'd:217', 'd:218'] as `${'d' | 'c'}:${number}`[],
+      floor: ['wood', 'wood-b'] as string[],
+      wall: [] as string[],
+      furniture: ['chair', 'table', 'plant'] as string[],
     },
   },
 

@@ -3,19 +3,19 @@
 // them. E (or a click on a lit station) uses it; the scene that extends this decides what that does.
 // Rendering only: the layout, reach and movement maths are pure functions.
 import Phaser from 'phaser';
+import { installStations } from '../art3d';
 import { CONFIG } from '../config';
-import { SHEETS, UI_CURSOR, type BaseTileRef as TileRef } from '../data/art';
+import { UI_CURSOR, wallTile, type TileRef } from '../data/art';
 import type { ZoneDef } from '../logic/body';
 import { stepVelocity, type Vec2 } from '../logic/movement';
 import { PadReader, type BridgeKey, type PadKeyMap } from '../ui/controls';
 import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDef } from '../logic/place';
-import { artReady, gradeSheets, preloadArt } from '../ui/look';
+import { artReady, prepareArt } from '../ui/look';
 import { preloadUi } from '../ui/uiKit';
-import { hash } from '../ui/worldArt';
+import { hash, tileGid, worldTilemap } from '../ui/worldArt';
 import { PersonSprite, walkFrame } from './personSprite';
 
 const ZONES = CONFIG.body.zones as unknown as ZoneDef[];
-const SRC = 16;
 
 export interface PlaceLook {
   /** Tiles under walkable floor ('.' and 'P') and outdoor ground (','). */
@@ -25,8 +25,6 @@ export interface PlaceLook {
   /** '=' indoors and '~' outdoors. */
   furniture?: TileRef[];
   scenery?: TileRef[];
-  /** Use this texture for the desert sheet instead of the graded one. */
-  desertKey?: string;
   groundTint?: number;
   /** Flat colours if the art sheets did not load. */
   fallbackFloor: number;
@@ -35,7 +33,10 @@ export interface PlaceLook {
 
 interface StationView {
   s: Station;
+  /** The hit area, outlined when you are in reach (the whole picture when there is no art). */
   frame: Phaser.GameObjects.Rectangle;
+  /** The station's prop, when the art is in. */
+  prop: Phaser.GameObjects.Image | null;
   label: Phaser.GameObjects.Text;
 }
 
@@ -65,13 +66,12 @@ export abstract class WalkScene extends Phaser.Scene {
   }
 
   preload(): void {
-    preloadArt(this);
     preloadUi(this);
   }
 
   /** Build the place and you in it. Call from create(). */
   protected buildPlace(rows: readonly string[], defs: readonly StationDef[], look: PlaceLook, spawn?: Vec2): void {
-    gradeSheets(this);
+    prepareArt(this);
     this.input.setDefaultCursor(UI_CURSOR);
     const ts = CONFIG.tileSize;
     this.place = parsePlace(rows, defs, ts);
@@ -87,15 +87,20 @@ export abstract class WalkScene extends Phaser.Scene {
     const walls = this.physics.add.staticGroup();
     for (const w of map.walls) walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, 0, 0));
     for (const s of map.stations) walls.add(this.add.rectangle(s.centre.x, s.centre.y, s.rect.w, s.rect.h, 0, 0));
-    // Stations: a coloured block with its name over it (placeholder art), lit when you are in reach.
-    this.stationViews = map.stations.map((s) => {
-      const frame = this.add.rectangle(s.centre.x, s.centre.y, s.rect.w - 4, s.rect.h - 4, s.color, 1).setStrokeStyle(2, 0x000000, 0.6).setDepth(3);
+    // Stations: the prop (a coloured block without the art) with its name over it, outlined when
+    // you are in reach.
+    const props = artReady(this) ? installStations(this.textures, map.stations.map((s) => ({ id: s.id, w: s.rect.w, h: s.rect.h }))) : [];
+    this.stationViews = map.stations.map((s, i) => {
+      const key = props[i] ?? null;
+      const prop = key ? this.add.image(s.centre.x, s.centre.y, key).setDepth(3) : null;
+      const frame = this.add.rectangle(s.centre.x, s.centre.y, s.rect.w - 4, s.rect.h - 4, s.color, prop ? 0 : 1).setDepth(3);
+      this.outline(frame, false, !!prop);
       frame.setInteractive({ useHandCursor: true }).on('pointerdown', () => !this.busy && this.near === s && this.use(s));
       const label = this.add
         .text(s.centre.x, s.rect.y - 4, s.label, { fontFamily: 'monospace', fontSize: '11px', color: '#d8dde6', backgroundColor: '#000000a0', padding: { x: 4, y: 1 }, align: 'center' })
         .setOrigin(0.5, 1)
         .setDepth(8);
-      return { s, frame, label };
+      return { s, frame, prop, label };
     });
 
     // You.
@@ -196,12 +201,21 @@ export abstract class WalkScene extends Phaser.Scene {
       for (const sv of this.stationViews) {
         const on = sv.s === near;
         const ok = this.usable(sv.s);
-        sv.frame.setStrokeStyle(on ? 3 : 2, on ? 0xffd34d : 0x000000, on ? 1 : 0.6).setAlpha(ok ? 1 : 0.45);
+        this.outline(sv.frame, on, !!sv.prop);
+        sv.frame.setAlpha(ok ? 1 : 0.45);
+        sv.prop?.setAlpha(ok ? 1 : 0.45);
         sv.label.setColor(on ? '#ffd34d' : ok ? '#d8dde6' : '#7c8491');
       }
     }
     this.prompt.setText(this.busy ? '' : near ? `E  ${near.label}` : this.hint());
     this.prompt.setColor(near ? '#ffd34d' : '#7c8491');
+  }
+
+  /** A station's outline: gold when you are in reach; else a dark edge on a placeholder block, none on a prop. */
+  private outline(frame: Phaser.GameObjects.Rectangle, on: boolean, prop: boolean): void {
+    if (on) frame.setStrokeStyle(prop ? 2 : 3, 0xffd34d, 1);
+    else if (prop) frame.setStrokeStyle();
+    else frame.setStrokeStyle(2, 0x000000, 0.6);
   }
 
   /** The line at the bottom when you are not next to anything. */
@@ -226,15 +240,12 @@ export abstract class WalkScene extends Phaser.Scene {
       }
       return;
     }
-    const tm = this.make.tilemap({ tileWidth: SRC, tileHeight: SRC, width: map.cols, height: map.rows });
-    const dCount = SHEETS.d.cols * SHEETS.d.rows;
-    const dKey = look.desertKey && this.textures.exists(look.desertKey) ? look.desertKey : SHEETS.d.key;
-    const tsD = tm.addTilesetImage('d', dKey, SRC, SRC, 0, 0, 1)!;
-    const tsC = tm.addTilesetImage('c', SHEETS.c.key, SRC, SRC, 0, 0, 1 + dCount)!;
-    const gid = (ref: TileRef) => (ref[0] === 'd' ? 1 : 1 + dCount) + Number(ref.slice(2));
-    const floor = tm.createBlankLayer('floor', [tsD, tsC])!.setScale(ts / SRC).setDepth(0);
-    const top = tm.createBlankLayer('top', [tsD, tsC])!.setScale(ts / SRC).setDepth(2);
+    const { map: tm, tileset } = worldTilemap(this, map.cols, map.rows);
+    const gid = tileGid;
+    const floor = tm.createBlankLayer('floor', tileset)!.setDepth(0);
+    const top = tm.createBlankLayer('top', tileset)!.setDepth(2);
     const pick = (list: TileRef[], x: number, y: number) => list[Math.floor(hash(id, x, y) * list.length) % list.length];
+    const isWall = (x: number, y: number) => x >= 0 && y >= 0 && x < map.cols && y < map.rows && map.kind(x, y) === 'wall';
     const shadows = this.add.graphics().setDepth(1);
     shadows.fillStyle(0x000000, 0.35);
     for (let y = 0; y < map.rows; y++) {
@@ -244,13 +255,12 @@ export abstract class WalkScene extends Phaser.Scene {
         const under = look.ground && !(k === 'floor' && look.floor) ? look.ground : (look.floor ?? look.ground!);
         const t = floor.putTileAt(gid(pick(under, x, y)), x, y);
         if (under === look.ground && look.groundTint !== undefined) t.tint = look.groundTint;
-        if (k === 'wall') top.putTileAt(gid(pick(look.wall, x, y)), x, y);
+        if (k === 'wall') top.putTileAt(gid(look.wall.length ? pick(look.wall, x, y) : wallTile(isWall(x, y - 1), isWall(x + 1, y), isWall(x, y + 1), isWall(x - 1, y))), x, y);
         else if (k === 'furniture' && look.furniture) top.putTileAt(gid(pick(look.furniture, x, y)), x, y);
         else if (k === 'scenery' && look.scenery) top.putTileAt(gid(pick(look.scenery, x, y)), x, y);
         if (k === 'wall' || k === 'furniture' || k === 'scenery' || k === 'station') shadows.fillRect(x * ts + 5, y * ts + 7, ts, ts);
       }
     }
-    top.setTint(0xb4aeaa);
   }
 }
 

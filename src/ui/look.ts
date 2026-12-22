@@ -1,76 +1,25 @@
-// The look: art sheets graded down to fit the game, a colour grade + film grain + vignette shader
-// over the camera, and the light map (lit rooms, dark rooms, flashlights, muzzle flashes).
+// The look: the cel-shaded art sheets (src/art3d, made once with three.js), a grade + film grain +
+// vignette shader over the camera that keeps the world black and white with colour accents, and the
+// light map (lit rooms, dark rooms, flashlights, muzzle flashes).
 // Rendering only: nothing here changes what anyone can see or hit.
 import Phaser from 'phaser';
+import { ART_KEYS, installArt } from '../art3d';
 import { CONFIG } from '../config';
-import { DOOR_FRAMES, PEOPLE_SHEET, RIOT_SHEET, SHEETS, WEAPON_SHEET } from '../data/art';
 import type { Vec2 } from '../logic/movement';
 
 // ---------------------------------------------------------------- sheets
 
-const RAW = (key: string) => `${key}-raw`;
 export const LIGHT_KEY = 'look-light'; // a soft white disc for glows
 
-/** Queue the art sheets (once; later missions reuse them). */
-export function preloadArt(scene: Phaser.Scene): void {
-  for (const s of [...Object.values(SHEETS), WEAPON_SHEET]) {
-    if (!scene.textures.exists(RAW(s.key)) && !scene.textures.exists(s.key)) scene.load.image(RAW(s.key), s.file);
-  }
-  // People are used as drawn (no grade), so they load straight in as spritesheets.
-  for (const p of [PEOPLE_SHEET, RIOT_SHEET]) {
-    if (!scene.textures.exists(p.key)) scene.load.spritesheet(p.key, p.file, { frameWidth: p.size, frameHeight: p.size });
-  }
-}
-
-/** True once the graded sheets exist (they are missing if the files failed to load). */
-export const artReady = (scene: Phaser.Scene) => Object.values(SHEETS).every((s) => scene.textures.exists(s.key));
+/** True once the art sheets are in the game's textures. */
+export const artReady = (scene: Phaser.Scene) => scene.textures.exists(ART_KEYS.world);
 
 /**
- * Make the graded copies of the sheets: most of the colour drained, darker, flatter. Done once with
- * a canvas so it costs nothing per frame. Also makes the soft light disc.
+ * Make the art sheets if they are not made yet (the first time takes a moment) and add them to the
+ * game's textures; also the soft light disc. Safe to call from every scene's create.
  */
-function gradeImage(img: HTMLImageElement, g: { saturation: number; contrast: number; brightness: number }): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(img, 0, 0);
-  const data = ctx.getImageData(0, 0, img.width, img.height);
-  const p = data.data;
-  for (let i = 0; i < p.length; i += 4) {
-    const l = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-    for (let k = 0; k < 3; k++) {
-      let v = l + (p[i + k] - l) * g.saturation;
-      v = (v - 128) * g.contrast + 128;
-      p[i + k] = Math.max(0, Math.min(255, v * g.brightness));
-    }
-  }
-  ctx.putImageData(data, 0, 0);
-  return canvas;
-}
-
-export function gradeSheets(scene: Phaser.Scene): void {
-  const g = CONFIG.look.sheets;
-  for (const s of [...Object.values(SHEETS), WEAPON_SHEET]) {
-    if (scene.textures.exists(s.key) || !scene.textures.exists(RAW(s.key))) continue;
-    const img = scene.textures.get(RAW(s.key)).getSourceImage() as HTMLImageElement;
-    const tex = scene.textures.addCanvas(s.key, gradeImage(img, g))!;
-    scene.textures.remove(RAW(s.key));
-    if (s === SHEETS.d) {
-      for (const [name, [tile, x, y, w, h]] of Object.entries(DOOR_FRAMES)) {
-        tex.add(name, 0, (tile % SHEETS.d.cols) * 16 + x, Math.floor(tile / SHEETS.d.cols) * 16 + y, w, h);
-      }
-    }
-    if ('frames' in s && s.frames) {
-      // Sprite sheets (cars, props): one frame per 16 px tile, named by its index.
-      for (let i = 0; i < s.cols * s.rows; i++) tex.add(String(i), 0, (i % s.cols) * 16, Math.floor(i / s.cols) * 16, 16, 16);
-    }
-    if (s === WEAPON_SHEET) {
-      // One frame per gun, named by its index on the sheet.
-      const n = WEAPON_SHEET.size;
-      for (let i = 0; i < (img.width / n) * (img.height / n); i++) tex.add(String(i), 0, (i % (img.width / n)) * n, Math.floor(i / (img.width / n)) * n, n, n);
-    }
-  }
+export function prepareArt(scene: Phaser.Scene): void {
+  installArt(scene.textures);
   if (!scene.textures.exists(LIGHT_KEY)) {
     const size = 128;
     const canvas = document.createElement('canvas');
@@ -100,6 +49,8 @@ uniform vec3 uShadowTint;
 uniform vec3 uHighlightTint;
 uniform float uGrain;
 uniform float uVignette;
+uniform float uAccent;
+uniform vec2 uAccentBand;
 varying vec2 outTexCoord;
 
 float hash(vec2 p) {
@@ -112,7 +63,12 @@ void main() {
   vec4 c = texture2D(uMainSampler, outTexCoord);
   vec3 col = c.rgb;
   float l = dot(col, vec3(0.299, 0.587, 0.114));
-  col = mix(vec3(l), col, uSaturation);
+  // Colour drains to grey, except strong colour (the accents: blood, screens, lasers) when asked.
+  float hi = max(col.r, max(col.g, col.b));
+  float lo = min(col.r, min(col.g, col.b));
+  float sat = hi > 0.001 ? (hi - lo) / hi : 0.0;
+  float keep = max(uSaturation, uAccent * smoothstep(uAccentBand.x, uAccentBand.y, sat));
+  col = mix(vec3(l), col, keep);
   col = (col - 0.5) * uContrast + 0.5;
   col *= uBrightness;
   col *= mix(uShadowTint, uHighlightTint, smoothstep(0.05, 0.75, l));
@@ -134,6 +90,10 @@ export interface GradeSettings {
   highlightTint?: readonly number[];
   grain: number;
   vignette: number;
+  /** 0..1: how much strong colour survives a low saturation (the accents). */
+  accent?: number;
+  /** Saturation (0..1, of the brightest channel) from which colour starts to survive, and is all kept. */
+  accentBand?: readonly number[];
 }
 
 /** Colour grade, film grain and vignette as one camera post effect. */
@@ -157,6 +117,9 @@ export class GradePipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipelin
     this.set3f('uHighlightTint', high[0], high[1], high[2]);
     this.set1f('uGrain', s.grain);
     this.set1f('uVignette', s.vignette);
+    this.set1f('uAccent', s.accent ?? 0);
+    const band = s.accentBand ?? [0.4, 0.6];
+    this.set2f('uAccentBand', band[0], band[1]);
   }
 }
 

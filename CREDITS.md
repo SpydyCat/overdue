@@ -18,13 +18,7 @@ Sound effects in `public/audio` are processed copies of files from these packs (
 
 ## Art
 
-Tilesheets in `public/art` are copied from these packs by `node scripts/import-art.mjs`. The game drains most of their colour and darkens them when it loads them (`look.sheets` in `src/config.ts`); which tile goes where is in `src/data/art.ts`.
-
-| Pack (file in Assets/) | Used for | License |
-| --- | --- | --- |
-| Kenney Tiny City (`kenney_tiny-city.zip`), kenney.nl | brick walls, concrete, wood and tile floors, cars, bins, planters | CC0 |
-| Kenney Desert Shooter Pack (`kenney_desert-shooter-pack_1.0.zip`), kenney.nl | carpet, dirt yard, desks, crates, barrels, shelves, cabinets, dropped guns | CC0 |
-| Mini Pixel Pack 2 by GrafxKid (`Mini Pixel Pack 2/`, unzipped); highway and desert graphics by Devurandom (opengameart.org/users/devurandom) | roads, fuel bays and pump islands, grass, sand and snow ground, water, cars and police cars, oil stains (`public/art/roadside`) | CC0 |
+The world, people, dogs, cars, doors, dropped guns and the flat's stations are made for this game: modelled in code in `src/art3d` and rendered with three.js (MIT) when the game starts, black and white with a cel-shaded ink outline. No art packs are used for them.
 
 ## UI
 

@@ -7,7 +7,9 @@ Two kinds of entries are logged here:
 
 Each entry says where it shows up, what it looks like today, and what to look for. Sizes are in game pixels (one tile is 32 px; people are about 28 px across, seen from straight above, facing right). The sections are in the order they were added: one per milestone of this update (U3 to U6), then the audit of everything that was already in the game before it (U8), then sounds, then the art the new story's levels will need (Story: Hoshea).
 
-To match the sheets already in `public/art/`: straight top-down, light from the top left, muted colours, a dark outline.
+**Since the cel-shaded art:** the world, people, dogs, cars, doors, dropped guns and the flat's stations are no longer sprite sheets. They are modelled in code (`src/art3d`), rendered by three.js through a straight-down camera when the game starts, and inked: black and white, with colour kept only for accents (blood, screens, lights, the player colours). The entries below that point at `public/art/` sheets, `people.png`, `riot.png` or the import scripts describe the art before that change. New art should be modelled the same way.
+
+To match: straight top-down (you see the tops of heads), greys only except accents, a black ink outline.
 
 ## How to draw people (read this first)
 

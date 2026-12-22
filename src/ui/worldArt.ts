@@ -1,33 +1,32 @@
-// Lays the art tiles over a building: floors by room, brick walls, furniture, outdoor cover, and the
-// fixed lights (one per room cell, some switched off, street lamps outside). Rendering only: the
-// walls you collide with and see past are still the rectangles from logic/room.ts.
+// Lays the cel-shaded tiles (src/art3d) over a building: floors by room, walls, furniture, outdoor
+// cover, roads and the fuel bay, and the fixed lights (one per room cell, some switched off, street
+// lamps outside). Rendering only: the walls you collide with and see past are still the rectangles
+// from logic/room.ts.
 import Phaser from 'phaser';
+import { ART_KEYS, EXTRUDE } from '../art3d';
+import { CAR_SPRITES, WORLD_TILES } from '../art3d/world';
 import { CONFIG } from '../config';
-import {
-  CAR_FRAMES,
-  CAR_SCALE,
-  COVER,
-  FLOOR,
-  FLOOR_DEFAULT,
-  FURNITURE,
-  FURNITURE_DEFAULT,
-  GROUND,
-  OIL,
-  PUMP_TILES,
-  SHEETS,
-  SITE_ART,
-  WALL,
-  WALL_DEFAULT,
-  WATER,
-  type SheetId,
-  type TileRef,
-} from '../data/art';
+import { BAY, COVER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND, OIL, PUMP_TILES, SITE_ART, WATER, wallTile, type TileRef } from '../data/art';
 import { roadIndex, type Building } from '../logic/building';
 import type { Rect } from '../logic/room';
 import { visionPolygon } from '../logic/vision';
 import type { StaticLight } from './look';
 
-const SRC = 16; // px per tile on the sheets
+const TILE_GID = new Map(WORLD_TILES.map((name, i) => [name, i + 1]));
+/** A world tile's index in a tilemap made with worldTileset (1-based; 0 is no tile). */
+export function tileGid(ref: TileRef): number {
+  const g = TILE_GID.get(ref);
+  if (g === undefined) throw new Error(`no world tile called ${ref}`);
+  return g;
+}
+
+/** A tilemap over the world sheet, one tile per game tile. */
+export function worldTilemap(scene: Phaser.Scene, cols: number, rows: number): { map: Phaser.Tilemaps.Tilemap; tileset: Phaser.Tilemaps.Tileset } {
+  const ts = CONFIG.tileSize;
+  const map = scene.make.tilemap({ tileWidth: ts, tileHeight: ts, width: cols, height: rows });
+  const tileset = map.addTilesetImage('world', ART_KEYS.world, ts, ts, EXTRUDE, EXTRUDE * 2, 1)!;
+  return { map, tileset };
+}
 
 /** A fixed hash of a few integers and a string: picks tile variants and dark rooms the same way every time. */
 export function hash(s: string, ...n: number[]): number {
@@ -73,9 +72,8 @@ export interface WorldArt {
   glass: Phaser.GameObjects.Graphics;
 }
 
-/** Optional swaps: another texture for the desert sheet, other ground tiles. */
+/** Optional swaps: other ground tiles. */
 export interface ArtOptions {
-  desertKey?: string;
   ground?: TileRef[];
 }
 
@@ -96,26 +94,12 @@ export function buildWorldArt(
   const H = rows.length;
   const W = rows[0].length;
   const ts = CONFIG.tileSize;
-  const map = scene.make.tilemap({ tileWidth: SRC, tileHeight: SRC, width: W, height: H });
-  // One tileset per sheet, numbered one after another.
-  const first = {} as Record<SheetId, number>;
-  const tilesets: Phaser.Tilemaps.Tileset[] = [];
-  let next = 1;
-  for (const [id, sh] of Object.entries(SHEETS) as [SheetId, (typeof SHEETS)[SheetId]][]) {
-    const key = id === 'd' && opts.desertKey && scene.textures.exists(opts.desertKey) ? opts.desertKey : sh.key;
-    if (!scene.textures.exists(key)) continue;
-    first[id] = next;
-    tilesets.push(map.addTilesetImage(id, key, SRC, SRC, 0, 0, next)!);
-    next += sh.cols * sh.rows;
-  }
-  const gid = (ref: TileRef) => {
-    const i = ref.indexOf(':');
-    return first[ref.slice(0, i) as SheetId] + Number(ref.slice(i + 1));
-  };
-  const floor = map.createBlankLayer('floor', tilesets)!.setScale(ts / SRC).setDepth(0);
-  const decals = map.createBlankLayer('decals', tilesets)!.setScale(ts / SRC).setDepth(0.1);
-  const wl = map.createBlankLayer('walls', tilesets)!.setScale(ts / SRC).setDepth(wallDepth).setMask(mask);
-  const pl = map.createBlankLayer('props', tilesets)!.setScale(ts / SRC).setDepth(4).setMask(mask);
+  const { map, tileset } = worldTilemap(scene, W, H);
+  const gid = tileGid;
+  const floor = map.createBlankLayer('floor', tileset)!.setDepth(0);
+  const decals = map.createBlankLayer('decals', tileset)!.setDepth(0.1);
+  const wl = map.createBlankLayer('walls', tileset)!.setDepth(wallDepth).setMask(mask);
+  const pl = map.createBlankLayer('props', tileset)!.setDepth(4).setMask(mask);
   const sprites: Phaser.GameObjects.Image[] = [];
 
   const owner = roomTiles(b);
@@ -127,7 +111,6 @@ export function buildWorldArt(
   const outdoor = (c: string) => c === ',' || c === '%' || c === 'P' || c === 'X' || c === '_' || c === '~' || c === ':';
   // Hand-built maps: paving, water, glass and fences, and furniture marked apart from walls.
   const glass = scene.add.graphics().setDepth(4).setMask(mask);
-  const wallRefs = WALL[b.type] ?? WALL_DEFAULT;
   const doneCover = new Set<number>();
   const pairedLeft = new Set<number>();
 
@@ -142,16 +125,15 @@ export function buildWorldArt(
   const road = site?.road ?? null;
   /** Lay a road tile: `i` across the road from the map edge, turned to run the road's way. */
   const putRoad = (layer: Phaser.Tilemaps.TilemapLayer, i: number, x: number, y: number) => {
-    const r = siteArt!.road;
-    const sh = SHEETS[r.sheet];
-    const along = road!.side === 'left' || road!.side === 'right' ? y : x;
-    const t = layer.putTileAt(gid(`${r.sheet}:${(along % sh.rows) * sh.cols + r.cols[i]}`), x, y);
+    const t = layer.putTileAt(gid(siteArt!.road[i]), x, y);
     if (road!.side === 'right') t.flipX = true;
     if (road!.side === 'top') t.rotation = Math.PI / 2;
     if (road!.side === 'bottom') t.rotation = -Math.PI / 2;
   };
   const pieceAt = new Map<number, NonNullable<typeof site>['pieces'][number]>();
   for (const pc of site?.pieces ?? []) for (let j = 0; j < pc.h; j++) for (let i = 0; i < pc.w; i++) pieceAt.set((pc.y + j) * W + pc.x + i, pc);
+  /** A building wall (not furniture, not the water round a highway). */
+  const isWall = (x: number, y: number) => ch(x, y) === '#' && !prefabAt(x, y) && !(site?.water && !inBuilding(x, y));
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -159,8 +141,8 @@ export function buildWorldArt(
       const r = hash(code, x, y);
       const prefab = prefabAt(x, y);
       // Floor under everything (furniture and cover are drawn over it with transparency).
-      const ground = siteArt ? (paved(x, y) ? [siteArt.asphalt] : siteArt.ground) : (opts.ground ?? GROUND);
-      const floorRefs = c === '_' ? [SITE_ART.lot.asphalt] : outdoor(c) ? ground : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
+      const ground = siteArt ? (paved(x, y) ? siteArt.asphalt : siteArt.ground) : (opts.ground ?? GROUND);
+      const floorRefs = c === '_' ? SITE_ART.lot.asphalt : outdoor(c) ? ground : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
       floor.putTileAt(gid(pick(floorRefs, r)), x, y);
       const ri = road ? roadIndex(road, W, H, x, y) : -1;
       if (ri >= 0 && c !== '#') putRoad(decals, ri, x, y);
@@ -173,7 +155,7 @@ export function buildWorldArt(
       if (c === ':' || c === ';') {
         // A fence outdoors, glass or bars indoors: a thin see-through line along the run.
         const across = ch(x - 1, y) === c || ch(x + 1, y) === c || !(ch(x, y - 1) === c || ch(x, y + 1) === c);
-        glass.fillStyle(c === ':' ? 0x9aa5b1 : 0x9fd8ff, c === ':' ? 0.55 : 0.4);
+        glass.fillStyle(c === ':' ? 0x9a9a9a : 0xd8dcdc, c === ':' ? 0.6 : 0.45);
         if (across) glass.fillRect(x * ts, y * ts + ts * 0.4, ts, ts * 0.2);
         else glass.fillRect(x * ts + ts * 0.4, y * ts, ts * 0.2, ts);
         continue;
@@ -195,7 +177,8 @@ export function buildWorldArt(
           continue;
         }
         if (!prefab) {
-          wl.putTileAt(gid(pick(wallRefs, r)), x, y); // building wall
+          // A building wall, drawn to join the walls beside it.
+          wl.putTileAt(gid(wallTile(isWall(x, y - 1), isWall(x + 1, y), isWall(x, y + 1), isWall(x - 1, y))), x, y);
           continue;
         }
         // Furniture: two-wide pieces where a run allows, singles elsewhere.
@@ -245,15 +228,13 @@ export function buildWorldArt(
     }
   }
 
-  // The fuel bay: the whole stamp over the road, mirrored when the road is on the right.
+  // The fuel bay: asphalt beside the road (the road itself is already down), mirrored when the road
+  // is on the right. Its pump island is the 'canopy' piece.
   if (site?.station && siteArt) {
     const { x: sx, y: sy, flip } = site.station;
-    const sh = SHEETS[siteArt.station];
-    for (let j = 0; j < sh.rows; j++) {
-      for (let i = 0; i < sh.cols; i++) {
-        const t = decals.putTileAt(gid(`${siteArt.station}:${j * sh.cols + i}`), sx + (flip ? sh.cols - 1 - i : i), sy + j);
-        t.flipX = flip;
-      }
+    const { stationWidth: sw, stationHeight: sh, roadWidth } = CONFIG.building.site;
+    for (let j = 0; j < sh; j++) {
+      for (let i = roadWidth; i < sw; i++) decals.putTileAt(gid(BAY), sx + (flip ? sw - 1 - i : i), sy + j);
     }
   }
 
@@ -261,28 +242,25 @@ export function buildWorldArt(
   function drawPiece(pc: NonNullable<typeof site>['pieces'][number], r: number): void {
     const across = pc.w >= pc.h;
     if (pc.kind === 'car' || pc.kind === 'police') {
-      const f = pc.kind === 'police' ? CAR_FRAMES.police : CAR_FRAMES.car;
-      const sheet = pc.kind === 'police' ? SHEETS.pol : SHEETS.cars;
-      if (!scene.textures.exists(sheet.key)) return;
-      const row = Math.floor(hash(code, 4241, pc.x, pc.y) * f.rows);
-      const frame = row * f.cols + pick(across ? f.horizontal : f.vertical, r);
+      // The sprite's nose points up; turned to lie along the piece, either way round.
+      const frame = pc.kind === 'police' ? CAR_SPRITES.indexOf('police') : Math.floor(hash(code, 4241, pc.x, pc.y) * (CAR_SPRITES.length - 1));
+      const turn = (across ? Math.PI / 2 : 0) + (r < 0.5 ? Math.PI : 0);
       sprites.push(
         scene.add
-          .image((pc.x + pc.w / 2) * ts, (pc.y + pc.h / 2) * ts, sheet.key, String(frame))
-          .setScale(CAR_SCALE)
+          .image((pc.x + pc.w / 2) * ts, (pc.y + pc.h / 2) * ts, ART_KEYS.cars, frame)
+          .setRotation(turn)
           .setDepth(4)
           .setMask(mask),
       );
       return;
     }
-    if (pc.kind === 'pump') {
-      PUMP_TILES.forEach((n, i) => {
-        const t = pl.putTileAt(gid(`${siteArt!.station}:${n}`), pc.x + (across ? i : 0), pc.y + (across ? 0 : i));
+    if (pc.kind === 'pump' || pc.kind === 'canopy') {
+      PUMP_TILES.forEach((ref, i) => {
+        const t = pl.putTileAt(gid(ref), pc.x + (across ? i : 0), pc.y + (across ? 0 : i));
         if (!across) t.rotation = Math.PI / 2;
       });
       return;
     }
-    if (pc.kind === 'canopy') return; // part of the fuel bay stamp
     if (pc.kind === 'block') {
       COVER.block.forEach((ref, i) => pl.putTileAt(gid(ref), pc.x + (i % 2), pc.y + (i >> 1)));
       return;
@@ -299,7 +277,6 @@ export function buildWorldArt(
     return !!site?.water && ch(tx, ty) === '#' && !inBuilding(tx, ty);
   };
   for (const w of walls) if (!isWater(w)) shadows.fillRect(w.x + 5, w.y + 7, w.w, w.h);
-  wl.setTint(0xb4aeaa); // walls a shade darker than the sheet
   return { floor, decals, walls: wl, props: pl, sprites, shadows, glass };
 }
 

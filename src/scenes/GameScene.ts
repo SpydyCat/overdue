@@ -106,12 +106,15 @@ import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, wo
 import { resolveHit } from '../logic/body';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
-import { RIOT_SHEET, riotFrame, SHEETS, WEAPON_ICON, WEAPON_SHEET } from '../data/art';
-import { applyGrade, artReady, gradeSheets, LightMap, preloadArt, type GradeSettings, type StaticLight } from '../ui/look';
-import { buildWorldArt, originOf, staticLights } from '../ui/worldArt';
+import { ART_KEYS } from '../art3d';
+import { GEAR_FRAMES } from '../art3d/people';
+import { GUN_SPRITES } from '../art3d/world';
+import { CIVILIAN_LOOKS, LOOK_ROW } from '../data/looks';
+import { applyGrade, artReady, LightMap, prepareArt, type GradeSettings, type StaticLight } from '../ui/look';
+import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
-import { PersonSprite, walkFrame } from './personSprite';
+import { DOG_RIG, HUMAN_RIG, PersonSprite, walkFrame, type Pose } from './personSprite';
 import { accuracy, newTally, rangeBuilding, tallyHit, targetTiles, type RangeTally } from '../logic/range';
 import { loadRangeKit, saveRangeKit } from '../ui/profileStore';
 import { openWorkbench } from '../ui/workbench';
@@ -745,7 +748,10 @@ export class GameScene extends Phaser.Scene {
   protected bullets: Bullet[] = [];
   protected impactNoise = new WeakMap<Bullet, number>(); // px radius where the bullet lands
   /** Riot shield guards drawn from the riot sheet: their images, made on first draw. */
-  protected riotLooks = new WeakMap<Character, { body: Phaser.GameObjects.Image; flat: Phaser.GameObjects.Image; over: Phaser.GameObjects.Graphics }>();
+  /** Guards, civilians and hostages drawn from the art sheets, with what is needed to walk them. */
+  protected npcSprites = new Map<Character, { sprite: PersonSprite; last: Vec2; walked: number; pose: Pose; hurt: string }>();
+  /** A riot shield guard's shield: held up in front, or lying beside them once let go. */
+  protected shieldLooks = new WeakMap<Character, { up: Phaser.GameObjects.Image; flat: Phaser.GameObjects.Image }>();
   protected drops: DroppedWeapon[] = [];
   protected noises: NoiseRing[] = [];
   protected camTarget!: Phaser.GameObjects.Zone;
@@ -896,12 +902,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   preload(): void {
-    preloadArt(this);
     preloadUi(this);
   }
 
   create(): void {
-    gradeSheets(this);
+    prepareArt(this);
+    this.npcSprites = new Map();
     this.lightMap = null;
     this.beamPoly = null;
     this.darkFlashes = [];
@@ -1170,8 +1176,7 @@ export class GameScene extends Phaser.Scene {
       const block = this.add.rectangle(r.x + r.w / 2, r.y + r.h / 2, r.w, r.h, 0x000000, 0);
       group.add(block);
       const gfx = this.add.graphics().setDepth(DOOR_DEPTH);
-      const hasArt = this.textures.exists(SHEETS.d.key) && this.textures.get(SHEETS.d.key).has('door-edge');
-      const img = hasArt ? this.add.image(0, 0, SHEETS.d.key, 'door-edge').setDepth(DOOR_DEPTH).setTint(0xb4aeaa) : null;
+      const img = this.textures.exists(ART_KEYS.door) ? this.add.image(0, 0, ART_KEYS.door, 0).setDepth(DOOR_DEPTH) : null;
       const view: DoorView = { door, open: false, block, gfx, img, lock: door.lock ?? 'none', blown: false };
       this.doors.push(view);
       this.drawDoor(view);
@@ -2634,6 +2639,7 @@ export class GameScene extends Phaser.Scene {
         p.sprite.setWalk(walkFrame(p.walked, speed));
       }
     });
+    this.animateNpcs(dt);
     // Aiming pushes the camera further along your aim; scopes push it further still.
     if (this.sharedScreen) {
       // One screen for both: the middle of everyone still in the mission, no look-ahead
@@ -5342,8 +5348,8 @@ export class GameScene extends Phaser.Scene {
 
   /** A gun lying on the floor. */
   protected dropView(pos: Vec2, angle: number, shape: WeaponStats['shape']): Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image {
-    return this.textures.exists(WEAPON_SHEET.key) && WEAPON_ICON[shape] !== undefined
-      ? this.add.image(pos.x, pos.y, WEAPON_SHEET.key, String(WEAPON_ICON[shape])).setRotation(angle).setDepth(3)
+    return this.textures.exists(ART_KEYS.guns) && GUN_SPRITES.includes(shape)
+      ? this.add.image(pos.x, pos.y, ART_KEYS.guns, GUN_SPRITES.indexOf(shape)).setRotation(angle).setDepth(3)
       : this.add.rectangle(pos.x, pos.y, 12, 4, CONFIG.colors.weapon).setStrokeStyle(1, 0xaaaaaa).setRotation(angle).setDepth(3);
   }
 
@@ -5352,9 +5358,8 @@ export class GameScene extends Phaser.Scene {
   /** Draw a character's body zones in its local frame, bottom layer first, wounded zones in red. */
   protected redraw(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): void {
     g.clear();
-    const sprite = this.slotOf(c)?.sprite;
+    const sprite = this.spriteFor(c, g, palette);
     if (sprite) return this.redrawSprite(c, sprite);
-    if (c.shield && g.parentContainer && this.textures.exists(RIOT_SHEET.key)) return this.redrawRiot(c, g);
     const sorted = [...(c.zones?.defs ?? ZONES)].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
     g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
@@ -5385,45 +5390,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * A riot shield guard drawn from the riot sheet: the officer behind the shield while it is up (the
-   * sheet's own pistol beside it), or without it, gun in hand, and the shield on the floor beside
-   * them. Wounded zones go in red over the top; a dead one is darkened.
-   */
-  protected redrawRiot(c: Character, g: Phaser.GameObjects.Graphics): void {
-    let look = this.riotLooks.get(c);
-    if (!look) {
-      const img = (name: Parameters<typeof riotFrame>[0]) => this.add.image(0, 0, RIOT_SHEET.key, riotFrame(name));
-      look = { flat: img('shield-flat').setPosition(2, 16), body: img('shield'), over: this.add.graphics() };
-      const box = g.parentContainer;
-      box.addAt([look.flat, look.body, look.over], box.getIndex(g) + 1);
-      this.riotLooks.set(c, look);
-    }
-    const dead = !c.alive;
-    const up = c.shield!.up && !dead;
-    g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
-    g.fillCircle(1, 1, 14);
-    if (!up && !dead && c.armed) this.drawGun(g, c);
-    look.flat.setVisible(!up);
-    look.body.setFrame(riotFrame(up ? 'shield' : 'officer'));
-    if (dead) look.body.setTint(0x6a6a6a);
-    else look.body.clearTint();
-    const over = look.over;
-    over.clear();
-    for (const z of c.zones?.defs ?? ZONES) {
-      if (!c.wounds.zones.includes(z.id)) continue;
-      over.fillStyle(CONFIG.colors.wounded, 0.75);
-      const s = z.shape;
-      if (s.type === 'rect') over.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
-      else if (s.type === 'ellipse') over.fillEllipse(s.x, s.y, s.rx * 2, s.ry * 2);
-      else over.fillCircle(s.x, s.y, s.r);
-    }
-    if (dead) {
-      this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
-      this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
-    }
-  }
-
   /** A riot shield: a curved slab across the front while held, lying flat beside them once dropped. */
   protected drawShield(g: Phaser.GameObjects.Graphics, arc: number, up: boolean): void {
     if (!up) {
@@ -5444,15 +5410,100 @@ export class GameScene extends Phaser.Scene {
     g.strokePath();
   }
 
-  /** A player drawn from the people sheet: zone layers, red over wounded zones, poses when dead or down. */
+  /**
+   * The sprite `c` is drawn with: a player's own, or for anyone else one made from the art sheets on
+   * first use (the look picked by their palette). Null without the art (the zone shapes are drawn).
+   */
+  protected spriteFor(c: Character, g: Phaser.GameObjects.Graphics, palette: Palette): PersonSprite | null {
+    const slot = this.slotOf(c);
+    if (slot) return slot.sprite;
+    const known = this.npcSprites.get(c);
+    if (known) return known.sprite;
+    const box = g.parentContainer;
+    const dog = c.zones?.defs === DOG_ZONES;
+    const rig = dog ? DOG_RIG : HUMAN_RIG;
+    if (!box || !PersonSprite.available(this, rig)) return null;
+    const sprite = new PersonSprite(this, dog ? 0 : this.lookRow(c, palette), box, g, rig);
+    this.npcSprites.set(c, { sprite, last: { ...c.pos }, walked: 0, pose: 'stand', hurt: '' });
+    if (c.shield && this.textures.exists(ART_KEYS.gear)) {
+      const img = (name: (typeof GEAR_FRAMES)[number]) => this.add.image(0, 0, ART_KEYS.gear, GEAR_FRAMES.indexOf(name));
+      const look = { up: img('shield-up'), flat: img('shield-flat').setPosition(2, 16) };
+      box.addAt(look.flat, box.getIndex(g) + 1);
+      box.addAt(look.up, box.getIndex(sprite.gun) + 1);
+      this.shieldLooks.set(c, look);
+    }
+    return sprite;
+  }
+
+  /** Which row of the people sheet (data/looks.ts) someone in `palette` wears. */
+  protected lookRow(c: Character, palette: Palette): number {
+    const C = CONFIG.colors;
+    if (palette === C.target) return LOOK_ROW.target;
+    if (palette === C.hostage) return LOOK_ROW.hostage;
+    if (palette === C.civilian) return LOOK_ROW[CIVILIAN_LOOKS[Math.floor(hash(c.id, 7) * CIVILIAN_LOOKS.length)]];
+    for (const [id, p] of Object.entries(C.enemyRoles)) if (p === palette) return LOOK_ROW[id === 'shield' ? 'riot' : id] ?? LOOK_ROW.grunt;
+    for (const [id, p] of Object.entries(C.enemyTiers)) if (p === palette) return LOOK_ROW[id] ?? LOOK_ROW.grunt;
+    return LOOK_ROW.grunt;
+  }
+
+  /** How someone lies or stands: dead, knocked down, tied up, hands up, or on their feet. */
+  protected poseOf(c: Character): Pose {
+    if (!c.alive) return 'dead';
+    const slot = this.slotOf(c);
+    if (slot) return slot.down.downed ? 'down' : 'stand';
+    if (c.downFor > 0) return 'down';
+    const guard = this.enemies.find((e) => e.guard.char === c)?.guard;
+    if (guard?.state === 'tied') return 'tied';
+    if (guard?.state === 'surrender') return 'surrender';
+    if (this.hostage?.char === c && !this.hostage.freed) return 'tied';
+    if (this.civilians.find((v) => v.civ.char === c)?.civ.state === 'cower') return 'surrender';
+    return 'stand';
+  }
+
+  /** Each frame: guards, civilians and hostages walk, and take the pose of their state. */
+  protected animateNpcs(dt: number): void {
+    for (const [c, n] of this.npcSprites) {
+      const moved = Math.hypot(c.pos.x - n.last.x, c.pos.y - n.last.y);
+      n.last = { ...c.pos };
+      n.walked += moved;
+      const pose = this.poseOf(c);
+      const hurt = c.wounds.zones.join();
+      if (pose !== n.pose || hurt !== n.hurt) {
+        n.pose = pose;
+        n.hurt = hurt;
+        n.sprite.set({ hurt: c.wounds.zones, pose });
+        this.showShield(c);
+      }
+      n.sprite.setWalk(pose === 'stand' && dt > 0 ? walkFrame(n.walked, moved / dt) : null);
+    }
+  }
+
+  /** A riot shield up in front while held, on the floor beside them once let go. */
+  protected showShield(c: Character): void {
+    const look = this.shieldLooks.get(c);
+    if (!look || !c.shield) return;
+    const up = c.shield.up && c.alive && c.downFor <= 0;
+    look.up.setVisible(up);
+    look.flat.setVisible(!up);
+  }
+
+  /** Someone drawn from the art sheets: zone layers, red over wounded zones, poses when dead, down, tied. */
   protected redrawSprite(c: Character, sprite: PersonSprite): void {
     const slot = this.slotOf(c);
     const dead = !c.alive;
     sprite.under.fillStyle(0x000000, 0.3); // a soft shadow under everyone
     sprite.under.fillCircle(1, 1, 14);
     sprite.gun.clear();
-    if ((c.armed || slot?.meleeOut) && !dead) this.drawGun(sprite.gun, c);
-    sprite.set({ hurt: c.wounds.zones, pose: dead ? 'dead' : slot?.down.downed ? 'down' : 'stand' });
+    const shieldUp = !!c.shield?.up && !dead;
+    if (sprite.rig !== DOG_RIG && (c.armed || slot?.meleeOut) && !dead && !shieldUp) this.drawGun(sprite.gun, c);
+    const pose = this.poseOf(c);
+    sprite.set({ hurt: c.wounds.zones, pose });
+    const n = this.npcSprites.get(c);
+    if (n) {
+      n.pose = pose;
+      n.hurt = c.wounds.zones.join();
+    }
+    this.showShield(c);
     if (dead) {
       this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
       this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
@@ -6096,10 +6147,7 @@ export class GameScene extends Phaser.Scene {
     const ts = CONFIG.tileSize;
     const g = this.add.graphics().setDepth(0.2);
     if (art) {
-      // Faint seams so distances read on the plain tiles.
-      g.lineStyle(1, 0x000000, 0.18);
-      for (let c = 0; c <= this.room.cols; c++) g.lineBetween(c * ts, 0, c * ts, this.room.heightPx);
-      for (let r = 0; r <= this.room.rows; r++) g.lineBetween(0, r * ts, this.room.widthPx, r * ts);
+      // The cel-shaded floors carry their own seams (tiles, boards, carpet squares): no grid over them.
       this.drawPads(g);
       return;
     }
@@ -6159,7 +6207,8 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (d.img) {
-      d.img.setTint(d.lock === 'security' ? 0xb0706a : 0xb4aeaa);
+      if (d.lock === 'security') d.img.setTint(CONFIG.colors.securityDoor);
+      else d.img.clearTint();
       // Seen from above, a door is a plank: closed, it spans the gap; open, it lies along the wall
       // next to the gap. A strip of the door texture with a dark edge.
       const v = d.door.inVerticalWall;
