@@ -60,6 +60,29 @@ export interface StageLayer {
   mask?: Phaser.Display.Masks.GeometryMask;
 }
 
+/**
+ * A turned camera instead of the game's straight-down one (the model viewer, ModelScene): it circles a
+ * point and looks at it from the side, from above or anywhere between. Still orthographic, so the ink
+ * works as in the game.
+ */
+export interface Orbit {
+  /** The point looked at, game axes (x, y, z up), game px. */
+  target: { x: number; y: number; z: number };
+  /** Which side it looks from, game radians: 0 from +x (east), π/2 from +y (south, the game's view). */
+  turn: number;
+  /** How high it looks from, radians: π/2 straight down (the game's view), 0 level with the ground. */
+  tilt: number;
+  /** View px per game px (the game draws at 1). */
+  zoom: number;
+  /** Where on the screen the target is drawn, view px. */
+  at: { x: number; y: number };
+  /** Outlines grow with the zoom (true), or stay as thick on screen as in the game (false). */
+  lineToScale: boolean;
+}
+
+/** How far the turned camera stands from its target, game px (it sees this far either side). */
+const ORBIT_D = 900;
+
 let serial = 0;
 
 export class Stage3D {
@@ -151,6 +174,56 @@ export class Stage3D {
   /** Called just before each draw (things that follow Phaser objects take their place then). */
   readonly beforeRender = new Set<() => void>();
 
+  /** Set to look through a turned camera (the model viewer); null is the game's view, straight down. */
+  orbit: Orbit | null = null;
+  private turned = false;
+
+  /** Point the camera for this frame. Returns screen px per game px for the outline width. */
+  private aim(x0: number, y0: number, ww: number, wh: number, zoom: number): number {
+    const cam = this.cam;
+    const o = this.orbit;
+    if (!o) {
+      if (this.turned) {
+        // Back to straight down.
+        this.turned = false;
+        cam.near = NEAR;
+        cam.far = FAR;
+        cam.up.set(0, 1, 0);
+        cam.position.set(0, 0, CAM_Z);
+        cam.lookAt(0, 0, 0);
+      }
+      cam.left = x0;
+      cam.right = x0 + ww;
+      cam.top = -y0;
+      cam.bottom = -(y0 + wh);
+      cam.updateProjectionMatrix();
+      return zoom;
+    }
+    this.turned = true;
+    // Camera-plane px: the target at o.at on screen, o.zoom view px to a game px.
+    const k = 1 / o.zoom;
+    cam.left = (x0 - o.at.x) * k;
+    cam.right = (x0 + ww - o.at.x) * k;
+    cam.top = (o.at.y - y0) * k;
+    cam.bottom = (o.at.y - y0 - wh) * k;
+    cam.near = 1;
+    cam.far = ORBIT_D * 2;
+    // Three's axes (y up the screen is game -y). h: the level direction toward the camera.
+    const c = Math.cos(o.tilt);
+    const s = Math.sin(o.tilt);
+    const hx = Math.cos(o.turn);
+    const hy = -Math.sin(o.turn);
+    const tx = o.target.x;
+    const ty = -o.target.y;
+    const tz = o.target.z;
+    cam.position.set(tx + ORBIT_D * c * hx, ty + ORBIT_D * c * hy, tz + ORBIT_D * s);
+    // Up on screen: straight up when level, away from the camera's side when looking down.
+    cam.up.set(-s * hx, -s * hy, c);
+    cam.lookAt(tx, ty, tz);
+    cam.updateProjectionMatrix();
+    return zoom * (o.lineToScale ? o.zoom : 1);
+  }
+
   /** Dispose of this along with the stage (geometry and materials made for this scene only). */
   own<T extends { dispose(): void }>(thing: T): T {
     this.owned.push(thing);
@@ -173,11 +246,7 @@ export class Stage3D {
     const ww = this.w / zoom;
     const wh = this.h / zoom;
     const cam = this.cam;
-    cam.left = x0;
-    cam.right = x0 + ww;
-    cam.top = -y0;
-    cam.bottom = -(y0 + wh);
-    cam.updateProjectionMatrix();
+    const scale = this.aim(x0, y0, ww, wh, zoom);
 
     const n = this.layers.length;
     r.setRenderTarget(null);
@@ -189,8 +258,8 @@ export class Stage3D {
     ink.tColor.value = this.rt.texture;
     ink.tDepth.value = this.rt.depthTexture;
     ink.uSS.value = this.ss;
-    ink.uStep.value = CONFIG.look.toon.step / (FAR - NEAR);
-    ink.uLine.value = Math.max(CONFIG.look.toon.lineMin, CONFIG.look.toon.line * zoom) * this.ss;
+    ink.uStep.value = CONFIG.look.toon.step / (cam.far - cam.near);
+    ink.uLine.value = Math.max(CONFIG.look.toon.lineMin, CONFIG.look.toon.line * scale) * this.ss;
     for (let i = 0; i < n; i++) {
       r.setRenderTarget(this.rt);
       r.clear(true, true, false);

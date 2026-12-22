@@ -202,6 +202,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     this.restartAfterPrompt = false;
+    this.drawToolsPanel();
     this.drawAccountPanel();
     const offStatus = onAccountChange(() => this.drawAccountPanel());
     // Logging in, logging out, or the cloud save arriving after page load changes what is saved.
@@ -213,6 +214,25 @@ export class MenuScene extends Phaser.Scene {
       offStatus();
       offSaves();
     });
+  }
+
+  /** The box on the left, across from the account box: the model viewer (ModelScene). */
+  private drawToolsPanel(): void {
+    const x = 128;
+    this.add.text(x, 156, 'Tools', { fontFamily: 'monospace', fontSize: '16px', color: '#e8ecf1' }).setOrigin(0.5);
+    this.add.text(x, 176, 'Look at the 3D models', { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
+    const y = 214;
+    const box = uiBox(this, 'button', x, y, 200, 34, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
+    const text = this.add.text(x, y, 'Model viewer', { fontFamily: 'monospace', fontSize: '15px', color: '#d8dde6' }).setOrigin(0.5);
+    box.on('pointerover', () => {
+      box.setTint(CONFIG.look.ui.hover);
+      text.setColor('#ffffff');
+    });
+    box.on('pointerout', () => {
+      box.setTint(CONFIG.look.ui.button);
+      text.setColor('#d8dde6');
+    });
+    box.on('pointerdown', () => !this.promptOpen && this.scene.start('Models'));
   }
 
   /** The account box on the right: log in / sign up as a guest, log out / delete when logged in. */
