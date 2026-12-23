@@ -79,7 +79,7 @@ export class HubScene extends WalkScene {
     this.panelObjs = [];
     this.hudObjs = [];
     setLoop('ambience', 'rain_window'); // rain on the flat's window (keeps playing across restarts)
-    applyGrade(this.cameras.main, CONFIG.look.menuGrade);
+    applyGrade(this.cameras.main, CONFIG.look.homeGrade);
     // A new day starts you by the bed; a screen or a restart keeps you where you were.
     const spot = lastDay === run.day ? lastSpot ?? undefined : undefined;
     // In the campaign the desk is where the story's messages are kept, and the phone is no use: no

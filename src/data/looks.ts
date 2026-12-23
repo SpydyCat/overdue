@@ -55,11 +55,12 @@ const P = {
 
 /** One row of the people sheet each, in this order. Players first (P1..P4), then everyone else. */
 export const LOOKS: Look[] = [
-  // The eyes match the co-op HUD colours.
+  // Every player is Hoshea, the same man down to the boots: only the light in his eyes tells them
+  // apart, in the co-op HUD colours.
   { id: 'p0', ...P, eyes: 0x5fc4ff },
-  { id: 'p1', ...P, hair: hair(0.52), eyes: 0xffa53d },
-  { id: 'p2', ...P, skin: skin(0.5), hairStyle: 'buzz', hair: hair(0.12), eyes: 0x8ee05a },
-  { id: 'p3', ...P, hairStyle: 'long', hair: hair(0.1), eyes: 0xd98cf0 },
+  { id: 'p1', ...P, eyes: 0xffa53d },
+  { id: 'p2', ...P, eyes: 0x8ee05a },
+  { id: 'p3', ...P, eyes: 0xd98cf0 },
   // Guards, by tier (config enemyTiers) and role (enemyRoles).
   // Rust fatigues under a dark vest.
   { id: 'grunt', skin: skin(0.72), hair: hair(0.2), hairStyle: 'buzz', head: 'cap', headTone: tint(0.32, HUE.fatigue), top: tint(0.5, HUE.fatigue), vest: tint(0.3, HUE.black), pouches: tint(0.42, HUE.black), belt: 0.14, legs: tint(0.42, HUE.fatigue), boots: 0.15 },

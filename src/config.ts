@@ -118,6 +118,11 @@ export const CONFIG = {
     },
     /** Hub and menus: same filters, gentler, colours kept for the UI. */
     menuGrade: { saturation: 0.9, contrast: 1.02, brightness: 1.02, grain: 0, vignette: 0.14 },
+    /**
+     * Your flat (the hub): greyscale, as the art was before it took on muted colour, with only the
+     * strong accents kept (screens, the medicine cross, the light in your eyes). The HUD is not graded.
+     */
+    homeGrade: { saturation: 0, accent: 1, accentBand: [0.42, 0.62], contrast: 1.04, brightness: 1.02, grain: 0, vignette: 0.14 },
     /** Tints for the UI pieces (data/art.ts UI_PIECES): multiplied over their light grey. */
     ui: {
       button: 0x3a3e48, // menu buttons and panels at rest
