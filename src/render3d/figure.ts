@@ -10,12 +10,13 @@
 // into three's (y up the screen) by bake.ts. Inside this file vectors are in three's axes; G() makes
 // one from game axes.
 import * as THREE from 'three';
-import { buildHead } from '../art3d/people';
+import { buildHead, EYE } from '../art3d/people';
 import type { Model } from '../art3d/toon';
-import { shade } from '../art3d/tone';
+import { shade, type Tone } from '../art3d/tone';
 import { DOG_LOOK, type Look } from '../data/looks';
 import { bake, type ZoneOf } from './bake';
 import { badgeGeom, bluntGeom, knifeGeom, PISTOL_POINTS, pistolGeom, rifleGeom, riflePoints, ropeGeom, shieldFlatGeom, shieldGeom, type GunPoints } from './items';
+import { EyeGlow } from './eyes';
 import { setHurt, toonMaterial } from './materials';
 import { Stage3D } from './stage';
 
@@ -109,15 +110,38 @@ const HIP_Y = 4.2;
 const WAIST = 4.5;
 // Wide enough that arms hanging at the sides clear the chest: from above they are under the shoulders.
 const SHOULDER_Y = 11;
-const SHOULDER_Z = 12.5;
+const SHOULDER_Z = 11.9;
 const NECK_Z = 15.5;
 const UPPER = 11;
 const FORE = 10.5;
 const THIGH = 12.6;
 const SHIN = 12.4;
 const ANKLE_Z = 2.6;
-const HEAD_SCALE = new THREE.Matrix4().makeScale(1.14, 1.14, 1.14);
+const HEAD_C: [number, number, number] = [0.6, 0, 5.2];
+const HEAD_K = 1.04;
+const HEAD_SCALE = new THREE.Matrix4().makeScale(HEAD_K, HEAD_K, HEAD_K);
+/** The eyes in the head mesh's own frame (three axes), left then right. */
+const EYES_AT = [-1, 1].map((s) => G((HEAD_C[0] + EYE[0]) * HEAD_K, s * EYE[1] * HEAD_K, (HEAD_C[2] + EYE[2]) * HEAD_K));
 
+/** A collar stood up round the neck, open at the throat: a C seen from above, flaring a little. */
+function collarRing(m: Model, tone: Tone): void {
+  const out: [number, number][] = [];
+  const inn: [number, number][] = [];
+  const open = 0.75; // radians either side of straight ahead
+  for (let i = 0; i <= 16; i++) {
+    const a = open + ((2 * Math.PI - 2 * open) * i) / 16;
+    out.push([0.2 + 4.3 * Math.cos(a), 4.5 * Math.sin(a)]);
+    inn.push([0.2 + 3.3 * Math.cos(a), 3.5 * Math.sin(a)]);
+  }
+  m.prism([...out, ...inn.reverse()], 13.4, 3.6, tone);
+}
+
+/**
+ * The body parts, each a geometry of its own (they move apart). Built to read as a grown man from
+ * above and from the side: a chest broad at the shoulders and narrow at the waist, the shoulders
+ * part of it (not balls stuck on), limbs thick at the top and thin at the wrist and ankle, gloved
+ * fists, boots with a sole. As wide as the flat hit zones under them (logic/body.ts).
+ */
 function humanParts(look: Look) {
   const k = (name: string) => `${look.id}:${name}`;
   const top = look.top;
@@ -129,71 +153,94 @@ function humanParts(look: Look) {
   const side = (s: 'L' | 'R') => (s === 'L' ? -1 : 1);
   return {
     pelvis: geom(k('pelvis'), HUMAN.bit('stomach'), 0, (m) => {
-      m.ball(0, 0, 1.2, 5.3, 7.4, 4.8, look.legs);
+      m.box(0, 0, -3.4, 9.4, 13.8, 8.8, look.legs, { r: 3, top: [1.04, 1.02] });
     }),
     torso: geom(k('torso'), torsoZone, 10, (m) => {
-      m.ball(0, 0, 7, 6.2, 9.4, 9, top);
-      if (look.vest !== undefined) {
+      // The belly (a jacket hangs on over the hips), then the chest, broad at the shoulders and a
+      // little forward, then the shoulders and the slope from them up to the neck: one part, no seams.
+      // The belly reaches up inside the chest, as wide as it where they meet, so no ridge shows.
+      if (look.jacket) m.box(0, 0, -5.6, 10.4, 15.4, 13.2, top, { r: 3.2, top: [0.949, 0.966] });
+      else m.box(0, 0, -2.4, 9.8, 14.6, 10, top, { r: 3, top: [1.03, 1.04] });
+      m.box(0.1, 0, 4.4, 10, 15, 10.4, top, { r: 3.6, top: [1.06, 1.2], lean: 0.4 });
+      // The shoulders slope from the neck out over the tops of the arms.
+      for (const s of [-1, 1]) m.ball(-0.2, s * 8.6, SHOULDER_Z - 0.5, 3.6, 4.4, 3.2, top);
+      m.ball(-0.5, 0, 13.2, 4, 6, 2.5, top);
+      if (look.belt !== undefined && !look.jacket) {
         m.part();
-        m.ball(0.4, 0, 7.2, 5.5, 7.6, 9.6, look.vest);
+        m.box(0, 0, -1.8, 10, 14.6, 1.8, look.belt, { r: 2.4 });
+        m.part();
+        m.box(4.9, 0, -1.6, 0.7, 2, 1.4, 0.55, { r: 0.2 });
+      }
+      if (look.vest !== undefined) {
+        // A plate carrier: front and back plates, straps over the shoulders, a band round the sides.
+        m.part();
+        m.box(4.6, 0, 2, 3, 11.6, 11.6, look.vest, { r: 1, top: [1, 0.96], lean: 0.3 });
+        m.box(-4.6, 0, 2.4, 3, 11.6, 11, look.vest, { r: 1 });
+        for (const s of [-1, 1]) {
+          m.box(0, s * 5.6, 14.2, 11.6, 2.6, 1.6, look.vest, { r: 0.7 });
+          m.box(0, s * 7.5, 2.2, 7.4, 1.6, 6.6, look.vest, { r: 0.6 });
+        }
         if (look.pouches !== undefined) {
-          m.part();
-          for (const y of [-3.4, 0, 3.4]) m.box(4.2, y, 11, 2.4, 2.8, 4.4, look.pouches, { r: 0.5 });
+          // Magazines low on the front plate, standing out only a little.
+          for (const y of [-3, 0, 3]) {
+            m.part();
+            m.box(6.7, y, 2.4, 1.6, 2.5, 5, look.pouches, { r: 0.45 });
+          }
         }
       }
       if (look.pack !== undefined) {
         m.part();
-        m.box(-5.8, 0, 0, 4.2, 9.6, 13, look.pack, { r: 1.4 });
+        m.box(-7.8, 0, 0.5, 4.2, 10.4, 12.5, look.pack, { r: 1.4, top: [0.9, 0.95] });
       }
       if (look.collar !== undefined) {
         m.part();
-        m.prism([[3.4, -2.4], [6.6, 0], [3.4, 2.4]], 12, 2.6, shade(top, 0.08));
+        m.prism([[3.4, -2.6], [6.3, 0], [3.4, 2.6]], 12.6, 2.6, shade(top, 0.08));
         m.part();
-        m.box(5.6, 0, 11, 2.2, 1.3, 3.2, look.collar, { r: 0.4 });
+        m.box(5.6, 0, 4, 1, 1.5, 9.8, look.collar, { r: 0.35, top: [1, 0.75], lean: 0.5 });
       }
-      for (const s of [-1, 1]) {
+      if (look.collarUp) {
         m.part();
-        m.ball(0, s * SHOULDER_Y, SHOULDER_Z - 0.6, 4, 3.9, 3.8, top);
-        if (look.accent !== undefined) {
-          m.part();
-          m.ball(0, s * (SHOULDER_Y + 0.3), SHOULDER_Z + 1.6, 3.6, 3.4, 2.1, { color: look.accent });
-        }
+        collarRing(m, shade(top, -0.04));
       }
     }),
-    // A little bigger than life, and limbs a little thicker: a person from above, not a stick figure.
     head: (hat: boolean) =>
       geom(
         k(hat ? 'head-hat' : 'head'),
         HUMAN.bit('head'),
         30,
         (m) => {
-          m.limb([0, 0, -1.5], [0.4, 0, 2.5], 2.4, look.skin);
+          m.limb([0, 0, -1.5], [0.4, 0, 2.5], 2.75, look.skin, 2.5);
           m.part();
-          buildHead(m, look, [0.5, 0, 5], hat);
+          buildHead(m, look, HEAD_C, hat);
         },
         HEAD_SCALE,
       ),
     upper: (s: 'L' | 'R') =>
       geom(k(`upper${s}`), HUMAN.bit(`arm${s}`), side(s) < 0 ? 50 : 55, (m) => {
-        m.limb([0, 0, 0], [UPPER, 0, 0], 3.1, top);
+        m.limb([0, 0, 0], [UPPER, 0, 0], 3.1, look.sleeves ?? top, 2.7);
       }),
     fore: (s: 'L' | 'R') =>
       geom(k(`fore${s}`), HUMAN.bit(`arm${s}`), side(s) < 0 ? 60 : 65, (m) => {
-        m.limb([0, 0, 0], [FORE - 1.8, 0, 0], 2.7, look.sleeves ?? top);
+        m.limb([0, 0, 0], [FORE - 2, 0, 0], 2.75, look.sleeves ?? top, 2.15);
         m.part();
-        m.ball(FORE - 0.2, 0, 0, 2.6, 2.4, 2.4, look.skin);
+        // A fist (round about its own length, so it looks the same however the forearm rolls).
+        m.ball(FORE - 0.1, 0, 0, 2.25, 1.85, 1.85, look.hands ?? look.skin);
       }),
     thigh: (s: 'L' | 'R') =>
       geom(k(`thigh${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 70 : 75, (m) => {
-        m.limb([0, 0, 0], [THIGH, 0, 0], 3.8, look.legs);
+        m.limb([0, 0, 0], [THIGH, 0, 0], 4, look.legs, 3.1);
       }),
     shin: (s: 'L' | 'R') =>
       geom(k(`shin${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 80 : 85, (m) => {
-        m.limb([0, 0, 0], [SHIN, 0, 0], 3.3, look.legs);
+        m.limb([0, 0, 0], [SHIN, 0, 0], 3.15, look.legs, 2.45);
       }),
     foot: (s: 'L' | 'R') =>
       geom(k(`foot${s}`), HUMAN.bit(`leg${s}`), side(s) < 0 ? 90 : 95, (m) => {
-        m.box(1.9, 0, -ANKLE_Z, 7.4, 4.8, 3.9, look.boots, { r: 1.7 });
+        // The boot: a shaft round the ankle, the upper, and a sole a shade darker.
+        m.cyl(0, 0, -1.4, 2.65, 4.4, look.boots, { seg: 16 });
+        m.box(2, 0, -ANKLE_Z + 0.8, 7.4, 4, 2.6, look.boots, { r: 1.1, top: [0.94, 0.9] });
+        m.part();
+        m.box(2, 0, -ANKLE_Z, 7.9, 4.3, 0.9, shade(look.boots, -0.05), { r: 0.4 });
       }),
   };
 }
@@ -422,6 +469,10 @@ export class HumanFigure extends Figure {
   private badgeColor: number | null = null;
   /** Which way they fall and fling their arms (a coin per person). */
   private readonly flip: number;
+  /** The light in a player's eyes (null for everyone else). */
+  private readonly eyes: EyeGlow | null = null;
+  private readonly drawEyes = () => this.lightEyes();
+  private pose: FigurePose = 'stand';
 
   constructor(stage: Stage3D, look: Look, seed = 0) {
     super(stage, HUMAN);
@@ -444,6 +495,36 @@ export class HumanFigure extends Figure {
     this.rope = this.mesh(ropeGeom());
     for (const m of [this.item, this.shieldUp, this.shieldFlat, this.badge, this.rope]) m.visible = false;
     this.show();
+    if (look.eyes !== undefined) {
+      this.eyes = new EyeGlow(stage, look.eyes);
+      stage.afterRender.add(this.drawEyes);
+    }
+  }
+
+  /** Light the eyes where the head was just drawn: out when dead, flickering when down. */
+  private lightEyes(): void {
+    const g = this.eyes;
+    if (!g) return;
+    if (!this.root.visible) {
+      g.hide();
+      return;
+    }
+    const m = this.head.matrixWorld;
+    g.draw(
+      {
+        eyes: [EYES_AT[0].clone().applyMatrix4(m), EYES_AT[1].clone().applyMatrix4(m)],
+        forward: new THREE.Vector3(1, 0, 0).transformDirection(m),
+        right: G(0, 1, 0).transformDirection(m),
+      },
+      this.time,
+      this.pose === 'dead' ? 0 : this.pose === 'down' ? 0.45 : 1,
+    );
+  }
+
+  override destroy(): void {
+    this.stage.afterRender.delete(this.drawEyes);
+    this.eyes?.destroy();
+    super.destroy();
   }
 
   /** A shot: the gun kicks. */
@@ -635,6 +716,7 @@ export class HumanFigure extends Figure {
 
   update(dt: number, f: Follow, act: Act): void {
     if (!this.follow(dt, f)) return;
+    this.pose = act.pose;
     this.wound(act.hurt);
     this.aim += (act.aim - this.aim) * (1 - Math.exp(-dt * 14));
     this.hold(act);
@@ -863,48 +945,54 @@ export class HumanFigure extends Figure {
 // ---------------------------------------------------------------- dogs
 
 const DOG_HIPS: [number, number][] = [
-  [7, -3.9],
-  [7, 3.9],
-  [-9, -3.9],
-  [-9, 3.9],
+  [7, -3.3],
+  [7, 3.3],
+  [-9, -3.3],
+  [-9, 3.3],
 ];
 const DOG_LEG_IDS = ['legFL', 'legFR', 'legBL', 'legBR'] as const;
 const DOG_UPPER = 6.4;
 const DOG_LOWER = 6.2;
 const DOG_HIP_Z = 12;
 
+/** A working guard dog, lean and alert (not a plush toy): a deep chest and tucked waist, a black
+ * saddle and mask, ears standing up in points, a long muzzle, thin legs. */
 function dogParts() {
   const D = DOG_LOOK;
   return {
     body: geom('dog:body', (p) => DOG.bit(p.x > 1 ? 'chest' : 'stomach'), 0, (m) => {
-      m.ball(-3, 0, 13.5, 10, 5.5, 5.5, D.coat);
+      m.ball(-2.5, 0, 14.4, 9.6, 4.3, 4.2, D.coat); // the ribs and back
+      m.ball(3.4, 0, 13.8, 5, 4.6, 5.4, D.coat); // the deep chest
+      m.ball(-8.6, 0, 14.6, 4.2, 4, 3.6, D.coat); // the haunches
       m.part();
-      m.ball(-4.5, 0, 15.2, 6.5, 3.2, 4.4, D.saddle);
+      m.ball(-3, 0, 16.4, 8.2, 3.3, 2.6, D.saddle);
       m.part();
-      m.ball(4, 0, 14.5, 4.6, 5, 5.2, D.coat);
-      m.part();
-      m.cyl(6.6, 0, 13.5, 3.2, 2, D.collar, { sx: 0.8, seg: 20 });
+      m.cyl(6.6, 0, 15.6, 2.9, 1.6, D.collar, { sx: 0.9, seg: 20 });
     }),
     head: geom('dog:head', (p) => DOG.bit(p.x > 13 ? 'snout' : 'head'), 20, (m) => {
-      m.ball(11, 0, 18, 4, 4, 3.8, D.coat);
-      for (const sy of [-1, 1]) m.ball(9.2, 2.9 * sy, 21.2, 1.6, 1.2, 2.2, D.saddle);
+      m.limb([5, 0, 15.6], [9.4, 0, 19.2], 2.7, D.coat, 2.1); // the neck, with the head (it droops with it)
+      m.ball(10.8, 0, 20, 3.4, 3, 3, D.coat);
+      for (const sy of [-1, 1]) {
+        m.cyl(9.8, 2.1 * sy, 21.6, 1.35, 3.6, D.saddle, { r2: 0.15, sy: 0.55, seg: 12 }); // ears, pricked
+        m.ball(13.1, 1.75 * sy, 20.6, 0.45, 0.45, 0.4, 0.06); // eyes
+      }
       m.part();
-      m.limb([13.2, 0, 17], [17.6, 0, 16.2], 1.7, D.coat);
+      m.limb([13, 0, 19.3], [17.8, 0, 18.3], 1.95, D.saddle, 1.2); // a long muzzle in a black mask
       m.part();
-      m.ball(18.4, 0, 16.6, 0.95, 0.95, 0.95, D.nose);
+      m.ball(18.5, 0, 18.5, 0.8, 0.85, 0.75, D.nose);
     }),
     tail: geom('dog:tail', DOG.bit('tail'), 30, (m) => {
-      m.limb([0, 0, 0], [7, 0, 1.5], 1, D.coat);
+      m.limb([0, 0, 0], [8, 0, 1], 1.1, D.coat, 0.5);
     }),
     upper: (i: number) =>
       geom(`dog:upper${i}`, DOG.bit(DOG_LEG_IDS[i]), 40 + i * 4, (m) => {
-        m.limb([0, 0, 0], [DOG_UPPER, 0, 0], 2.3, D.coat);
+        m.limb([0, 0, 0], [DOG_UPPER, 0, 0], i < 2 ? 1.75 : 2.1, D.coat, 1.35);
       }),
     lower: (i: number) =>
       geom(`dog:lower${i}`, DOG.bit(DOG_LEG_IDS[i]), 42 + i * 4, (m) => {
-        m.limb([0, 0, 0], [DOG_LOWER - 1, 0, 0], 1.9, D.coat);
+        m.limb([0, 0, 0], [DOG_LOWER - 1, 0, 0], 1.3, D.coat, 1.05);
         m.part();
-        m.ball(DOG_LOWER, 0, 0, 1.9, 1.6, 1.1, D.coat);
+        m.ball(DOG_LOWER, 0, 0, 1.5, 1.2, 0.9, D.saddle);
       }),
   };
 }

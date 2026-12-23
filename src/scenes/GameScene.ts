@@ -951,6 +951,8 @@ export class GameScene extends Phaser.Scene {
     // The 3D world in three layers: furniture and bodies on the floor (under the living), people,
     // then walls and doors over them. The first and last show only where you can see.
     if (stageAvailable()) this.stage = new Stage3D(this, [{ depth: 4, mask: wallMask }, { depth: 5.02 }, { depth: 7.6, mask: wallMask }]);
+    // The light in the players' eyes: over the room lighting (5.9, so it shows in the dark), under the fog.
+    if (this.stage) this.stage.glowDepth = 5.95;
     // With the art sheets, floors, walls, furniture and cover are tiles; the rectangles below are
     // only the physics bodies. Without them (files missing) the rectangles are the art.
     if (art) this.buildArt(building, wallMask);

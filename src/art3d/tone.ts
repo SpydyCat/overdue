@@ -8,7 +8,7 @@ export type Tone = number | { color: number; glow?: boolean };
  * A grey in a muted colour: `hue`'s colour made as light as `grey` (0 black .. 1 white, by luma), so
  * a model keeps the light and dark it was drawn with and only takes on the colour. How strong the
  * colour is comes from the hue: the palette below is all low-saturation, and the game's grade
- * (CONFIG.look.grade.saturation) mutes it a little more, so blood, screens and the players' bands
+ * (CONFIG.look.grade.saturation) mutes it a little more, so blood, screens and the players' eyes
  * still stand out.
  */
 export function tint(grey: number, hue: number): { color: number } {

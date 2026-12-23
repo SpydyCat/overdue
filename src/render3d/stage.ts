@@ -153,6 +153,7 @@ export class Stage3D {
       scene.events.off(Phaser.Scenes.Events.PRE_RENDER, pre);
       view.off(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, follow);
     };
+    this.glowDepth = Math.max(...layers.map((l) => l.depth)) + 0.01;
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
     scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy());
   }
@@ -173,6 +174,32 @@ export class Stage3D {
 
   /** Called just before each draw (things that follow Phaser objects take their place then). */
   readonly beforeRender = new Set<() => void>();
+  /** Called just after each draw, when toScene() knows where things were drawn (the eyes' glow). */
+  readonly afterRender = new Set<() => void>();
+
+  /**
+   * The Phaser depth for light drawn over the 3D view (the players' eyes, render3d/eyes.ts): just
+   * over the top layer unless the scene says otherwise (a mission puts it over the room lighting).
+   */
+  glowDepth: number;
+
+  /** Where this frame's picture was put in the Phaser world: its top left and size. */
+  private readonly drawn = { x: 0, y: 0, w: 1, h: 1 };
+  private readonly _p = new THREE.Vector3();
+
+  /** Phaser world px to a game px of the 3D world as drawn (more than 1 in the model viewer, zoomed in). */
+  get unit(): number {
+    return this.orbit ? this.orbit.zoom : 1;
+  }
+
+  /** Where a point of the 3D world (three's axes) was drawn this frame, in Phaser world px. */
+  toScene(p: THREE.Vector3, out: { x: number; y: number }): { x: number; y: number } {
+    const v = this._p.copy(p).project(this.cam);
+    const d = this.drawn;
+    out.x = d.x + ((v.x + 1) / 2) * d.w;
+    out.y = d.y + ((1 - v.y) / 2) * d.h;
+    return out;
+  }
 
   /** Set to look through a turned camera (the model viewer); null is the game's view, straight down. */
   orbit: Orbit | null = null;
@@ -277,6 +304,8 @@ export class Stage3D {
       this.images[i].setPosition(x0, y0).setDisplaySize(ww, wh);
     }
     this.texture.source[0].update();
+    Object.assign(this.drawn, { x: x0, y: y0, w: ww, h: wh });
+    for (const f of this.afterRender) f();
   }
 
   destroy(): void {
@@ -284,6 +313,7 @@ export class Stage3D {
     this.dead = true;
     this.unhook();
     this.beforeRender.clear();
+    this.afterRender.clear();
     for (const t of this.owned) t.dispose();
     this.owned.length = 0;
     this.rt.depthTexture?.dispose();

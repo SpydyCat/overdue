@@ -24,6 +24,58 @@ const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, -y, z);
 const seg = (n: number) => Math.max(6, Math.round(n * Model.detail));
 
 /**
+ * Narrow (or widen) a box geometry h tall, centred on its origin, toward its top: x and y scaled
+ * from 1 at the bottom to top[0] and top[1] at the top, the top slid `lean` along x. Normals are
+ * carried through the same stretch (its inverse transpose), so the toon light still bands right.
+ */
+function taper(g: THREE.BufferGeometry, h: number, top: readonly [number, number], lean: number): void {
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const nor = g.attributes.normal as THREE.BufferAttribute | undefined;
+  const bx = (top[0] - 1) / h;
+  const by = (top[1] - 1) / h;
+  const kx = lean / h;
+  const n = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = z + h / 2;
+    const sx = 1 + bx * t;
+    const sy = 1 + by * t;
+    pos.setXYZ(i, x * sx + kx * t, y * sy, z);
+    if (nor) {
+      n.fromBufferAttribute(nor, i);
+      const nx = n.x / sx;
+      const ny = n.y / sy;
+      n.set(nx, ny, n.z - (x * bx + kx) * nx - y * by * ny).normalize();
+      nor.setXYZ(i, n.x, n.y, n.z);
+    }
+  }
+  pos.needsUpdate = true;
+  if (nor) nor.needsUpdate = true;
+}
+
+/**
+ * A rod `len` long along y, centred on its origin, radius r1 at the bottom and r2 at the top, with
+ * round ends: a ball swept from one end to the other (a forearm thick at the elbow, thin at the wrist).
+ */
+function taperedRod(r1: number, r2: number, len: number): THREE.BufferGeometry {
+  // The straight side touches both end balls where it leans in by a, sin(a) = (r1 - r2) / len.
+  const a = Math.asin(Math.max(-0.95, Math.min(0.95, (r1 - r2) / len)));
+  const n = Math.max(3, seg(5));
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= n; i++) {
+    const p = -Math.PI / 2 + ((a + Math.PI / 2) * i) / n;
+    pts.push(new THREE.Vector2(Math.max(1e-4, r1 * Math.cos(p)), r1 * Math.sin(p) - len / 2));
+  }
+  for (let i = 0; i <= n; i++) {
+    const p = a + ((Math.PI / 2 - a) * i) / n;
+    pts.push(new THREE.Vector2(Math.max(1e-4, r2 * Math.cos(p)), len / 2 + r2 * Math.sin(p)));
+  }
+  return new THREE.LatheGeometry(pts, seg(12));
+}
+
+/**
  * One model being built. Meshes join the current part until part() starts a new one: the ink pass
  * draws a seam where two parts meet at the same height, and a line wherever one stands above another.
  */
@@ -53,10 +105,15 @@ export class Model {
     return mesh;
   }
 
-  /** A box: centre (x, y), from z0 up h; w across x, d across y; `r` rounds its edges, `rot` turns it. */
-  box(x: number, y: number, z0: number, w: number, d: number, h: number, tone: Tone, o: { r?: number; rot?: number } = {}): THREE.Mesh {
+  /**
+   * A box: centre (x, y), from z0 up h; w across x, d across y; `r` rounds its edges, `rot` turns it.
+   * `top` makes it narrower (or wider) at the top: its top face is top[0] of w by top[1] of d (a
+   * chest broad at the shoulders and narrow at the waist), and `lean` slides the top face along x.
+   */
+  box(x: number, y: number, z0: number, w: number, d: number, h: number, tone: Tone, o: { r?: number; rot?: number; top?: readonly [number, number]; lean?: number } = {}): THREE.Mesh {
     const r = Math.min(o.r ?? 0, w / 2 - 0.01, d / 2 - 0.01, h / 2 - 0.01);
     const geom = r > 0 ? new RoundedBoxGeometry(w, d, h, Model.detail < 1 ? 1 : 2, r) : new THREE.BoxGeometry(w, d, h);
+    if (o.top || o.lean) taper(geom, h, o.top ?? [1, 1], o.lean ?? 0);
     return this.add(geom, tone, [x, y, z0 + h / 2], { rot: o.rot });
   }
 
@@ -76,15 +133,16 @@ export class Model {
     return this.add(geom, tone, [x, y, z0 + h / 2], { scale: [o.sx ?? 1, o.sy ?? 1, 1] });
   }
 
-  /** A rounded rod from a to b (an arm, a leg, a barrel). */
-  limb(a: P3, b: P3, r: number, tone: Tone): THREE.Mesh {
+  /** A rounded rod from a to b (an arm, a leg, a barrel), radius r at a and r2 (default r) at b. */
+  limb(a: P3, b: P3, r: number, tone: Tone, r2 = r): THREE.Mesh {
     const pa = v3(a[0], a[1], a[2]);
     const pb = v3(b[0], b[1], b[2]);
     const dir = pb.clone().sub(pa);
     const len = Math.max(0.01, dir.length());
     const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     const mid = pa.add(pb).multiplyScalar(0.5);
-    return this.add(new THREE.CapsuleGeometry(r, len, Math.max(2, seg(4)), seg(12)), tone, [mid.x, -mid.y, mid.z], { quat });
+    const geom = Math.abs(r2 - r) < 1e-3 ? new THREE.CapsuleGeometry(r, len, Math.max(2, seg(4)), seg(12)) : taperedRod(r, r2, len);
+    return this.add(geom, tone, [mid.x, -mid.y, mid.z], { quat });
   }
 
   /** A flat rectangle lying at height z (paint, paper, a rug). */

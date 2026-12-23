@@ -109,7 +109,7 @@ export const CONFIG = {
     /** Screen filters over the world (not the HUD): the art's muted colour, the accents kept whole. */
     grade: {
       saturation: 0.85, // 1 = untouched, 0 = black and white (the art is muted already: art3d/tone.ts)
-      accent: 1, // strong colours stay (blood, screens, lasers, the players' bands)
+      accent: 1, // strong colours stay (blood, screens, lasers, the players' eyes)
       accentBand: [0.42, 0.62], // saturation where colour starts to stay, and is all kept
       contrast: 1.04,
       brightness: 1.04,
