@@ -132,7 +132,7 @@ export function ropeGeom(): THREE.BufferGeometry {
 /** A keycard clipped to a vest: a small coloured card. */
 export function badgeGeom(color: number): THREE.BufferGeometry {
   return cached(`badge-${color}`, (m) => {
-    m.box(0, 0, 0, 3.4, 4.6, 0.8, { color } as Tone, { r: 0.3 });
+    m.box(0, 0, 0, 3.4, 4.6, 0.8, { color, accent: true }, { r: 0.3 });
   });
 }
 

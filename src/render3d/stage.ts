@@ -7,7 +7,7 @@
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { inkMaterial } from './materials';
+import { inkMaterial, setGrey } from './materials';
 import { SOFTWARE_GL } from '../ui/resolution';
 
 /** Screen px drawn past each edge of the view: the Phaser camera moves a little after we draw. */
@@ -201,6 +201,9 @@ export class Stage3D {
     return out;
   }
 
+  /** Draw in grey, as a level is: only glowing and accent tones and blood keep their colour (materials.ts). */
+  grey = false;
+
   /** Set to look through a turned camera (the model viewer); null is the game's view, straight down. */
   orbit: Orbit | null = null;
   private turned = false;
@@ -274,6 +277,7 @@ export class Stage3D {
     const wh = this.h / zoom;
     const cam = this.cam;
     const scale = this.aim(x0, y0, ww, wh, zoom);
+    setGrey(this.grey);
 
     const n = this.layers.length;
     r.setRenderTarget(null);

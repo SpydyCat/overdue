@@ -89,6 +89,7 @@ import {
 import { spawnBullet, stepBullet, type Bullet, type BulletEvent, type CombatConfig, type RoundInfo } from '../logic/combat';
 import { hasLineOfSight, pointInPolygon, segmentCircle, segmentWallsT, toWorld } from '../logic/geometry';
 import { stepVelocity, type MoveInput, type Vec2 } from '../logic/movement';
+import { followLerp } from '../logic/smoothing';
 import { stickAimPoint } from '../logic/input';
 import { KbMouse, PAD, PadReader, type PadButton, type PadKeyMap } from '../ui/controls';
 import type { ActionId, Bindings } from '../logic/bindings';
@@ -113,7 +114,7 @@ import { Stage3D, stageAvailable } from '../render3d/stage';
 import { World3D } from '../render3d/world';
 import { Door3D, follow3D } from '../render3d/things';
 import { droppedGunGeom } from '../render3d/items';
-import { applyGrade, artReady, LightMap, prepareArt, type GradeSettings, type StaticLight } from '../ui/look';
+import { applyGrade, artReady, levelColor, LightMap, prepareArt, type GradeSettings, type StaticLight } from '../ui/look';
 import { hudCamera, RES } from '../ui/resolution';
 import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
@@ -953,17 +954,19 @@ export class GameScene extends Phaser.Scene {
     if (stageAvailable()) this.stage = new Stage3D(this, [{ depth: 4, mask: wallMask }, { depth: 5.02 }, { depth: 7.6, mask: wallMask }]);
     // The light in the players' eyes: over the room lighting (5.9, so it shows in the dark), under the fog.
     if (this.stage) this.stage.glowDepth = 5.95;
+    // The level in grey (CONFIG.look.levelGrey): only blood, glow and accents keep their colour.
+    if (this.stage) this.stage.grey = CONFIG.look.levelGrey;
     // With the art sheets, floors, walls, furniture and cover are tiles; the rectangles below are
     // only the physics bodies. Without them (files missing) the rectangles are the art.
     if (art) this.buildArt(building, wallMask);
     const walls = this.physics.add.staticGroup();
     for (const w of this.staticWalls()) {
-      walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, CONFIG.colors.wall).setDepth(4).setMask(wallMask).setVisible(!art));
+      walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, levelColor(CONFIG.colors.wall)).setDepth(4).setMask(wallMask).setVisible(!art));
     }
     // Outdoor cover is already in the wall bodies; paint it so it reads as cars and bins, not building.
     for (const c of art ? [] : this.room.cover) {
       this.add
-        .rectangle(c.x + c.w / 2, c.y + c.h / 2, c.w - 2, c.h - 2, CONFIG.colors.cover)
+        .rectangle(c.x + c.w / 2, c.y + c.h / 2, c.w - 2, c.h - 2, levelColor(CONFIG.colors.cover))
         .setStrokeStyle(1, 0x000000, 0.5)
         .setDepth(4)
         .setMask(wallMask);
@@ -1576,9 +1579,9 @@ export class GameScene extends Phaser.Scene {
         g.fillPoints(poly, true);
       }
       const { x, y } = cam.pos;
-      g.lineStyle(5, CONFIG.colors.camera, 1);
+      g.lineStyle(5, levelColor(CONFIG.colors.camera), 1);
       g.lineBetween(x, y, x + Math.cos(cam.facing) * 8, y + Math.sin(cam.facing) * 8);
-      g.fillStyle(CONFIG.colors.camera, 1);
+      g.fillStyle(levelColor(CONFIG.colors.camera), 1);
       g.lineStyle(1, 0x000000, 0.8);
       g.fillCircle(x, y, 5);
       g.strokeCircle(x, y, 5);
@@ -2672,6 +2675,12 @@ export class GameScene extends Phaser.Scene {
         this.player.pos.y + (aim.y - this.player.pos.y) * look,
       );
     }
+    // Phaser's follow closes a share of the gap each frame: scaled by the frame's length, the camera
+    // keeps the same pace at any frame rate (it trailed behind you when the frame rate dropped).
+    if (dt > 0) {
+      const lerp = followLerp(CONFIG.camera.lerp, dt);
+      this.cameras.main.setLerp(lerp, lerp);
+    }
 
     this.updateVision();
     this.animateFigures(dt);
@@ -3304,7 +3313,7 @@ export class GameScene extends Phaser.Scene {
     const fig = this.figures.get(this.player)?.fig;
     if (fig instanceof HumanFigure) fig.throw();
     const view = this.add
-      .circle(o.x, o.y, 4, kind === 'frag' ? 0x556b2f : 0xe0e0e0)
+      .circle(o.x, o.y, 4, levelColor(kind === 'frag' ? 0x556b2f : 0xe0e0e0))
       .setStrokeStyle(1, 0x000000)
       .setDepth(6);
     this.tweens.add({ targets: view, x: at.x, y: at.y, duration: (reach / (c.throwSpeed * ts)) * 1000, ease: 'Quad.easeOut' });
@@ -3557,7 +3566,7 @@ export class GameScene extends Phaser.Scene {
     if (this.rainGfx) {
       const r = this.rainGfx;
       r.clear().setPosition(o.x, o.y);
-      r.lineStyle(1, 0x9fb4c7, 0.35);
+      r.lineStyle(1, levelColor(0x9fb4c7), 0.35);
       const t = this.elapsed;
       // As many drops per screen area however far the camera is zoomed out.
       const drops = Math.round((90 * size.width * size.height) / (CONFIG.view.width * CONFIG.view.height));
@@ -3596,8 +3605,8 @@ export class GameScene extends Phaser.Scene {
   protected drawHideSpots(): void {
     const g = this.add.graphics().setDepth(3);
     for (const s of this.hideSpots) {
-      g.fillStyle(0x2b2118, 0.95).fillRect(s.x - 9, s.y - 9, 18, 18);
-      g.lineStyle(1, 0x8a6a48, 0.9).strokeRect(s.x - 9, s.y - 9, 18, 18);
+      g.fillStyle(levelColor(0x2b2118), 0.95).fillRect(s.x - 9, s.y - 9, 18, 18);
+      g.lineStyle(1, levelColor(0x8a6a48), 0.9).strokeRect(s.x - 9, s.y - 9, 18, 18);
       g.lineBetween(s.x, s.y - 9, s.x, s.y + 9);
     }
   }
@@ -5077,7 +5086,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const [id, kind, fx, fy, tx, ty] of s.grenades) {
       if (this.netGrenades.has(id)) continue;
-      const v = this.add.circle(fx, fy, 4, kind === 'frag' ? 0x556b2f : 0xe0e0e0).setStrokeStyle(1, 0x000000).setDepth(6);
+      const v = this.add.circle(fx, fy, 4, levelColor(kind === 'frag' ? 0x556b2f : 0xe0e0e0)).setStrokeStyle(1, 0x000000).setDepth(6);
       const reach = Math.hypot(tx - fx, ty - fy);
       this.tweens.add({ targets: v, x: tx, y: ty, duration: (reach / (CONFIG.gadgets.throwSpeed * CONFIG.tileSize)) * 1000, ease: 'Quad.easeOut' });
       this.netGrenades.set(id, v);
@@ -5386,7 +5395,7 @@ export class GameScene extends Phaser.Scene {
     for (const z of sorted) {
       if (z.kind === 'head' && !dead && !c.zones && (c.armed || this.slotOf(c)?.meleeOut)) this.drawGun(g, c);
       const hurt = c.wounds.zones.includes(z.id);
-      const color = hurt ? CONFIG.colors.wounded : dead ? CONFIG.colors.dead : palette[z.kind];
+      const color = hurt ? CONFIG.colors.wounded : levelColor(dead ? CONFIG.colors.dead : palette[z.kind]);
       g.fillStyle(color, dead && !hurt ? 0.85 : 1);
       g.lineStyle(1, 0x000000, 0.5);
       const s = z.shape;
@@ -5411,18 +5420,18 @@ export class GameScene extends Phaser.Scene {
   /** A riot shield: a curved slab across the front while held, lying flat beside them once dropped. */
   protected drawShield(g: Phaser.GameObjects.Graphics, arc: number, up: boolean): void {
     if (!up) {
-      g.fillStyle(CONFIG.colors.riotShield, 0.7);
-      g.lineStyle(2, CONFIG.colors.riotShieldEdge, 1);
+      g.fillStyle(levelColor(CONFIG.colors.riotShield), 0.7);
+      g.lineStyle(2, levelColor(CONFIG.colors.riotShieldEdge), 1);
       g.fillRect(-10, 13, 24, 6);
       g.strokeRect(-10, 13, 24, 6);
       return;
     }
     const h = arc / 2;
-    g.lineStyle(9, CONFIG.colors.riotShieldEdge, 1);
+    g.lineStyle(9, levelColor(CONFIG.colors.riotShieldEdge), 1);
     g.beginPath();
     g.arc(0, 0, 16, -h, h);
     g.strokePath();
-    g.lineStyle(6, CONFIG.colors.riotShield, 1);
+    g.lineStyle(6, levelColor(CONFIG.colors.riotShield), 1);
     g.beginPath();
     g.arc(0, 0, 16, -h, h);
     g.strokePath();
@@ -5614,7 +5623,7 @@ export class GameScene extends Phaser.Scene {
         const t = segmentWallsT(o, end, this.blockers) ?? 1;
         pts.push({ x: o.x + (end.x - o.x) * t, y: o.y + (end.y - o.y) * t });
       }
-      g.fillStyle(0xfff6c8, 0.08);
+      g.fillStyle(levelColor(0xfff6c8), 0.08);
       g.fillPoints(pts, true);
     }
     if (held.stats.laser) {
@@ -6177,9 +6186,9 @@ export class GameScene extends Phaser.Scene {
       this.drawPads(g);
       return;
     }
-    g.fillStyle(CONFIG.colors.outdoor, 1);
+    g.fillStyle(levelColor(CONFIG.colors.outdoor), 1);
     g.fillRect(0, 0, this.room.widthPx, this.room.heightPx);
-    g.fillStyle(CONFIG.colors.floor, 1);
+    g.fillStyle(levelColor(CONFIG.colors.floor), 1);
     for (let r = 0; r < this.room.rows; r++) {
       for (let c = 0; c < this.room.cols; c++) if (!this.room.isOutdoors(c, r)) g.fillRect(c * ts, r * ts, ts, ts);
     }
@@ -6229,7 +6238,7 @@ export class GameScene extends Phaser.Scene {
     if (d.blown) {
       // Off its hinges: splinters in the gap.
       d.img?.setVisible(false);
-      g.fillStyle(0x3a2e26, 0.9);
+      g.fillStyle(levelColor(0x3a2e26), 0.9);
       for (const [dx, dy, w, h] of [[4, 6, 7, 3], [18, 20, 5, 3], [12, 13, 3, 6], [24, 8, 4, 2]]) g.fillRect(r.x + dx, r.y + dy, w, h);
       return;
     }
@@ -6253,14 +6262,14 @@ export class GameScene extends Phaser.Scene {
         .setRotation(v ? 0 : Math.PI / 2)
         .setPosition(box.x + box.w / 2, box.y + box.h / 2)
         .setDisplaySize(w, len); // the frame stands upright; rotation lays it flat in a horizontal wall
-      g.lineStyle(1, 0x1a1410, 1);
+      g.lineStyle(1, levelColor(0x1a1410), 1);
       g.strokeRect(box.x - 0.5, box.y - 0.5, box.w + 1, box.h + 1);
       this.drawLock(d);
       return;
     }
     if (!d.open) {
-      g.fillStyle(0x5a4a40, 1);
-      g.lineStyle(1, 0x1a1410, 1);
+      g.fillStyle(levelColor(0x5a4a40), 1);
+      g.lineStyle(1, levelColor(0x1a1410), 1);
       if (d.door.inVerticalWall) {
         g.fillRect(r.x + (ts - thick) / 2, r.y, thick, ts);
         g.strokeRect(r.x + (ts - thick) / 2, r.y, thick, ts);
@@ -6269,7 +6278,7 @@ export class GameScene extends Phaser.Scene {
         g.strokeRect(r.x, r.y + (ts - thick) / 2, ts, thick);
       }
     } else {
-      g.fillStyle(0x5a4a40, 0.6);
+      g.fillStyle(levelColor(0x5a4a40), 0.6);
       if (d.door.inVerticalWall) g.fillRect(r.x + ts - thick / 2, r.y - ts + 4, thick / 2, ts - 4);
       else g.fillRect(r.x - ts + 4, r.y + ts - thick / 2, ts - 4, thick / 2);
     }

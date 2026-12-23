@@ -7,7 +7,7 @@ import type { Cell, Model, Tone } from './toon';
 import { HUE, tint } from './tone';
 
 const SCREEN: Tone = { color: 0x5fe6ff, glow: true };
-const RED: Tone = { color: 0xd8262c };
+const RED: Tone = { color: 0xd8262c, accent: true };
 const PIN: Tone = { color: 0xff3b30, glow: true };
 const LED: Tone = { color: 0xff3b30, glow: true };
 

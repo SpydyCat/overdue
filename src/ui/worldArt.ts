@@ -11,7 +11,7 @@ import { roadIndex, type Building } from '../logic/building';
 import type { Rect } from '../logic/room';
 import { visionPolygon } from '../logic/vision';
 import type { World3D } from '../render3d/world';
-import type { StaticLight } from './look';
+import { levelColor, type StaticLight } from './look';
 
 const TILE_GID = new Map(WORLD_TILES.map((name, i) => [name, i + 1]));
 /** A world tile's index in a tilemap made with worldTileset (1-based; 0 is no tile). */
@@ -170,7 +170,7 @@ export function buildWorldArt(
       if (c === ':' || c === ';') {
         // A fence outdoors, glass or bars indoors: a thin see-through line along the run.
         const across = ch(x - 1, y) === c || ch(x + 1, y) === c || !(ch(x, y - 1) === c || ch(x, y + 1) === c);
-        glass.fillStyle(c === ':' ? 0x9a9a9a : 0xd8dcdc, c === ':' ? 0.6 : 0.45);
+        glass.fillStyle(c === ':' ? 0x9a9a9a : levelColor(0xd8dcdc), c === ':' ? 0.6 : 0.45);
         if (across) glass.fillRect(x * ts, y * ts + ts * 0.4, ts, ts * 0.2);
         else glass.fillRect(x * ts + ts * 0.4, y * ts, ts * 0.2, ts);
         continue;

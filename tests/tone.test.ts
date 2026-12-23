@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HUE, shade, tint } from '../src/art3d/tone';
+import { greyOf, HUE, keepsColor, shade, tint } from '../src/art3d/tone';
 
 const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 const luma = (c: number) => {
@@ -36,5 +36,28 @@ describe('shade', () => {
     const out = shade(base, 0.1);
     expect(typeof out).toBe('object');
     expect(luma((out as { color: number }).color)).toBeCloseTo(0.5, 1);
+  });
+});
+
+describe('greyOf', () => {
+  it('takes the colour back out of a tint, leaving its grey', () => {
+    for (const hue of Object.values(HUE)) {
+      for (const g of [0.1, 0.45, 0.8]) {
+        const [r, gr, b] = rgb(greyOf(tint(g, hue).color));
+        expect(r).toBe(gr);
+        expect(gr).toBe(b);
+        expect(r / 255).toBeCloseTo(g, 1);
+      }
+    }
+  });
+});
+
+describe('keepsColor', () => {
+  it('keeps glowing and accent tones only', () => {
+    expect(keepsColor(0.5)).toBe(false);
+    expect(keepsColor(tint(0.5, HUE.crimson))).toBe(false);
+    expect(keepsColor({ color: 0x5fe6ff, glow: true })).toBe(true);
+    expect(keepsColor({ color: 0x6fe0ff, accent: true })).toBe(true);
+    expect(keepsColor(shade({ color: 0xd84a3a, accent: true }, 0.1))).toBe(true);
   });
 });

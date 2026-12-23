@@ -1,21 +1,23 @@
 // Models (art3d/toon.ts: meshes, each with a tone and a part id) baked into one geometry each, with
-// the tone, glow and part on every vertex, so a whole prop, a body part or a chunk of the building
-// is one draw. Rendering only.
+// the tone, glow, keep and part on every vertex, so a whole prop, a body part or a chunk of the
+// building is one draw. Rendering only.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Model, type Tone } from '../art3d/toon';
+import { keepsColor } from '../art3d/tone';
 import { CONFIG } from '../config';
 
-const toneRgb = (t: Tone): [number, number, number, number] => {
-  if (typeof t === 'number') return [t, t, t, 0];
+/** A tone's colour, whether it glows, and whether it keeps its colour in a level drawn in grey. */
+const toneRgb = (t: Tone): [number, number, number, number, number] => {
+  if (typeof t === 'number') return [t, t, t, 0, 0];
   const c = new THREE.Color(t.color);
-  return [c.r, c.g, c.b, t.glow ? 1 : 0];
+  return [c.r, c.g, c.b, t.glow ? 1 : 0, keepsColor(t) ? 1 : 0];
 };
 
 /** A body zone per vertex: one for the whole thing, or picked by where the vertex is (three axes). */
 export type ZoneOf = number | ((p: THREE.Vector3) => number);
 
-/** The meshes of a built model as geometries with tone, glow and part attributes, placed by `matrix`. */
+/** The meshes of a built model as geometries with tone, glow, keep and part attributes, placed by `matrix`. */
 function pieces(m: Model, matrix: THREE.Matrix4 | undefined, partBase: number, zoneOf?: ZoneOf): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   m.group.updateMatrixWorld(true);
@@ -29,9 +31,10 @@ function pieces(m: Model, matrix: THREE.Matrix4 | undefined, partBase: number, z
     g.applyMatrix4(o.matrixWorld);
     if (matrix) g.applyMatrix4(matrix);
     const n = g.attributes.position.count;
-    const [r, gr, b, glow] = toneRgb(o.userData.tone as Tone);
+    const [r, gr, b, glow, keep] = toneRgb(o.userData.tone as Tone);
     const tone = new Float32Array(n * 3);
     const glowA = new Float32Array(n).fill(glow);
+    const keepA = new Float32Array(n).fill(keep);
     const part = new Float32Array(n).fill((o.userData.part as number) + partBase);
     for (let i = 0; i < n; i++) {
       tone[i * 3] = r;
@@ -40,6 +43,7 @@ function pieces(m: Model, matrix: THREE.Matrix4 | undefined, partBase: number, z
     }
     g.setAttribute('tone', new THREE.BufferAttribute(tone, 3));
     g.setAttribute('glow', new THREE.BufferAttribute(glowA, 1));
+    g.setAttribute('keep', new THREE.BufferAttribute(keepA, 1));
     g.setAttribute('part', new THREE.BufferAttribute(part, 1));
     if (zoneOf !== undefined) {
       const zone = new Float32Array(n);

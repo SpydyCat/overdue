@@ -1,15 +1,32 @@
 // Surface tones for the cel-shaded art, and the muted colours it is painted in. Kept apart from
 // toon.ts (three.js) so data files (data/looks.ts) can use them. Rendering only.
 
-/** A surface: a grey (0 black .. 1 white), or a colour. `glow` ignores the light (screens, LEDs). */
-export type Tone = number | { color: number; glow?: boolean };
+/**
+ * A surface: a grey (0 black .. 1 white), or a colour. `glow` ignores the light (screens, LEDs).
+ * Levels are drawn in grey (CONFIG.look.levelGrey): only glowing tones and `accent` ones (a keycard,
+ * a security door's plate) keep their colour there, as blood does.
+ */
+export type Tone = number | { color: number; glow?: boolean; accent?: boolean };
+
+/** True if the tone keeps its colour in a level drawn in grey (it glows, or is an accent). */
+export const keepsColor = (t: Tone): boolean => typeof t !== 'number' && (!!t.glow || !!t.accent);
+
+/** How light a colour (0xRRGGBB) is, 0..1, by the same luma as tint(). */
+export function luma(color: number): number {
+  return (0.299 * ((color >> 16) & 255) + 0.587 * ((color >> 8) & 255) + 0.114 * (color & 255)) / 255;
+}
+
+/** A colour as the grey of the same lightness (0xRRGGBB): tint()'s colour taken out again. */
+export function greyOf(color: number): number {
+  const v = Math.round(luma(color) * 255);
+  return (v << 16) | (v << 8) | v;
+}
 
 /**
  * A grey in a muted colour: `hue`'s colour made as light as `grey` (0 black .. 1 white, by luma), so
  * a model keeps the light and dark it was drawn with and only takes on the colour. How strong the
- * colour is comes from the hue: the palette below is all low-saturation, and the game's grade
- * (CONFIG.look.grade.saturation) mutes it a little more, so blood, screens and the players' eyes
- * still stand out.
+ * colour is comes from the hue: the palette below is all low-saturation. In a level drawn in grey
+ * (CONFIG.look.levelGrey) the colour is taken out again (greyOf), leaving exactly `grey`.
  */
 export function tint(grey: number, hue: number): { color: number } {
   const r = (hue >> 16) & 255;
@@ -25,8 +42,8 @@ export function tint(grey: number, hue: number): { color: number } {
 export function shade(t: Tone, d: number): Tone {
   if (typeof t === 'number') return Math.min(1, Math.max(0, t + d));
   const c = t.color;
-  const luma = (0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) / 255;
-  return { ...tint(Math.min(1, Math.max(0, luma + d)), luma > 0 ? c : 0x808080), glow: t.glow };
+  const l = luma(c);
+  return { ...t, ...tint(Math.min(1, Math.max(0, l + d)), l > 0 ? c : 0x808080) };
 }
 
 /** Muted hues for tint(): only their colour counts, not how light they are. */

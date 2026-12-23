@@ -102,15 +102,23 @@ export const CONFIG = {
       zRange: 128, // px of height the ink pass can tell apart
       bands: [0.8, 0.4], // how square-on to the light a surface must be for the bright and middle tone
       tones: [1, 0.74, 0.5], // bright, middle, dark: multiplied by the surface's tone
-      ink: 0x0b0b0c, // outlines
+      ink: 0x0b0b0b, // outlines
       step: 2.5, // px: a surface this much above its neighbour gets a line round it
       seam: 0.62, // seams between parts at the same height: the surface darkened this much
     },
-    /** Screen filters over the world (not the HUD): the art's muted colour, the accents kept whole. */
+    /**
+     * Levels are drawn in grey: every surface, person and thing, the art sheets and the lighting. Only
+     * effects and accents keep their colour: blood, the light in the players' eyes, screens and LEDs,
+     * muzzle flashes and blasts, lasers, and markers you play by (the keycard, a security door's plate,
+     * padlocks, the extraction pad, camera cones). For the muted colour (art3d/tone.ts) instead, set this
+     * false and the grade's saturation back up (it was 0.85).
+     */
+    levelGrey: true,
+    /** Screen filters over the world (not the HUD): black and white, the accents kept whole. */
     grade: {
-      saturation: 0.85, // 1 = untouched, 0 = black and white (the art is muted already: art3d/tone.ts)
-      accent: 1, // strong colours stay (blood, screens, lasers, the players' eyes)
-      accentBand: [0.42, 0.62], // saturation where colour starts to stay, and is all kept
+      saturation: 0, // 1 = untouched, 0 = black and white (the level is grey already: levelGrey)
+      accent: 1, // colour that is there stays (blood, screens, lasers, the players' eyes)
+      accentBand: [0.12, 0.3], // saturation where colour starts to stay, and is all kept: low, as only accents have any
       contrast: 1.04,
       brightness: 1.04,
       grain: 0, // film grain strength (it flickered and read as a horror film)
@@ -138,10 +146,11 @@ export const CONFIG = {
       bar: 0xb0b4bd, // bar fills: only slightly dimmed
     },
     lighting: {
-      ambient: 0x6c727e, // unlit rooms: the light map's base (multiplied over the world)
-      outdoorAmbient: 0x7a849a, // moonlight in the yard
-      lamp: 0xffe6bf, // ceiling lights
-      streetLamp: 0xc8d4ff,
+      // Greys, as the level is (levelGrey): a coloured light would tint it. Shots and blasts keep theirs.
+      ambient: 0x727272, // unlit rooms: the light map's base (multiplied over the world)
+      outdoorAmbient: 0x848484, // moonlight in the yard
+      lamp: 0xe9e9e9, // ceiling lights
+      streetLamp: 0xd5d5d5,
       lampRadius: 1.1, // x the room cell's half-diagonal
       lampIntensity: 0.75, // added over the ambient at the middle of a light
       streetLampRadius: 8, // tiles
@@ -708,7 +717,8 @@ export const CONFIG = {
   },
 
   camera: {
-    lerp: 0.12, // 0..1, lower is smoother
+    lerp: 0.12, // 0..1, lower is smoother: the share of the way it catches up each frame at 60 fps (the same pace at any frame rate)
+    walkLerp: 0.15, // the same, walking around your flat
     deadzone: { width: 80, height: 60 },
     aimLookAhead: 0.25, // camera drifts toward the cursor by this fraction
     overlayPad: 64, // px: screen-wide layers (light, darkness, rain) reach this far past the view, so a moving camera never shows their edge

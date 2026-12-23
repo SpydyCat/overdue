@@ -17,9 +17,11 @@ const LIGHTS: Record<LightMode, THREE.Vector3> = {
 const TOON_VERT = /* glsl */ `
 in vec3 tone;
 in float glow;
+in float keep;
 in float part;
 out vec3 vTone;
 out float vGlow;
+out float vKeep;
 out float vPart;
 out vec3 vN;
 out vec2 vXY;
@@ -36,6 +38,7 @@ void main() {
   vN = normalize(mat3(modelMatrix) * normal);
   vTone = tone;
   vGlow = glow;
+  vKeep = keep;
   vPart = part;
   vXY = w.xy;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -47,8 +50,10 @@ uniform vec2 uBands;
 uniform vec3 uTones;
 uniform float uHatch;
 uniform float uId;
+uniform float uGrey;
 in vec3 vTone;
 in float vGlow;
+in float vKeep;
 in float vPart;
 in vec3 vN;
 in vec2 vXY;
@@ -65,6 +70,9 @@ void main() {
   // A wall's top is hatched, like a wall cut through on a plan: lines along x - y = 8k (game axes).
   // Only the dark wall itself (its pale caps stay clean).
   if (uHatch > 0.5 && n.z > 0.7 && c.r < 0.3 && fract((vXY.x + vXY.y) / 8.0) < 0.16) c = vec3(0.24);
+  // A level drawn in grey: everything but the accents (glowing or marked to keep it) loses its
+  // colour, by the luma tint() made it with (art3d/tone.ts), so it goes back to its grey exactly.
+  if (uGrey > 0.5 && vKeep < 0.5) c = vec3(dot(c, vec3(0.299, 0.587, 0.114)));
 #ifdef HURT
   // A wounded zone is soaked red (an accent: the grade keeps its colour).
   if (vHurt > 0.5) c = uBlood;
@@ -86,12 +94,23 @@ export interface ToonOptions {
 /** The blood red of wounds on a body. */
 export const BLOOD = 0xb3181c;
 
+/**
+ * Grey or not, for every toon material at once: one uniform they all share, set by the stage that
+ * is drawing (Stage3D.grey) just before it draws, as all stages draw with one renderer.
+ */
+const GREY = { value: 0 };
+
+/** Draw the next frame in grey (a level: only accents and blood keep their colour) or in colour. */
+export function setGrey(on: boolean): void {
+  GREY.value = on ? 1 : 0;
+}
+
 /** Which zones (bit n for zone n) a hurt-capable material paints red. */
 export function setHurt(m: THREE.ShaderMaterial, bits: number): void {
   m.uniforms.uHurt.value = bits;
 }
 
-/** The toon material for baked geometry (bake.ts: tone, glow and part on each vertex). */
+/** The toon material for baked geometry (bake.ts: tone, glow, keep and part on each vertex). */
 export function toonMaterial(light: LightMode, o: ToonOptions = {}): THREE.ShaderMaterial {
   const T = CONFIG.look.toon;
   return new THREE.ShaderMaterial({
@@ -109,6 +128,7 @@ export function toonMaterial(light: LightMode, o: ToonOptions = {}): THREE.Shade
       uTones: { value: new THREE.Vector3(T.tones[0], T.tones[1], T.tones[2]) },
       uHatch: { value: o.hatch ? 1 : 0 },
       uId: { value: o.id ?? 0 },
+      uGrey: GREY,
     },
   });
 }

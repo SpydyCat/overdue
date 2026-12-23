@@ -61,7 +61,7 @@ export class Door3D {
     this.hinge.visible = !blown;
     if (security !== this.security) {
       this.security = security;
-      const tone: Tone = security ? { color: CONFIG.colors.securityDoor } : DOOR;
+      const tone: Tone = security ? { color: CONFIG.colors.securityDoor, accent: true } : DOOR;
       this.plank.geometry = doorGeom(this.len, DOOR_W, tone);
     }
   }

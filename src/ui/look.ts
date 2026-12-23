@@ -1,15 +1,19 @@
 // The look: the cel-shaded art sheets (src/art3d, made once with three.js), a grade + vignette (+
-// optional film grain, off by default) shader over the camera that keeps the world's muted colour
-// and the strong accents (blood, screens), and the light map (lit rooms, dark rooms, flashlights, muzzle flashes).
+// optional film grain, off by default) shader over the camera that drains colour to grey and keeps
+// the strong accents (blood, screens), and the light map (lit rooms, dark rooms, flashlights, muzzle flashes).
 // Rendering only: nothing here changes what anyone can see or hit.
 import Phaser from 'phaser';
 import { ART_KEYS, installArt } from '../art3d';
+import { greyOf } from '../art3d/tone';
 import { CONFIG } from '../config';
 import type { Vec2 } from '../logic/movement';
 
 // ---------------------------------------------------------------- sheets
 
 export const LIGHT_KEY = 'look-light'; // a soft white disc for glows
+
+/** A colour for something drawn in a level: its grey when levels are grey (CONFIG.look.levelGrey). */
+export const levelColor = (color: number): number => (CONFIG.look.levelGrey ? greyOf(color) : color);
 
 /** True once the art sheets are in the game's textures. */
 export const artReady = (scene: Phaser.Scene) => scene.textures.exists(ART_KEYS.world);
@@ -273,7 +277,7 @@ export class LightMap {
       // Three nested cones, brighter towards you, so the beam fades with distance.
       const o = beam[0];
       for (const [reach, a] of [[1, 0.35], [0.7, 0.35], [0.4, 0.3]] as const) {
-        g.fillStyle(0xfff1d6, a * L.flashlight.alpha * 1.6);
+        g.fillStyle(levelColor(0xfff1d6), a * L.flashlight.alpha * 1.6);
         g.fillPoints(
           beam.map((p) => ({ x: o.x + (p.x - o.x) * reach - vx, y: o.y + (p.y - o.y) * reach - vy })),
           true,

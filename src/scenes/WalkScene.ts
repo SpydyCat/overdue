@@ -9,6 +9,7 @@ import { CONFIG } from '../config';
 import { UI_CURSOR, wallTile, type TileRef } from '../data/art';
 import type { ZoneDef } from '../logic/body';
 import { stepVelocity, type Vec2 } from '../logic/movement';
+import { followLerp } from '../logic/smoothing';
 import { PadReader, type BridgeKey, type PadKeyMap } from '../ui/controls';
 import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDef } from '../logic/place';
 import { artReady, prepareArt } from '../ui/look';
@@ -143,7 +144,7 @@ export abstract class WalkScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setBounds((mw - bw) / 2, (mh - bh) / 2 - (top - bottom) / 2, bw, bh);
     cam.setZoom(RES);
-    cam.startFollow(this.you, false, 0.15, 0.15);
+    cam.startFollow(this.you, false, CONFIG.camera.walkLerp, CONFIG.camera.walkLerp);
     // The status bar, screens and prompts (depth 40 and up) are fixed to the screen.
     hudCamera(this, UI_DEPTH);
 
@@ -197,6 +198,9 @@ export abstract class WalkScene extends Phaser.Scene {
   update(_t: number, deltaMs: number): void {
     if (!this.body2) return;
     const dt = Math.min(deltaMs / 1000, 0.05);
+    // The camera catches up at the same pace whatever the frame rate (Phaser's lerp is per frame).
+    const lerp = followLerp(CONFIG.camera.walkLerp, dt);
+    this.cameras.main.setLerp(lerp, lerp);
     const k = this.keys;
     this.pad.poll();
     const input = this.busy

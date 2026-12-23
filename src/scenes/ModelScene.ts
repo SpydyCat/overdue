@@ -187,6 +187,7 @@ export class ModelScene extends Phaser.Scene {
 
     // The floor in one layer, the model over it in the other (as people are drawn in a mission).
     this.stage = new Stage3D(this, [{ depth: 1 }, { depth: 2 }]);
+    this.stage.grey = CONFIG.look.levelGrey; // as they look in a level
     const v = VIEWS[this.view];
     this.orbit = { target: { x: 0, y: 0, z: 30 }, turn: v.turn, tilt: v.tilt, zoom: 4.5, at: { x: (W - PANEL_W) / 2, y: H / 2 + 8 }, lineToScale: this.lineToScale };
     this.stage.orbit = this.orbit;

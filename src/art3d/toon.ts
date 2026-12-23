@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CONFIG } from '../config';
 import { ink } from './ink';
-import type { Tone } from './tone';
+import { greyOf, keepsColor, type Tone } from './tone';
 
 export { tint, HUE, type Tone } from './tone';
 
@@ -305,11 +305,13 @@ export class ToonRenderer {
   }
 
   private toonFor(tone: Tone, light: Light): THREE.ShaderMaterial {
-    const key = `${typeof tone === 'number' ? tone : `${tone.color}:${tone.glow ? 1 : 0}`}/${light}`;
+    const key = `${typeof tone === 'number' ? tone : `${tone.color}:${tone.glow ? 1 : 0}:${tone.accent ? 1 : 0}`}/${light}`;
     let m = this.toon.get(key);
     if (!m) {
       const T = CONFIG.look.toon;
-      const c = typeof tone === 'number' ? new THREE.Color(tone, tone, tone) : new THREE.Color(tone.color);
+      // The sheets are level art: in grey (CONFIG.look.levelGrey) but for the accents, as in the live view.
+      const grey = CONFIG.look.levelGrey && !keepsColor(tone);
+      const c = typeof tone === 'number' ? new THREE.Color(tone, tone, tone) : new THREE.Color(grey ? greyOf(tone.color) : tone.color);
       m = new THREE.ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: TOON_FRAG,
