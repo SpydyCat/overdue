@@ -87,7 +87,8 @@ type Followable = Phaser.GameObjects.GameObject & { x: number; y: number; rotati
 export function follow3D(stage: Stage3D, obj: Followable, geom: THREE.BufferGeometry, layer: number): THREE.Mesh {
   const mesh = new THREE.Mesh(geom, thingMaterial(stage));
   const place = () => {
-    mesh.visible = obj.visible;
+    // Not in a view whose camera the object is kept out of (a split screen).
+    mesh.visible = obj.visible && !(obj.cameraFilter & stage.viewBit);
     mesh.position.set(obj.x, -obj.y, 0);
     mesh.rotation.z = -obj.rotation;
   };

@@ -114,8 +114,8 @@ import { Stage3D, stageAvailable } from '../render3d/stage';
 import { World3D } from '../render3d/world';
 import { Door3D, follow3D } from '../render3d/things';
 import { droppedGunGeom } from '../render3d/items';
-import { applyGrade, artReady, levelColor, LightMap, prepareArt, type GradeSettings, type StaticLight } from '../ui/look';
-import { hudCamera, RES } from '../ui/resolution';
+import { applyGrade, artReady, fillFan, levelColor, LightMap, prepareArt, type GradeSettings, type LiveLights, type StaticLight } from '../ui/look';
+import { hideFromCameras, hudCamera, RES } from '../ui/resolution';
 import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
@@ -150,6 +150,23 @@ export interface OnlineGame {
   session: NetSession;
   slots: { id: string; name: string }[];
   localIndex: number;
+}
+
+/**
+ * One player's part of a split screen: a camera of its own, what it shows of the fog and the
+ * walls (what that player's side sees), its HUD corner, and the white-out when they are dazzled.
+ */
+export interface SplitView {
+  slot: PlayerSlot;
+  cam: Phaser.Cameras.Scene2D.Camera;
+  /** Where on the screen, view px. */
+  rect: { x: number; y: number; w: number; h: number };
+  /** What the camera follows: the player, pushed along their aim. */
+  target: Phaser.GameObjects.Zone | null;
+  /** This view's cut-outs: drawn into the fog and wall masks while its camera draws. */
+  fog: Phaser.GameObjects.Graphics;
+  walls: Phaser.GameObjects.Graphics;
+  blind: Phaser.GameObjects.Rectangle | null;
 }
 
 /** A thrown grenade, in the air or on the floor, until it goes off. */
@@ -369,9 +386,29 @@ export class GameScene extends Phaser.Scene {
   protected get coop(): boolean {
     return this.players.length > 1;
   }
-  /** Everyone on one screen (local co-op, Rivals on one screen): the camera frames them all and zooms out as they spread. */
+  /** Everyone on one screen (local co-op): the camera frames them all and zooms out as they spread. */
   protected get sharedScreen(): boolean {
-    return this.coop && !this.online;
+    return this.coop && !this.online && !this.wantsSplit();
+  }
+  /** Players here on one machine each get their own part of the screen (local Rivals, so nobody sees the others' side). */
+  protected wantsSplit(): boolean {
+    return false;
+  }
+  /** The screen is split: a camera, fog and HUD panel per player (views). */
+  protected get split(): boolean {
+    return this.views.length > 0;
+  }
+  /** The cameras that draw the world: the main one, or one per view on a split screen. */
+  protected worldCams(): Phaser.Cameras.Scene2D.Camera[] {
+    return this.split ? this.views.map((v) => v.cam) : [this.cameras.main];
+  }
+  /** The camera `slot` plays through (their view on a split screen). */
+  protected camOf(slot: PlayerSlot): Phaser.Cameras.Scene2D.Camera {
+    return this.views.find((v) => v.slot === slot)?.cam ?? this.cameras.main;
+  }
+  /** Who a split-screen view watches: its own player (Rivals: someone still in, once they are out). */
+  protected viewFocus(view: SplitView): PlayerSlot {
+    return view.slot;
   }
   /**
    * Screen-wide layers (darkness, light, rain, pulse outlines) are pinned to the world at the view's
@@ -405,12 +442,14 @@ export class GameScene extends Phaser.Scene {
   protected standing(): PlayerSlot[] {
     return this.players.filter((p) => isStanding(p.down) && p.char.alive);
   }
-  /** Whose eyes lift the fog: everyone still in the mission (Rivals: your own side). */
-  protected visionViewers(): PlayerSlot[] {
+  /** Whose eyes lift the fog for a screen watching `focus`: everyone still in the mission (Rivals: the focus's side). */
+  protected viewersFor(_focus: PlayerSlot): PlayerSlot[] {
     return this.inMission();
   }
-  /** After the fog is worked out: show or hide players by it (Rivals hides the other sides). */
-  protected showPlayersSeen(_see: (c: Character) => boolean, _all: boolean): void {}
+  /** Is player `p` drawn for a screen watching `focus`, given what that screen's side sees? (Rivals hides the other sides.) */
+  protected playerShown(_p: PlayerSlot, _focus: PlayerSlot, _see: (c: Character) => boolean): boolean {
+    return true;
+  }
   /** The player this screen's camera follows (Rivals: someone still in, once you are out). */
   protected cameraFocus(): PlayerSlot {
     return this.local;
@@ -419,10 +458,15 @@ export class GameScene extends Phaser.Scene {
   protected canRevive(_slot: PlayerSlot): boolean {
     return true;
   }
-  /** Where a player's HUD panel sits on a shared screen: P1 bottom left, P2 bottom right. */
-  protected hudAnchor(slot: PlayerSlot): { x: number; right: boolean } {
+  /**
+   * Where a player's HUD panel sits (its bottom corner, view px): on a shared screen P1 bottom left,
+   * P2 bottom right; on a split screen the bottom left of their own view.
+   */
+  protected hudAnchor(slot: PlayerSlot): { x: number; y: number; right: boolean } {
+    const view = this.views.find((v) => v.slot === slot);
+    if (view) return { x: view.rect.x + 8, y: view.rect.y + view.rect.h - 8, right: false };
     const right = !this.online && slot.index % 2 === 1;
-    return { x: right ? CONFIG.view.width - 8 : 8, right };
+    return { x: right ? CONFIG.view.width - 8 : 8, y: CONFIG.view.height - 8, right };
   }
   /** Do `fn` as `slot` (sets `me`, then puts it back). */
   protected as<T>(slot: PlayerSlot, fn: () => T): T {
@@ -758,6 +802,11 @@ export class GameScene extends Phaser.Scene {
   protected drops: DroppedWeapon[] = [];
   protected noises: NoiseRing[] = [];
   protected camTarget!: Phaser.GameObjects.Zone;
+  /** A split screen (local Rivals): a view per player, in player order. Empty on one screen. */
+  protected views: SplitView[] = [];
+  /** Walls, furniture and doors drawn only where you can see; on a split screen its shape is each view's in turn. */
+  protected wallMask!: Phaser.Display.Masks.GeometryMask;
+  protected fogMask!: Phaser.Display.Masks.GeometryMask;
 
   protected bulletGfx!: Phaser.GameObjects.Graphics;
   protected stainGfx!: Phaser.GameObjects.Graphics;
@@ -947,11 +996,15 @@ export class GameScene extends Phaser.Scene {
     this.stainGfx = this.add.graphics().setDepth(1);
     this.drawHideSpots();
 
+    // A split screen: a camera per player, laid out before anything is drawn for them.
+    this.views = [];
+    if (this.wantsSplit()) this.layoutSplit();
     this.wallMaskGfx = this.make.graphics({}, false);
     const wallMask = this.wallMaskGfx.createGeometryMask();
+    this.wallMask = wallMask;
     // The 3D world in three layers: furniture and bodies on the floor (under the living), people,
     // then walls and doors over them. The first and last show only where you can see.
-    if (stageAvailable()) this.stage = new Stage3D(this, [{ depth: 4, mask: wallMask }, { depth: 5.02 }, { depth: 7.6, mask: wallMask }]);
+    if (stageAvailable()) this.stage = new Stage3D(this, [{ depth: 4, mask: wallMask }, { depth: 5.02 }, { depth: 7.6, mask: wallMask }], this.worldCams());
     // The light in the players' eyes: over the room lighting (5.9, so it shows in the dark), under the fog.
     if (this.stage) this.stage.glowDepth = 5.95;
     // The level in grey (CONFIG.look.levelGrey): only blood, glow and accents keep their colour.
@@ -1002,16 +1055,28 @@ export class GameScene extends Phaser.Scene {
     this.fogMaskGfx = this.make.graphics({}, false);
     const fogMask = this.fogMaskGfx.createGeometryMask();
     fogMask.setInvertAlpha(true);
+    this.fogMask = fogMask;
     this.fogRect.setMask(fogMask);
     this.input.setDefaultCursor('none');
 
-    const cam = this.cameras.main;
-    cam.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
-    cam.setZoom(RES); // a shared screen may have left it zoomed out
-    this.camTarget = this.add.zone(this.player.pos.x, this.player.pos.y, 1, 1);
-    // Not rounded to whole pixels: that made the view judder as it eased after you.
-    cam.startFollow(this.camTarget, false, CONFIG.camera.lerp, CONFIG.camera.lerp);
-    cam.setDeadzone(CONFIG.camera.deadzone.width, CONFIG.camera.deadzone.height);
+    if (this.split) {
+      // Each view follows its own player.
+      for (const v of this.views) {
+        v.target = this.add.zone(v.slot.char.pos.x, v.slot.char.pos.y, 1, 1);
+        v.cam.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
+        v.cam.startFollow(v.target, false, CONFIG.camera.lerp, CONFIG.camera.lerp);
+        v.cam.setDeadzone(CONFIG.camera.deadzone.width, CONFIG.camera.deadzone.height);
+      }
+      this.camTarget = this.views[0].target!;
+    } else {
+      const cam = this.cameras.main;
+      cam.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
+      cam.setZoom(RES); // a shared screen may have left it zoomed out
+      this.camTarget = this.add.zone(this.player.pos.x, this.player.pos.y, 1, 1);
+      // Not rounded to whole pixels: that made the view judder as it eased after you.
+      cam.startFollow(this.camTarget, false, CONFIG.camera.lerp, CONFIG.camera.lerp);
+      cam.setDeadzone(CONFIG.camera.deadzone.width, CONFIG.camera.deadzone.height);
+    }
 
     this.setupInput();
     this.createHud();
@@ -1021,6 +1086,44 @@ export class GameScene extends Phaser.Scene {
     this.showBriefing();
     this.setupStory();
     if (this.online) this.setupOnline();
+  }
+
+  /**
+   * A split screen: two players side by side, three or four in quarters (the fourth left dark for
+   * three), every view the same size and zoomed out a little so each still shows a fair stretch of
+   * the map. The main camera is the first view. Each camera puts its own view's shapes into the fog
+   * and wall masks just before it draws, so each player sees only what their side sees.
+   */
+  protected layoutSplit(): void {
+    const n = this.players.length;
+    const cols = n <= 1 ? 1 : 2;
+    const rows = n <= 2 ? 1 : 2;
+    const cw = Math.floor(this.scale.width / cols);
+    const ch = Math.floor(this.scale.height / rows);
+    const z = CONFIG.rivals.splitZoom;
+    const zoom = RES * (rows > 1 ? z.quarters : z.halves);
+    this.views = this.players.map((slot, i) => {
+      const x = (i % cols) * cw;
+      const y = Math.floor(i / cols) * ch;
+      const cam = i === 0 ? this.cameras.main : this.cameras.add();
+      cam.setViewport(x, y, cw, ch).setZoom(zoom);
+      const view: SplitView = {
+        slot,
+        cam,
+        rect: { x: x / RES, y: y / RES, w: cw / RES, h: ch / RES },
+        target: null,
+        fog: this.make.graphics({}, false),
+        walls: this.make.graphics({}, false),
+        blind: null,
+      };
+      const preRender = cam.preRender.bind(cam);
+      cam.preRender = () => {
+        this.wallMask.setShape(view.walls);
+        this.fogMask.setShape(view.fog);
+        preRender();
+      };
+      return view;
+    });
   }
 
   /** The map to play on. */
@@ -1794,7 +1897,7 @@ export class GameScene extends Phaser.Scene {
     if (r.dropWeapon && c.armed) this.dropWeapon(c);
     if (this.isPlayer(c)) {
       const s = CONFIG.feedback.hitShake;
-      this.shakeCam(s.duration, r.lethal ? s.intensity * 2 : s.intensity);
+      this.shakeCam(s.duration, r.lethal ? s.intensity * 2 : s.intensity, c);
     }
     this.afterHit(c);
   }
@@ -2154,7 +2257,14 @@ export class GameScene extends Phaser.Scene {
   protected currentAim(): Vec2 {
     if (this.me.remote) return { ...this.me.remote.aim };
     // A pad-only player always aims with the stick.
-    if (this.me.keyboard && !this.padAim) return this.input.activePointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+    if (this.me.keyboard && !this.padAim) {
+      const ptr = this.input.activePointer;
+      if (!this.split) return ptr.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+      // A split screen: through your own view, the mouse held inside it.
+      const cam = this.camOf(this.me);
+      const at = cam.getWorldPoint(Phaser.Math.Clamp(ptr.x, cam.x, cam.x + cam.width), Phaser.Math.Clamp(ptr.y, cam.y, cam.y + cam.height));
+      return { x: at.x, y: at.y };
+    }
     const c = CONFIG.input;
     const dist = c.padAimDistance + (c.padAimDistanceAiming - c.padAimDistance) * this.aimT;
     return stickAimPoint(this.player.pos, this.padAimAngle, dist);
@@ -2459,14 +2569,15 @@ export class GameScene extends Phaser.Scene {
   protected createHud(): void {
     const style = { fontFamily: 'monospace', fontSize: '13px', color: '#d8dde6', backgroundColor: '#000000aa' };
     if (this.coop) {
-      // One panel per player in the bottom corners (P1 left, P2 right), smaller to fit both.
+      // One panel per player in the bottom corners (P1 left, P2 right), smaller to fit both; on a
+      // split screen in the corner of their own view.
       const small = { ...style, fontSize: '11px' };
       this.forEachPlayer((p) => {
         // Online everyone has their own screen: only your panel, bottom left.
-        const { x: hx, right } = this.hudAnchor(p);
+        const { x: hx, y: hy, right } = this.hudAnchor(p);
         const mine = !this.online || p === this.local;
         p.hud = this.add
-          .text(hx, CONFIG.view.height - 8, '', { ...small, align: right ? 'right' : 'left' })
+          .text(hx, hy, '', { ...small, align: right ? 'right' : 'left' })
           .setPadding(6, 4, 6, 4)
           .setOrigin(right ? 1 : 0, 1)
           .setScrollFactor(0)
@@ -2483,6 +2594,16 @@ export class GameScene extends Phaser.Scene {
     }
     this.mapGfx = this.add.graphics().setScrollFactor(0).setDepth(990);
     this.blindRect = this.add.rectangle(0, 0, CONFIG.view.width, CONFIG.view.height, 0xffffff, 1).setOrigin(0).setScrollFactor(0).setDepth(989).setAlpha(0);
+    if (this.split) {
+      // Each view whites out on its own, and a dark line keeps the views apart.
+      for (const v of this.views) v.blind = this.add.rectangle(v.rect.x, v.rect.y, v.rect.w, v.rect.h, 0xffffff, 1).setOrigin(0).setScrollFactor(0).setDepth(989).setAlpha(0);
+      const g = this.add.graphics().setScrollFactor(0).setDepth(988);
+      g.fillStyle(0x000000, 1);
+      for (const v of this.views) {
+        if (v.rect.x > 0) g.fillRect(v.rect.x - 1.5, v.rect.y, 3, v.rect.h);
+        if (v.rect.y > 0) g.fillRect(v.rect.x, v.rect.y - 1.5, v.rect.w, 3);
+      }
+    }
     // Help from your bindings, so it stays true after you rebind.
     const k = (a: ActionId) => kbName(this.binds.kb[a]);
     const pd = (a: ActionId) => padName(this.binds.pad[a]);
@@ -2499,7 +2620,7 @@ export class GameScene extends Phaser.Scene {
               : this.online
                 ? `Bksp restart | ${esc} lobby (everyone)`
                 : `Bksp restart | ${esc} menu`;
-    this.add
+    const help = this.add
       .text(
         CONFIG.view.width - 8,
         8,
@@ -2510,6 +2631,8 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(1, 0)
       .setScrollFactor(0)
       .setDepth(1000);
+    // A split screen: the help lies across the top of the views, so it goes once the briefing has.
+    if (this.split) this.tweens.add({ targets: help, alpha: 0, delay: CONFIG.mission.briefingMs, duration: 600 });
     const s = this.seed;
     this.seedLine = `SEED ${formatSeed(s)}  ${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}`;
     if (!this.coop) this.add
@@ -2642,7 +2765,6 @@ export class GameScene extends Phaser.Scene {
    * bullets, markers and the HUD. A guest online draws only this (its state comes from the host).
    */
   protected drawFrame(dt: number, bullets: BulletLine[] = this.bulletLines()): void {
-    const aim = this.aimPoint; // this browser's player: the camera follows them
     this.updateShields();
     this.drawCameras();
     this.drawLasers();
@@ -2650,8 +2772,15 @@ export class GameScene extends Phaser.Scene {
       p.view.setPosition(p.char.pos.x, p.char.pos.y);
       p.view.setRotation(p.char.facing + this.swayNow());
     });
-    // Aiming pushes the camera further along your aim; scopes push it further still.
-    if (this.sharedScreen) {
+    if (this.split) {
+      // A split screen: each view follows its own player along their aim, or, once they are out,
+      // whoever it watches now.
+      for (const v of this.views) {
+        const f = this.viewFocus(v);
+        const at = f === v.slot ? this.as(f, () => this.lookPoint()) : f.char.pos;
+        v.target?.setPosition(at.x, at.y);
+      }
+    } else if (this.sharedScreen) {
       // One screen for both: the middle of everyone still in the mission, no look-ahead
       // (it would push the other player off screen). Spread out, and the camera zooms out to keep
       // everyone in view.
@@ -2668,32 +2797,21 @@ export class GameScene extends Phaser.Scene {
       const f = this.cameraFocus().char.pos;
       this.camTarget.setPosition(f.x, f.y);
     } else {
-      const held = this.held;
-      const look = this.aimT > 0 && held ? CONFIG.camera.aimLookAhead + (CONFIG.firearms.aimLook * (1 + held.stats.zoom) - CONFIG.camera.aimLookAhead) * this.aimT : CONFIG.camera.aimLookAhead;
-      this.camTarget.setPosition(
-        this.player.pos.x + (aim.x - this.player.pos.x) * look,
-        this.player.pos.y + (aim.y - this.player.pos.y) * look,
-      );
+      const at = this.lookPoint(); // this browser's player: the camera follows them
+      this.camTarget.setPosition(at.x, at.y);
     }
     // Phaser's follow closes a share of the gap each frame: scaled by the frame's length, the camera
     // keeps the same pace at any frame rate (it trailed behind you when the frame rate dropped).
     if (dt > 0) {
       const lerp = followLerp(CONFIG.camera.lerp, dt);
-      this.cameras.main.setLerp(lerp, lerp);
+      for (const cam of this.worldCams()) cam.setLerp(lerp, lerp);
     }
 
     this.updateVision();
     this.animateFigures(dt);
     this.drawBleeding(dt);
     this.drawLaserAndLight();
-    const lit = this.inMission();
-    this.lightMap?.update(
-      this.cameras.main,
-      dt * 1000,
-      lit.map((p) => p.char.pos),
-      lit.flatMap((p) => (p.beamPoly ? [p.beamPoly] : [])),
-      lit.flatMap((p) => (p.visionPoly ? [p.visionPoly] : [])),
-    );
+    this.lightMap?.update(dt * 1000, (cam) => this.liveLights(cam));
     this.drawBullets(bullets);
     this.drawIndicators();
     this.forEachPlayer(() => this.drawBodyDiagram());
@@ -2701,6 +2819,14 @@ export class GameScene extends Phaser.Scene {
     this.drawModifiers(dt);
     this.forEachPlayer((p) => this.drawCrosshair(p.aimPoint));
     this.forEachPlayer(() => this.updateHud());
+  }
+
+  /** Where `me`'s camera looks: a little along their aim; aiming pushes it further, scopes further still. */
+  protected lookPoint(): Vec2 {
+    const aim = this.aimPoint;
+    const held = this.held;
+    const look = this.aimT > 0 && held ? CONFIG.camera.aimLookAhead + (CONFIG.firearms.aimLook * (1 + held.stats.zoom) - CONFIG.camera.aimLookAhead) * this.aimT : CONFIG.camera.aimLookAhead;
+    return { x: this.player.pos.x + (aim.x - this.player.pos.x) * look, y: this.player.pos.y + (aim.y - this.player.pos.y) * look };
   }
 
   // ---------------------------------------------------------------- your vision
@@ -2728,25 +2854,77 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Hide everyone nobody can see and cut every player's view out of the fog (co-op: what either of
-   * you sees). F1, the result screen and a mission with nobody left in it show all.
+   * Hide everyone nobody can see and cut what can be seen out of the fog, for each screen: on one
+   * screen what any of its players sees (co-op: either of you; online Rivals: your side), on a
+   * split screen each view its own side's. Whatever one view's side cannot see is kept out of that
+   * view's camera. F1, the result screen and a mission with nobody left in it show all.
    */
   protected updateVision(): void {
-    const viewers = this.visionViewers();
-    const all = this.debugVisible || this.revealAll || !viewers.length;
     const ts = CONFIG.tileSize;
+    const roomW = this.room.widthPx;
+    const roomH = this.room.heightPx;
+    // Each screen: who it watches, its fog and wall cut-outs, and its camera's id (0 on one
+    // screen: there is no other camera to hide anything from).
+    const screens = this.split
+      ? this.views.map((v) => ({ focus: this.viewFocus(v), bit: v.cam.id, fog: v.fog, walls: v.walls }))
+      : [{ focus: this.cameraFocus(), bit: 0, fog: this.fogMaskGfx, walls: this.wallMaskGfx }];
     for (const p of this.players) p.visionPoly = null;
-    const eyes = all
-      ? []
-      : viewers.map((p) =>
-          this.as(p, () => {
-            const cfg = this.visionCfg();
-            const o = p.char.pos;
-            return { p, o, f: p.char.facing, cfg, near: nearbyBlockers(o, cfg.range + ts, this.blockers) };
-          }),
-        );
-    const seeAt = (pos: Vec2, r: number) => all || eyes.some((e) => canSee(e.o, e.f, pos, r, e.cfg, e.near));
-    const see = (c: Character) => seeAt(c.pos, c.hitRadius);
+    const closedDoors = new Set<number>();
+    for (const dv of this.doors) {
+      if (!dv.open) closedDoors.add(Math.floor(dv.door.rect.y / ts) * this.room.cols + Math.floor(dv.door.rect.x / ts));
+    }
+    // Each player's eyes, worked out once however many screens look through them.
+    type Eye = { o: Vec2; f: number; cfg: VisionConfig; near: Rect[]; poly: Vec2[]; walls: number[] };
+    const eyes = new Map<PlayerSlot, Eye>();
+    const eyeOf = (p: PlayerSlot): Eye => {
+      let e = eyes.get(p);
+      if (e) return e;
+      const cfg = this.as(p, () => this.visionCfg());
+      const o = p.char.pos;
+      const near = nearbyBlockers(o, cfg.range + ts, this.blockers);
+      const poly = visionPolygon(o, p.char.facing, cfg, near);
+      p.visionPoly = poly;
+      // Walls and closed doors: every such tile a sight line ends on is shown whole (plus what lies
+      // inside the view, such as open doors), so they never show up half drawn.
+      const walls: number[] = [];
+      for (const q of poly) {
+        const d = Math.hypot(q.x - o.x, q.y - o.y) || 1;
+        const c = Math.floor((q.x + ((q.x - o.x) / d) * 2) / ts);
+        const r = Math.floor((q.y + ((q.y - o.y) / d) * 2) / ts);
+        if (this.room.isWall(c, r) || closedDoors.has(r * this.room.cols + c)) walls.push(r * this.room.cols + c);
+      }
+      e = { o, f: p.char.facing, cfg, near, poly, walls };
+      eyes.set(p, e);
+      return e;
+    };
+    const sights = screens.map((s) => {
+      const viewers = this.viewersFor(s.focus);
+      const all = this.debugVisible || this.revealAll || !viewers.length;
+      const seeing = all ? [] : viewers.map(eyeOf);
+      const seeAt = (pos: Vec2, r: number) => all || seeing.some((e) => canSee(e.o, e.f, pos, r, e.cfg, e.near));
+      return { ...s, all, eyes: seeing, seeAt, see: (c: Character) => seeAt(c.pos, c.hitRadius) };
+    });
+    type Sight = (typeof sights)[number];
+    // Shown if any screen sees it; kept out of the cameras of those that do not.
+    const shownTo = (seen: (s: Sight) => boolean) => {
+      let any = false;
+      let hidden = 0;
+      for (const s of sights) {
+        if (seen(s)) any = true;
+        else hidden |= s.bit;
+      }
+      return { any, hidden };
+    };
+    const show = (c: Character, view: Phaser.GameObjects.Container, marker?: Phaser.GameObjects.GameObject & { setVisible(v: boolean): unknown }) => {
+      const { any, hidden } = shownTo((s) => s.see(c));
+      if (any) this.seen.add(c);
+      view.setVisible(any);
+      hideFromCameras(view, hidden);
+      if (marker) {
+        marker.setVisible(any && c.alive);
+        hideFromCameras(marker, hidden);
+      }
+    };
     this.seen.clear();
     for (const e of this.enemies) {
       const c = e.guard.char;
@@ -2756,60 +2934,53 @@ export class GameScene extends Phaser.Scene {
         e.marker.setVisible(false);
         continue;
       }
-      const v = see(c);
-      if (v) this.seen.add(c);
-      e.view.setVisible(v);
-      e.marker.setVisible(v && c.alive);
+      show(c, e.view, e.marker);
     }
     for (const cv of this.civilians) {
-      const c = cv.civ.char;
       if (cv.civ.state === 'escaped') continue;
-      const v = see(c);
-      if (v) this.seen.add(c);
-      cv.view.setVisible(v);
-      cv.marker.setVisible(v && c.alive);
+      show(cv.civ.char, cv.view, cv.marker);
     }
-    if (this.hostage) {
-      const v = see(this.hostage.char);
-      if (v) this.seen.add(this.hostage.char);
-      this.hostage.view.setVisible(v);
+    if (this.hostage) show(this.hostage.char, this.hostage.view);
+    for (const d of this.drops) {
+      const { any, hidden } = shownTo((s) => s.seeAt(d.pos, 4));
+      d.view.setVisible(any);
+      hideFromCameras(d.view, hidden);
     }
-    for (const d of this.drops) d.view.setVisible(seeAt(d.pos, 4));
-    this.showPlayersSeen(see, all);
-    this.fogRect.setVisible(!all);
-    const g = this.fogMaskGfx;
-    const wg = this.wallMaskGfx;
-    g.clear();
-    wg.clear();
-    wg.fillStyle(0xffffff, 1);
-    if (all) {
-      wg.fillRect(0, 0, this.room.widthPx, this.room.heightPx);
-      return;
+    // Players: Rivals keeps the other sides from a screen that cannot see them.
+    for (const p of this.players) {
+      const { any, hidden } = shownTo((s) => s.all || this.playerShown(p, s.focus, s.see));
+      if (p.view.visible !== any) p.view.setVisible(any);
+      hideFromCameras(p.view, hidden);
+      if (p.crosshair) hideFromCameras(p.crosshair, hidden);
     }
-    g.fillStyle(0xffffff, 1);
-    const closedDoors = new Set<number>();
-    for (const dv of this.doors) {
-      if (!dv.open) closedDoors.add(Math.floor(dv.door.rect.y / ts) * this.room.cols + Math.floor(dv.door.rect.x / ts));
-    }
-    const shown = new Set<number>();
-    for (const e of eyes) {
-      const poly = visionPolygon(e.o, e.f, e.cfg, e.near);
-      e.p.visionPoly = poly;
-      g.fillPoints(poly, true);
-      // Walls and closed doors: every such tile a sight line ends on is shown whole (plus what lies
-      // inside the view, such as open doors), so they never show up half drawn.
-      wg.fillPoints(poly, true);
-      const o = e.o;
-      for (const p of poly) {
-        const d = Math.hypot(p.x - o.x, p.y - o.y) || 1;
-        const c = Math.floor((p.x + ((p.x - o.x) / d) * 2) / ts);
-        const r = Math.floor((p.y + ((p.y - o.y) / d) * 2) / ts);
-        const k = r * this.room.cols + c;
-        if (shown.has(k) || !(this.room.isWall(c, r) || closedDoors.has(k))) continue;
-        shown.add(k);
-        wg.fillRect(c * ts, r * ts, ts, ts);
+    // The fog, and the walls drawn: each screen's cut-outs. Sight polygons are star-shaped around
+    // the eye, so they go in as triangle fans (no triangulating them again for every masked object).
+    let fog = false;
+    for (const s of sights) {
+      const g = s.fog;
+      const wg = s.walls;
+      g.clear();
+      wg.clear();
+      g.fillStyle(0xffffff, 1);
+      wg.fillStyle(0xffffff, 1);
+      if (s.all) {
+        wg.fillRect(0, 0, roomW, roomH);
+        if (this.split) g.fillRect(0, 0, roomW, roomH); // this view only: no fog
+        continue;
+      }
+      fog = true;
+      const shown = new Set<number>();
+      for (const e of s.eyes) {
+        fillFan(g, e.o, e.poly);
+        fillFan(wg, e.o, e.poly);
+        for (const k of e.walls) {
+          if (shown.has(k)) continue;
+          shown.add(k);
+          wg.fillRect((k % this.room.cols) * ts, Math.floor(k / this.room.cols) * ts, ts, ts);
+        }
       }
     }
+    this.fogRect.setVisible(fog);
   }
 
   /** Your aim wobble right now, in radians: the weapon's sway, wounds, armor and bipod. */
@@ -3264,9 +3435,10 @@ export class GameScene extends Phaser.Scene {
     }
     this.grenades = this.grenades.filter((g) => g.fuse > 0);
     this.forEachPlayer(() => this.updatePlayerGadget(dt));
-    // One screen: it whites out for whoever is most dazzled.
-    const blind = this.online ? this.local.blindFor : Math.max(...this.players.map((p) => p.blindFor));
-    this.blindRect.setAlpha(Math.min(1, blind / CONFIG.gadgets.flash.blindSeconds) * 0.97);
+    // One screen: it whites out for whoever is most dazzled. A split screen: each view for its own player.
+    const whiteOut = (s: number) => Math.min(1, s / CONFIG.gadgets.flash.blindSeconds) * 0.97;
+    if (this.split) for (const v of this.views) v.blind?.setAlpha(whiteOut(v.slot.blindFor));
+    else this.blindRect.setAlpha(whiteOut(this.online ? this.local.blindFor : Math.max(...this.players.map((p) => p.blindFor))));
   }
 
   /** Taser cooldown, flash blindness and holding a medkit (for `me`). */
@@ -3442,7 +3614,7 @@ export class GameScene extends Phaser.Scene {
         if (!door) return say('No door to kick', '#bbbbbb');
         if (door.lock === 'security') return say('Reinforced: it will not give', '#bbbbbb');
         this.setDoor(door, true);
-        this.shakeCam(120, 0.006);
+        this.shakeCam(120, 0.006, this.player);
         for (const e of this.enemies) {
           const c = e.guard.char;
           if (!c.alive || Math.hypot(c.pos.x - door.door.centre.x, c.pos.y - door.door.centre.y) > u.kick.range * ts) continue;
@@ -4074,7 +4246,7 @@ export class GameScene extends Phaser.Scene {
       // The armor took it: sparks, no wound.
       this.fadeCircle(ev.point.x, ev.point.y, 4, 0xffe08a, 0.9, 2.5, 200);
       this.floatText(ev.point, ev.broke ? 'ARMOR BROKE' : 'BLOCKED', '#ffe08a');
-      if (this.isPlayer(ev.target)) this.shakeCam(80, 0.004);
+      if (this.isPlayer(ev.target)) this.shakeCam(80, 0.004, ev.target);
       return;
     }
     if (ev.type !== 'hit') return;
@@ -4106,7 +4278,7 @@ export class GameScene extends Phaser.Scene {
 
     if (this.isPlayer(t)) {
       const s = CONFIG.feedback.hitShake;
-      this.shakeCam(s.duration, ev.lethal ? s.intensity * 2 : s.intensity);
+      this.shakeCam(s.duration, ev.lethal ? s.intensity * 2 : s.intensity, t);
     }
     this.afterHit(t);
   }
@@ -5310,9 +5482,11 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
   }
 
-  protected shakeCam(ms: number, intensity: number): void {
+  /** Shake the view: a hit shakes only the view of the player hit (`who`) on a split screen; a blast shakes every view. */
+  protected shakeCam(ms: number, intensity: number, who?: Character): void {
     this.rec(['sh', ms, intensity]);
-    this.cameras.main.shake(ms, intensity);
+    if (!this.split) return void this.cameras.main.shake(ms, intensity);
+    for (const v of this.views) if (!who || v.slot.char === who) v.cam.shake(ms, intensity);
   }
 
   /** A scorch mark or stain on the floor. */
@@ -5759,11 +5933,13 @@ export class GameScene extends Phaser.Scene {
   protected drawBodyDiagram(): void {
     const g = this.bodyGfx;
     g.clear();
-    // Solo: bottom left above the HUD. Co-op: above each player's own panel.
+    // Solo: bottom left above the HUD. Co-op: above each player's own panel. A split screen: the
+    // bottom right corner of their view (above the panel it would cover too much of a small view).
     const anchor = this.coop ? this.hudAnchor(this.me) : { x: 8, right: false };
     const right = anchor.right;
-    const x = right ? anchor.x - 22 : anchor.x + 22;
-    const y = this.coop ? this.hud.y - this.hud.height - 38 : CONFIG.view.height - 92;
+    const view = this.views.find((v) => v.slot === this.me);
+    const x = view ? view.rect.x + view.rect.w - 30 : right ? anchor.x - 22 : anchor.x + 22;
+    const y = view ? view.rect.y + view.rect.h - 42 : this.coop ? this.hud.y - this.hud.height - 38 : CONFIG.view.height - 92;
     const w = this.player.wounds;
     const hurt = (pts: number) => (pts <= 0 ? 0x4caf50 : pts < 3 ? 0xffd34d : 0xff4d4d);
     const armor = (zone: 'head' | 'chest' | 'arm' | 'leg') => {
@@ -5825,6 +6001,11 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** A player's panel once they are out of the mission (Rivals on a split screen: who their view watches now). */
+  protected outLine(_p: PlayerSlot): string {
+    return 'KILLED';
+  }
+
   protected updateHud(): void {
     const w = this.player.wounds;
     const guards = this.enemies.filter((e) => !e.isTarget);
@@ -5874,7 +6055,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.coop) {
       const p = this.me;
-      const state = p.down.out ? 'KILLED' : p.down.downed ? `DOWN - bleeding out ${Math.ceil(p.down.bleedFor)}s` : move;
+      const state = p.down.out ? this.outLine(p) : p.down.downed ? `DOWN - bleeding out ${Math.ceil(p.down.bleedFor)}s` : move;
       this.hud.setText(
         [
           `P${p.index + 1}${p.name ? ` ${p.name}` : ''}  ${state}`,
@@ -5884,7 +6065,9 @@ export class GameScene extends Phaser.Scene {
           ...(up.length ? [up.join('  ')] : []),
         ].join('\n'),
       );
-      this.hud.setColor(p.down.out ? '#888888' : p.down.downed ? '#ff8a80' : '#d8dde6');
+      // Only when it changes: a new colour draws the text again and sends it to the graphics card.
+      const color = p.down.out ? '#888888' : p.down.downed ? '#ff8a80' : '#d8dde6';
+      if (this.hud.style.color !== color) this.hud.setColor(color);
       if (p === this.local) this.teamHud?.setText(`guards ${alive}/${guards.length}  |  ${alarm}  |  > ${this.objectiveHint()}\n${this.seedLine}${this.teamLines()}`);
       return;
     }
@@ -6053,16 +6236,28 @@ export class GameScene extends Phaser.Scene {
       this.lightMap = new LightMap(
         this,
         { width: this.room.widthPx, height: this.room.heightPx },
-        this.overlaySize(),
+        this.worldCams(),
         (x, y) => this.room.isOutdoors(Math.floor(x / ts), Math.floor(y / ts)),
         ts,
         lights,
         5.9,
       );
     }
-    const main = this.cameras.main;
-    applyGrade(main, this.gradeSettings());
+    for (const cam of this.worldCams()) applyGrade(cam, this.gradeSettings());
     hudCamera(this, HUD_DEPTH);
+  }
+
+  /** The moving lights a camera's picture shows: the glow, sight and flashlight of the players whose eyes it sees through. */
+  protected liveLights(cam: Phaser.Cameras.Scene2D.Camera): LiveLights {
+    const view = this.views.find((v) => v.cam === cam);
+    const lit = this.viewersFor(view ? this.viewFocus(view) : this.cameraFocus());
+    const seeing = lit.filter((p) => p.visionPoly);
+    return {
+      you: lit.map((p) => p.char.pos),
+      beams: lit.flatMap((p) => (p.beamPoly ? [p.beamPoly] : [])),
+      views: seeing.map((p) => p.visionPoly!),
+      eyes: seeing.map((p) => p.char.pos),
+    };
   }
 
   protected beamsDrawn = false;

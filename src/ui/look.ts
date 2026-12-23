@@ -7,6 +7,7 @@ import { ART_KEYS, installArt } from '../art3d';
 import { greyOf } from '../art3d/tone';
 import { CONFIG } from '../config';
 import type { Vec2 } from '../logic/movement';
+import { hideFromCameras, RES } from './resolution';
 
 // ---------------------------------------------------------------- sheets
 
@@ -157,24 +158,59 @@ interface Flash {
 
 const css = (c: number, a = 1) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 
+/** The moving lights for one camera's picture (world space). */
+export interface LiveLights {
+  you: Vec2[]; // a faint glow around each player
+  beams: Vec2[][]; // flashlight beams, each starting at its light
+  views: Vec2[][]; // what each player sees, lit a little (star-shaped around its eye: `eyes`)
+  eyes: Vec2[]; // the eye each view polygon is seen from
+}
+
+/**
+ * Draw a polygon that is star-shaped around `o` (every edge seen from it, as a sight or beam polygon
+ * is) as a fan of triangles from `o`: the same shape fillPoints gives, without Phaser working out
+ * the triangles again (earcut) each time it is drawn, which a mask does for every masked object.
+ */
+export function fillFan(g: Phaser.GameObjects.Graphics, o: Vec2, pts: readonly Vec2[], dx = 0, dy = 0, k = 1): void {
+  const n = pts.length;
+  if (n < 2) return;
+  const ox = (o.x - dx) * k;
+  const oy = (o.y - dy) * k;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    g.fillTriangle(ox, oy, (a.x - dx) * k, (a.y - dy) * k, (b.x - dx) * k, (b.y - dy) * k);
+  }
+}
+
+/** One camera's light layer: a texture over its view (plus a pad), drawn only by that camera. */
+interface LightView {
+  cam: Phaser.Cameras.Scene2D.Camera;
+  rt: Phaser.GameObjects.RenderTexture;
+}
+
 /**
  * A screen-sized texture multiplied over the world: white where it is lit, the ambient colour where
  * it is not. The fixed lights (rooms, street lamps) are painted once into a blurred canvas; each
  * frame that is copied in and the moving lights (your glow and flashlight, muzzle flashes, blasts)
- * are added on top.
+ * are added on top. Each world camera (one, or a view each on a split screen) gets its own texture,
+ * as many texels as its view has px at normal zoom: a camera zoomed out draws the world smaller into
+ * it rather than drawing a bigger one (on a shared screen that used to cost more than everything else
+ * the second player brings).
  */
 export class LightMap {
-  private rt: Phaser.GameObjects.RenderTexture;
+  private views: LightView[];
   private base: Phaser.GameObjects.Image;
   private glow: Phaser.GameObjects.Image;
   private beam: Phaser.GameObjects.Graphics;
   private flashes: Flash[] = [];
   private readonly key: string;
+  private readonly res: number;
 
   constructor(
     scene: Phaser.Scene,
     world: { width: number; height: number },
-    view: { width: number; height: number }, // size of the light layer: the widest view, plus a pad
+    cams: readonly Phaser.Cameras.Scene2D.Camera[], // a light layer for each
     isOutdoors: (x: number, y: number) => boolean,
     tile: number,
     lights: StaticLight[],
@@ -224,72 +260,93 @@ export class LightMap {
     if (scene.textures.exists(this.key)) scene.textures.remove(this.key);
     scene.textures.addCanvas(this.key, soft);
 
+    this.res = res;
     // Pinned to the world at the view's top left each frame (see update), so it holds when the camera zooms.
-    this.rt = scene.add.renderTexture(0, 0, view.width, view.height).setOrigin(0).setDepth(depth);
-    this.rt.setBlendMode(Phaser.BlendModes.MULTIPLY);
+    const all = cams.reduce((m, c) => m | c.id, 0);
+    const pad = CONFIG.camera.overlayPad;
+    this.views = cams.map((cam) => {
+      const rt = scene.add
+        .renderTexture(0, 0, Math.ceil(cam.width / RES) + 2 * pad, Math.ceil(cam.height / RES) + 2 * pad)
+        .setOrigin(0)
+        .setDepth(depth)
+        .setBlendMode(Phaser.BlendModes.MULTIPLY);
+      if (cams.length > 1) hideFromCameras(rt, all & ~cam.id); // only its own camera draws it
+      return { cam, rt };
+    });
     this.base = scene.make.image({ key: this.key, origin: 0 }, false).setScale(1 / res);
     this.glow = scene.make.image({ key: LIGHT_KEY }, false).setBlendMode(Phaser.BlendModes.ADD);
     this.beam = scene.make.graphics({}, false).setBlendMode(Phaser.BlendModes.ADD);
   }
 
-  /** A light that fades out over `ms` (a shot, a blast). Radius in px. */
   /** Take the light map down (the power went out mid-mission). */
   destroy(): void {
-    this.rt.destroy();
+    for (const v of this.views) v.rt.destroy();
+    this.views = [];
     this.base.destroy();
     this.glow.destroy();
     this.beam.destroy();
     this.flashes = [];
   }
 
+  /** A light that fades out over `ms` (a shot, a blast). Radius in px. */
   flash(pos: Vec2, radius: number, alpha: number, ms: number, color = 0xffd9a0): void {
     this.flashes.push({ pos: { ...pos }, radius, alpha, color, ms, left: ms });
   }
 
   /**
-   * Rebuild this frame's light: the fixed lights, a faint glow around each player (`you`), a little
-   * light over what they can see (`views`) and their flashlight beams (`beams`). Polygons are in
-   * world space.
+   * Rebuild this frame's light for every camera: the fixed lights, then the moving ones `lit` gives
+   * for that camera: a faint glow around each player, a little light over what they can see and
+   * their flashlight beams. Shots and blasts light every view.
    */
-  update(cam: Phaser.Cameras.Scene2D.Camera, dtMs: number, you: Vec2[], beams: Vec2[][], views: Vec2[][] = []): void {
+  update(dtMs: number, lit: (cam: Phaser.Cameras.Scene2D.Camera) => LiveLights): void {
+    this.flashes = this.flashes.filter((f) => (f.left -= dtMs) > 0);
+    for (const v of this.views) this.draw(v, lit(v.cam));
+  }
+
+  private draw({ cam, rt }: LightView, lit: LiveLights): void {
     const L = CONFIG.look.lighting;
     const ts = CONFIG.tileSize;
-    const vx = cam.worldView.x - CONFIG.camera.overlayPad;
-    const vy = cam.worldView.y - CONFIG.camera.overlayPad;
-    const rt = this.rt;
-    rt.setPosition(vx, vy);
+    // k: texels per world px. 1 at normal zoom; a camera zoomed out puts more world in the same texels.
+    const k = cam.zoom / RES;
+    const pad = CONFIG.camera.overlayPad / k;
+    const vx = cam.worldView.x - pad;
+    const vy = cam.worldView.y - pad;
+    rt.setPosition(vx, vy).setScale(1 / k);
     rt.clear();
-    rt.draw(this.base, -vx, -vy);
+    this.base.setScale(k / this.res);
+    rt.draw(this.base, -vx * k, -vy * k);
     const disc = (p: Vec2, radius: number, alpha: number, color: number) => {
-      this.glow.setDisplaySize(radius * 2, radius * 2).setAlpha(alpha).setTint(color);
-      rt.draw(this.glow, p.x - vx, p.y - vy);
+      this.glow.setDisplaySize(radius * 2 * k, radius * 2 * k).setAlpha(alpha).setTint(color);
+      rt.draw(this.glow, (p.x - vx) * k, (p.y - vy) * k);
     };
-    for (const p of you) disc(p, L.playerGlow * ts, L.playerGlowAlpha, 0xffffff);
+    for (const p of lit.you) disc(p, L.playerGlow * ts, L.playerGlowAlpha, 0xffffff);
     const g = this.beam;
     g.clear();
-    for (const view of views) {
-      if (view.length <= 2) continue;
-      g.fillStyle(0xffffff, L.visionLight);
-      g.fillPoints(view.map((p) => ({ x: p.x - vx, y: p.y - vy })), true);
-    }
-    for (const beam of beams) {
+    g.fillStyle(0xffffff, L.visionLight);
+    lit.views.forEach((view, i) => {
+      if (view.length > 2) fillFan(g, lit.eyes[i] ?? view[0], view, vx, vy, k);
+    });
+    for (const beam of lit.beams) {
       if (beam.length <= 2) continue;
       // Three nested cones, brighter towards you, so the beam fades with distance.
       const o = beam[0];
       for (const [reach, a] of [[1, 0.35], [0.7, 0.35], [0.4, 0.3]] as const) {
         g.fillStyle(levelColor(0xfff1d6), a * L.flashlight.alpha * 1.6);
-        g.fillPoints(
-          beam.map((p) => ({ x: o.x + (p.x - o.x) * reach - vx, y: o.y + (p.y - o.y) * reach - vy })),
-          true,
+        fillFan(
+          g,
+          o,
+          beam.map((p) => ({ x: o.x + (p.x - o.x) * reach, y: o.y + (p.y - o.y) * reach })),
+          vx,
+          vy,
+          k,
         );
       }
     }
     rt.draw(g, 0, 0);
-    this.flashes = this.flashes.filter((f) => (f.left -= dtMs) > 0);
     for (const f of this.flashes) disc(f.pos, f.radius, f.alpha * (f.left / f.ms), f.color);
   }
 
   setVisible(v: boolean): void {
-    this.rt.setVisible(v);
+    for (const view of this.views) view.rt.setVisible(v);
   }
 }

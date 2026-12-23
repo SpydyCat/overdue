@@ -128,7 +128,7 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.newGame(true),
       },
       { label: 'Co-op map', detail: 'One mission from a seed, for two', action: () => this.coopMap() },
-      { label: 'Rivals', detail: 'PvP on one screen: two to four players, free-for-all or teams', action: () => this.rivalsLocal() },
+      { label: 'Rivals', detail: 'PvP split screen: two to four players, free-for-all or teams', action: () => this.rivalsLocal() },
       { label: 'Online', detail: 'Co-op or Rivals for two to four over the network: host a room or join with a code', action: () => this.onlineLobby() },
       { label: 'Back', detail: '', action: () => this.scene.restart({}) },
     ];
@@ -156,7 +156,7 @@ export class MenuScene extends Phaser.Scene {
         action: () => this.scene.restart({ sub: 'survival' }),
       },
       { label: 'Play a map', detail: 'One mission from a seed', action: () => this.playMap() },
-      { label: 'Multiplayer', detail: 'Co-op and Rivals (PvP), on one screen or online', action: () => this.scene.restart({ sub: 'coop' }) },
+      { label: 'Multiplayer', detail: 'Co-op and Rivals (PvP), on this computer or online', action: () => this.scene.restart({ sub: 'coop' }) },
       {
         label: 'Firing range',
         detail: `Build and test weapons for free  ·  ${loadPresets().length} saved presets`,
@@ -442,7 +442,7 @@ export class MenuScene extends Phaser.Scene {
     });
   }
 
-  /** Rivals on one screen: the rules, then two to four players join, then the first round. */
+  /** Rivals on this computer (split screen): the rules, then two to four players join, then the first round. */
   private rivalsLocal(): void {
     if (this.promptOpen) return;
     this.promptOpen = true;
@@ -460,7 +460,7 @@ export class MenuScene extends Phaser.Scene {
       }
       this.join(
         (players) => this.scene.start('Rivals', { coop: players, rivals: newMatch(settings, players.length, newMatchCode(Date.now())) }),
-        { title: 'Rivals: two to four players, one screen', min: 2, max: 4, ready: 'Enter or Start: fight  ·  more can still join  ·  Esc: back' },
+        { title: 'Rivals: two to four players, split screen', min: 2, max: 4, ready: 'Enter or Start: fight  ·  more can still join  ·  Esc: back' },
       );
     });
   }

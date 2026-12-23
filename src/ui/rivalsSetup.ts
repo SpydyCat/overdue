@@ -1,5 +1,5 @@
 // Rivals setup: the match rules (free-for-all or teams, guards in or out, how tough they are, rounds
-// to win). A DOM overlay before players join on one screen, and the same rows inside the online
+// to win). A DOM overlay before players join on this computer, and the same rows inside the online
 // lobby. Keyboard, mouse or a controller's d-pad. The last choice is remembered.
 import { UI_CURSOR } from '../data/art';
 import { DIFFICULTIES, type DifficultyCode } from '../data/missionTags';
@@ -105,7 +105,7 @@ function step(s: RivalsSettings, row: number, d: number): RivalsSettings {
   return opts[(at + d + opts.length) % opts.length].set(s);
 }
 
-/** The setup overlay for one screen. `done` gets the settings, or null if they backed out. */
+/** The setup overlay for this computer. `done` gets the settings, or null if they backed out. */
 export function openRivalsSetup(done: (s: RivalsSettings | null) => void): void {
   let s = loadRivalsSettings();
   let row = 0;
@@ -116,7 +116,7 @@ export function openRivalsSetup(done: (s: RivalsSettings | null) => void): void 
   const overlay = el('div', `position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000a;z-index:10;font-family:monospace;cursor:${UI_CURSOR}`);
   const box = el('div', 'background:#1b1d22;border:1px solid #5a5f6b;padding:18px 20px;color:#d8dde6;width:620px;max-width:calc(100vw - 32px);box-sizing:border-box');
   box.append(el('div', 'font-size:18px;margin-bottom:4px;color:#fff', 'Rivals: players against each other'));
-  box.append(el('div', 'font-size:12px;color:#8b93a1;margin-bottom:10px', 'Two to four players on one screen. Each round is a new building; the last one standing takes it.'));
+  box.append(el('div', 'font-size:12px;color:#8b93a1;margin-bottom:10px', 'Two to four players, split screen: each sees only what they can see. Each round is a new building; the last one standing takes it.'));
   const rows = el('div');
   const footer = el('div', 'display:flex;gap:10px;margin-top:14px;align-items:center');
   const go = el('button', `${BUTTON};${PICKED};font-size:14px;padding:7px 14px`, 'Next: players join');

@@ -1,4 +1,4 @@
-// Rivals (PvP): two to four players fight in a generated building, on one screen or online. The
+// Rivals (PvP): two to four players fight in a generated building, split screen or online. The
 // rules (sides, rounds, score, starting points) are in logic/pvp.ts; this scene is the mission scene
 // with no contract: players start outside different entrances, the guards are in or out, and the
 // last side standing takes the round. Each round is a new building from the match code.
@@ -29,9 +29,10 @@ import {
 import { Rng } from '../logic/rng';
 import { deriveSeed, type SeedInfo } from '../logic/seed';
 import { kbName } from '../ui/bindingsStore';
+import { hiddenFromCameras, hideFromCameras } from '../ui/resolution';
 import { setLoop } from '../ui/sfx';
 import { originOf } from '../ui/worldArt';
-import { GameScene, type OnlineGame } from './GameScene';
+import { GameScene, type OnlineGame, type SplitView } from './GameScene';
 import type { CoopPlayer, PlayerSlot } from './playerSlot';
 import type { StartMsg } from '../net/game';
 
@@ -157,25 +158,15 @@ export class RivalsScene extends GameScene {
     const first = b.entrances
       .map(({ tile: [x, y] }) => this.openNear(x + (x === ox ? -out : x === right ? out : 0), y + (y === oy ? -out : y === bottom ? out : 0)))
       .filter(ok);
-    const shared = this.coop && !this.online;
-    let rest: Vec2[];
-    if (shared) {
-      // One screen: anywhere open, so the sides can start apart but on screen together.
-      rest = [];
-      for (let y = 1; y < this.room.rows - 1; y += cfg.spawnGrid) {
-        for (let x = 1; x < this.room.cols - 1; x += cfg.spawnGrid) if (!this.room.isWall(x, y)) rest.push({ x: (x + 0.5) * CONFIG.tileSize, y: (y + 0.5) * CONFIG.tileSize });
-      }
-    } else {
-      // Online: the yard's corners too, for a third and fourth side.
-      rest = [
-        [ox - out, oy - out],
-        [right + out, oy - out],
-        [ox - out, bottom + out],
-        [right + out, bottom + out],
-      ]
-        .map(([x, y]) => this.openNear(x, y))
-        .filter(ok);
-    }
+    // The yard's corners too, for a third and fourth side.
+    const rest = [
+      [ox - out, oy - out],
+      [right + out, oy - out],
+      [ox - out, bottom + out],
+      [right + out, bottom + out],
+    ]
+      .map(([x, y]) => this.openNear(x, y))
+      .filter(ok);
     // With the guards in, nobody starts in a guard's lap (unless there is nowhere else).
     const posts = this.match.settings.guards ? this.room.guards.map((g) => g.pos) : [];
     const clear = cfg.guardClear * CONFIG.tileSize;
@@ -183,9 +174,8 @@ export class RivalsScene extends GameScene {
       const far = list.filter((p) => posts.every((g) => Math.hypot(g.x - p.x, g.y - p.y) >= clear));
       return far.length ? far : list;
     };
-    const rng = new Rng(deriveSeed(this.seed.base, `rivals-spawns-${this.players.length}-${shared ? 'screen' : 'net'}`));
-    const lim = shared ? { x: CONFIG.coop.leash.x * cfg.screenShare, y: CONFIG.coop.leash.y * cfg.screenShare } : undefined;
-    return pickSpawns(away(first), away(rest), n, rng, lim);
+    const rng = new Rng(deriveSeed(this.seed.base, `rivals-spawns-${this.players.length}-net`));
+    return pickSpawns(away(first), away(rest), n, rng);
   }
 
   /** The middle of the nearest open tile to (tx, ty), searching outwards a few tiles. */
@@ -207,28 +197,42 @@ export class RivalsScene extends GameScene {
 
   // ---- who sees whom, who the camera follows, who can help whom
 
-  /** Online, the fog lifts only for your side (or the side you are watching once you are out). */
-  protected visionViewers(): PlayerSlot[] {
-    if (!this.online) return this.inMission();
-    const focus = this.cameraFocus();
+  /** On one machine each player gets their own part of the screen, so nobody sees what the other sides see. */
+  protected wantsSplit(): boolean {
+    return this.coop && !this.online;
+  }
+
+  /** The fog lifts only for the side being watched (yours, or the one you watch once you are out). */
+  protected viewersFor(focus: PlayerSlot): PlayerSlot[] {
     return this.inMission().filter((p) => this.sameSide(p, focus));
   }
 
-  protected showPlayersSeen(see: (c: Character) => boolean, all: boolean): void {
-    if (!this.online) return; // one screen: everyone is in view anyway
-    const focus = this.cameraFocus();
-    for (const p of this.players) {
-      if (this.sameSide(p, focus)) p.view.setVisible(true);
-      else p.view.setVisible(all || see(p.char));
-    }
+  /** The other sides show only where the watched side can see them. */
+  protected playerShown(p: PlayerSlot, focus: PlayerSlot, see: (c: Character) => boolean): boolean {
+    return this.sameSide(p, focus) || see(p.char);
   }
 
-  /** Out of the round (online): watch a teammate, else anyone still in it. */
-  protected cameraFocus(): PlayerSlot {
-    const me = this.local;
-    if (!this.online || (me.char.alive && !me.down.out)) return me;
+  /** Who `me`'s screen watches: themselves, or once out of the round a teammate, else anyone still in it. */
+  protected focusOf(me: PlayerSlot): PlayerSlot {
+    if (me.char.alive && !me.down.out) return me;
     const up = this.inMission();
     return up.find((p) => this.sameSide(p, me)) ?? up[0] ?? me;
+  }
+
+  /** Online: this browser's screen. */
+  protected cameraFocus(): PlayerSlot {
+    return this.online ? this.focusOf(this.local) : this.local;
+  }
+
+  /** A split screen: each view. */
+  protected viewFocus(view: SplitView): PlayerSlot {
+    return this.focusOf(view.slot);
+  }
+
+  protected outLine(p: PlayerSlot): string {
+    const view = this.views.find((v) => v.slot === p);
+    const f = view ? this.viewFocus(view) : p;
+    return f === p ? 'KILLED' : `KILLED · watching P${f.index + 1}`;
   }
 
   protected canRevive(slot: PlayerSlot): boolean {
@@ -239,12 +243,6 @@ export class RivalsScene extends GameScene {
   protected interaction(): ReturnType<GameScene['interaction']> {
     const act = super.interaction();
     return act?.kind === 'abort' ? null : act;
-  }
-
-  /** Three or four on one screen: a panel each along the bottom. */
-  protected hudAnchor(slot: PlayerSlot): { x: number; right: boolean } {
-    if (this.online || this.players.length <= 2) return super.hudAnchor(slot);
-    return { x: 8 + slot.index * CONFIG.rivals.hudColumn, right: false };
   }
 
   // ---- going down
@@ -399,6 +397,7 @@ export class RivalsScene extends GameScene {
       if (!tag) continue;
       tag.setPosition(p.char.pos.x, p.char.pos.y - 22);
       tag.setVisible(p.view.visible && !p.down.out && p.char.alive);
+      hideFromCameras(tag, hiddenFromCameras(p.view)); // a split screen: only in the views that see them
       // Online, someone you cannot see does not give themselves away by their crosshair.
       if (this.online && !this.sameSide(p, focus)) p.crosshair.setVisible(p.view.visible);
     }

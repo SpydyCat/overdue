@@ -58,16 +58,38 @@ export function fitScreen(cam: Phaser.Cameras.Scene2D.Camera): Phaser.Cameras.Sc
   return cam.setOrigin(0, 0).setZoom(RES).setScroll(0, 0);
 }
 
+/** World cameras (their id bits) that must not draw an object: a split screen hides from each view what its player cannot see. */
+const hidden = new WeakMap<object, number>();
+
 /**
- * A second camera for the HUD: everything at `fromDepth` or above is drawn by it (fixed to the
- * screen, laid out in view px) and nothing else, while the main camera follows and zooms the world.
- * (A zoomed camera that scrolls cannot also hold things fixed to the screen in view px.)
+ * Keep `obj` out of the world cameras in `bits` (camera ids OR'd together; 0 shows it in all of
+ * them). Takes effect at once, and hudCamera keeps it each frame.
+ */
+export function hideFromCameras(obj: Phaser.GameObjects.GameObject, bits: number): void {
+  const prev = hidden.get(obj) ?? 0;
+  if (prev === bits) return;
+  if (bits) hidden.set(obj, bits);
+  else hidden.delete(obj);
+  obj.cameraFilter = (obj.cameraFilter & ~prev) | bits;
+}
+
+/** The world cameras `obj` is kept out of (hideFromCameras). */
+export function hiddenFromCameras(obj: object): number {
+  return hidden.get(obj) ?? 0;
+}
+
+/**
+ * A camera for the HUD over the whole screen: everything at `fromDepth` or above is drawn by it
+ * (fixed to the screen, laid out in view px) and nothing else, while the main camera (and any
+ * other world camera, as on a split screen) follows and zooms the world. (A zoomed camera that
+ * scrolls cannot also hold things fixed to the screen in view px.) Add it after the world cameras.
  */
 export function hudCamera(scene: Phaser.Scene, fromDepth: number): Phaser.Cameras.Scene2D.Camera {
-  const main = scene.cameras.main;
-  const hud = fitScreen(scene.cameras.add(0, 0, main.width, main.height));
+  const hud = fitScreen(scene.cameras.add(0, 0, scene.scale.width, scene.scale.height));
   const split = () => {
-    for (const o of scene.children.list) o.cameraFilter = (o as unknown as { depth: number }).depth >= fromDepth ? main.id : hud.id;
+    let world = 0;
+    for (const c of scene.cameras.cameras) if (c !== hud) world |= c.id;
+    for (const o of scene.children.list) o.cameraFilter = ((o as unknown as { depth: number }).depth >= fromDepth ? world : hud.id) | (hidden.get(o) ?? 0);
   };
   split();
   scene.events.on(Phaser.Scenes.Events.PRE_RENDER, split);

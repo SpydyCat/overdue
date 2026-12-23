@@ -734,9 +734,9 @@ export const CONFIG = {
     roundPauseMs: 4500, // the round result stays up this long before the next building
     teamColors: ['#7fd3ff', '#ffb74d'], // name tags in teams: blue, orange
     spawnOut: 3, // tiles out from an entrance where a side starts
-    spawnGrid: 2, // tiles between the other starting points tried on one screen
-    screenShare: 0.85, // of the co-op leash: how far apart sides start on one screen
-    hudColumn: 240, // px per player panel when three or four share a screen
+    // On one machine the screen is split, a view per player. Each view is zoomed out this far, so it
+    // still shows a fair stretch of the map: two players side by side, three or four in quarters.
+    splitZoom: { halves: 0.75, quarters: 0.6 },
     guardGrace: 5, // s at the start of a round when guards cannot spot anyone (gunfire still brings them)
     guardClear: 7, // tiles from any guard's post where no side starts
   },

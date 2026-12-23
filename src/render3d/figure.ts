@@ -19,6 +19,7 @@ import { badgeGeom, bluntGeom, knifeGeom, PISTOL_POINTS, pistolGeom, rifleGeom, 
 import { EyeGlow } from './eyes';
 import { setHurt, toonMaterial } from './materials';
 import { Stage3D } from './stage';
+import { hiddenFromCameras } from '../ui/resolution';
 
 export type FigurePose = 'stand' | 'dead' | 'down' | 'tied' | 'surrender' | 'cower';
 export type Hold = 'none' | 'pistol' | 'rifle' | 'knife' | 'blunt';
@@ -51,6 +52,8 @@ export interface Follow {
   visible: boolean;
   scaleX: number;
   depth: number;
+  /** Cameras that do not draw it (a split screen hides a figure from views that cannot see it). */
+  cameraFilter?: number;
 }
 
 /** Stage layers: bodies on the floor go under the living, with the furniture. */
@@ -300,7 +303,7 @@ abstract class Figure {
   protected move = { x: 1, y: 0 };
   protected walked = 0;
   private last: { x: number; y: number } | null = null;
-  private followed: Follow | null = null;
+  protected followed: Follow | null = null;
   private readonly place = () => this.placeAt();
   private hurtMask = -1;
   protected flinch = 0;
@@ -319,11 +322,18 @@ abstract class Figure {
     stage.beforeRender.add(this.place);
   }
 
-  /** Stand where the followed object is now, shown if it is (just before the 3D view is drawn). */
+  /** Shown in at least one view: alive (or lying there) and the followed object shown. */
+  protected shown = false;
+
+  /**
+   * Stand where the followed object is now, shown if it is (just before the 3D view is drawn), and
+   * not in a view whose camera it is kept out of (a split screen: a view that cannot see them).
+   */
   private placeAt(): void {
     const f = this.followed;
     if (!f) return;
-    this.root.visible = f.visible && this.alive;
+    this.shown = f.visible && this.alive;
+    this.root.visible = this.shown && !((f.cameraFilter ?? 0) & this.stage.viewBit);
     this.root.position.set(f.x, -f.y, 0);
     this.root.rotation.z = -f.rotation;
     this.root.scale.setScalar(f.scaleX || 1);
@@ -501,14 +511,18 @@ export class HumanFigure extends Figure {
     }
   }
 
-  /** Light the eyes where the head was just drawn: out when dead, flickering when down. */
+  /**
+   * Light the eyes where the head was just drawn: out when dead, flickering when down. On a split
+   * screen they show in the same views as the body (each view's draw lights them again, harmlessly).
+   */
   private lightEyes(): void {
     const g = this.eyes;
     if (!g) return;
-    if (!this.root.visible) {
+    if (!this.shown) {
       g.hide();
       return;
     }
+    g.hideFrom(this.followed ? hiddenFromCameras(this.followed) : 0);
     const m = this.head.matrixWorld;
     g.draw(
       {

@@ -7,6 +7,7 @@
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import type { Stage3D } from './stage';
+import { hideFromCameras } from '../ui/resolution';
 
 const KEY = 'eye-glow';
 
@@ -88,6 +89,17 @@ export class EyeGlow {
   private rand(): number {
     this.noise = (this.noise * 16807) % 2147483647;
     return this.noise / 2147483647;
+  }
+
+  private hiddenBits = 0;
+
+  /** Keep the light out of these cameras (a split screen: views that cannot see this player). */
+  hideFrom(bits: number): void {
+    if (bits === this.hiddenBits) return;
+    this.hiddenBits = bits;
+    hideFromCameras(this.halo, bits);
+    for (const g of this.glints) hideFromCameras(g, bits);
+    for (const p of this.pool) hideFromCameras(p, bits);
   }
 
   /** Clear it (hidden, put somewhere new): no wisp is left behind. */

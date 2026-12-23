@@ -3,12 +3,13 @@
 // people, walls) is drawn, inked on the GPU (materials.ts) and handed to Phaser as one image at its
 // own depth, so Phaser's fog, light and blood still stack between them as before. The game's 2D
 // bodies and hit zones are untouched: they are the invisible layer this one is drawn under.
+// On a split screen the one world is drawn once for each view's camera, into that view's images.
 // Rendering only.
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { inkMaterial, setGrey } from './materials';
-import { SOFTWARE_GL } from '../ui/resolution';
+import { hideFromCameras, SOFTWARE_GL } from '../ui/resolution';
 
 /** Screen px drawn past each edge of the view: the Phaser camera moves a little after we draw. */
 const PAD = 32;
@@ -85,13 +86,19 @@ const ORBIT_D = 900;
 
 let serial = 0;
 
+/** One camera's picture of the world: a texture over the shared canvas and an image per layer. */
+interface View {
+  cam: Phaser.Cameras.Scene2D.Camera;
+  key: string;
+  texture: Phaser.Textures.Texture;
+  images: Phaser.GameObjects.Image[];
+}
+
 export class Stage3D {
   /** Everything in the 3D world. Add objects with add(), which puts them on a layer. */
   readonly world = new THREE.Scene();
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, NEAR, FAR);
-  private readonly images: Phaser.GameObjects.Image[];
-  private readonly texture: Phaser.Textures.Texture;
-  private readonly key: string;
+  private readonly views: View[];
   private readonly rt: THREE.WebGLRenderTarget;
   private readonly w: number;
   private readonly h: number;
@@ -99,25 +106,43 @@ export class Stage3D {
   private readonly owned: { dispose(): void }[] = [];
   private dead = false;
 
+  /**
+   * The id of the Phaser camera being drawn for right now. A model that follows a Phaser object
+   * hides while that object is kept out of this camera (its cameraFilter), as on a split screen.
+   */
+  viewBit = 0;
+
+  /**
+   * @param cams the Phaser cameras to draw the world for, all the same size: the main camera, or
+   *   each view of a split screen. Each gets its own image per layer, drawn by that camera only.
+   */
   constructor(
     readonly scene: Phaser.Scene,
     readonly layers: readonly StageLayer[],
+    cams: readonly Phaser.Cameras.Scene2D.Camera[] = [scene.cameras.main],
   ) {
     const s = sharedRenderer();
     if (!s) throw new Error('no WebGL2 for the 3D view');
-    const view = scene.cameras.main;
-    this.w = Math.ceil(view.width) + PAD * 2;
-    this.h = Math.ceil(view.height) + PAD * 2;
+    this.w = Math.ceil(cams[0].width) + PAD * 2;
+    this.h = Math.ceil(cams[0].height) + PAD * 2;
     const canvas = s.r.domElement;
     if (canvas.width !== this.w || canvas.height !== this.h * layers.length) s.r.setSize(this.w, this.h * layers.length, false);
-    this.key = `stage3d-${serial++}`;
-    // A plain texture over the canvas (addCanvas would want a 2D one): update() uploads it again.
-    this.texture = scene.textures.create(this.key, canvas, canvas.width, canvas.height)!;
-    layers.forEach((_, i) => this.texture.add(i, 0, 0, i * this.h, this.w, this.h));
-    this.images = layers.map((l, i) => {
-      const img = scene.add.image(0, 0, this.key, i).setOrigin(0).setDepth(l.depth);
-      if (l.mask) img.setMask(l.mask);
-      return img;
+    const all = cams.reduce((m, c) => m | c.id, 0);
+    this.views = cams.map((cam) => {
+      if (Math.ceil(cam.width) + PAD * 2 !== this.w || Math.ceil(cam.height) + PAD * 2 !== this.h) throw new Error('3D view cameras differ in size');
+      const key = `stage3d-${serial++}`;
+      // A plain texture over the canvas (addCanvas would want a 2D one): each draw uploads it again.
+      // Every view's texture is over the same canvas: each takes its copy just after its own draw.
+      const texture = scene.textures.create(key, canvas, canvas.width, canvas.height)!;
+      layers.forEach((_, i) => texture.add(i, 0, 0, i * this.h, this.w, this.h));
+      const images = layers.map((l, i) => {
+        const img = scene.add.image(0, 0, key, i).setOrigin(0).setDepth(l.depth);
+        if (l.mask) img.setMask(l.mask);
+        // Only its own camera draws a view's picture.
+        if (cams.length > 1) hideFromCameras(img, all & ~cam.id);
+        return img;
+      });
+      return { cam, key, texture, images };
     });
     // Samples per screen pixel: fewer on a very big screen, so a layer stays within the budget.
     const T = CONFIG.look.toon;
@@ -134,25 +159,28 @@ export class Stage3D {
     });
     this.cam.position.set(0, 0, CAM_Z);
     this.cam.lookAt(0, 0, 0);
-    // Draw once the camera has moved for this frame: when it follows something that is in its
-    // follow update (just before it draws), otherwise as the scene starts to draw.
-    const following = () => !!(view as unknown as { _follow: unknown })._follow;
-    let pending = false;
-    const pre = () => {
-      if (pending || !following()) this.render(); // no follow update came last frame (a pan): draw now
-      pending = following();
-    };
-    const follow = () => {
-      if (!pending) return;
-      pending = false;
-      this.render();
-    };
-    scene.events.on(Phaser.Scenes.Events.PRE_RENDER, pre);
-    view.on(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, follow);
-    this.unhook = () => {
-      scene.events.off(Phaser.Scenes.Events.PRE_RENDER, pre);
-      view.off(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, follow);
-    };
+    // Draw each view once its camera has moved for this frame: when it follows something that is in
+    // its follow update (just before that camera draws), otherwise as the scene starts to draw.
+    const unhooks = this.views.map((v) => {
+      const following = () => !!(v.cam as unknown as { _follow: unknown })._follow;
+      let pending = false;
+      const pre = () => {
+        if (pending || !following()) this.render(v); // no follow update came last frame (a pan): draw now
+        pending = following();
+      };
+      const follow = () => {
+        if (!pending) return;
+        pending = false;
+        this.render(v);
+      };
+      scene.events.on(Phaser.Scenes.Events.PRE_RENDER, pre);
+      v.cam.on(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, follow);
+      return () => {
+        scene.events.off(Phaser.Scenes.Events.PRE_RENDER, pre);
+        v.cam.off(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, follow);
+      };
+    });
+    this.unhook = () => unhooks.forEach((u) => u());
     this.glowDepth = Math.max(...layers.map((l) => l.depth)) + 0.01;
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
     scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy());
@@ -260,13 +288,14 @@ export class Stage3D {
     return thing;
   }
 
-  /** Draw the world as the Phaser camera sees it now, and hand each layer to Phaser. */
-  render(): void {
+  /** Draw the world as a view's Phaser camera sees it now, and hand each layer to that view's images. */
+  private render(v: View = this.views[0]): void {
     const s = shared;
     if (this.dead || !s) return;
+    this.viewBit = v.cam.id;
     for (const f of this.beforeRender) f();
     const r = s.r;
-    const view = this.scene.cameras.main;
+    const view = v.cam;
     const zoom = view.zoom;
     const wv = view.worldView;
     // The view's top left is a whole screen pixel, so the picture lands on screen pixel for pixel
@@ -305,9 +334,9 @@ export class Stage3D {
       ink.uOrigin.value.set(0, y);
       r.render(s.quad, s.quadCam);
       r.setScissorTest(false);
-      this.images[i].setPosition(x0, y0).setDisplaySize(ww, wh);
+      v.images[i].setPosition(x0, y0).setDisplaySize(ww, wh);
     }
-    this.texture.source[0].update();
+    v.texture.source[0].update();
     Object.assign(this.drawn, { x: x0, y: y0, w: ww, h: wh });
     for (const f of this.afterRender) f();
   }
@@ -323,6 +352,6 @@ export class Stage3D {
     this.rt.depthTexture?.dispose();
     this.rt.dispose();
     this.world.clear();
-    if (this.scene.textures.exists(this.key)) this.scene.textures.remove(this.key);
+    for (const v of this.views) if (this.scene.textures.exists(v.key)) this.scene.textures.remove(v.key);
   }
 }
