@@ -21,17 +21,28 @@ export function tileGid(ref: TileRef): number {
   return g;
 }
 
+/**
+ * Sheet px each tile reaches over the next. Tiles that only meet edge to edge can leave a crack a
+ * pixel wide where a shared edge falls just so between pixels (the GPU rounds the two sides apart).
+ * The camera's grade draws the world without anti-aliasing, so the dark background showed through
+ * as a line across the whole screen. Overlapping by a sliver (hundredths of a screen pixel) closes it.
+ */
+const TILE_OVERLAP = 1 / 16;
+
 /** A tilemap over the world sheet, one tile per game tile (make its layers with worldLayer). */
 export function worldTilemap(scene: Phaser.Scene, cols: number, rows: number): { map: Phaser.Tilemaps.Tilemap; tileset: Phaser.Tilemaps.Tileset } {
   const ts = Math.round(CONFIG.tileSize * ART_RES); // the sheet's tiles are finer than game tiles
-  const map = scene.make.tilemap({ tileWidth: ts, tileHeight: ts, width: cols, height: rows });
+  // Phaser steps a tile along the map's grid but draws it at the tileset's size: a grid a sliver
+  // finer than the tiles lets each overlap the next (TILE_OVERLAP); worldLayer scales the grid back.
+  const step = ts - TILE_OVERLAP;
+  const map = scene.make.tilemap({ tileWidth: step, tileHeight: step, width: cols, height: rows });
   const tileset = map.addTilesetImage('world', ART_KEYS.world, ts, ts, EXTRUDE, EXTRUDE * 2, 1)!;
   return { map, tileset };
 }
 
-/** A blank layer of a worldTilemap, scaled to game tiles. */
+/** A blank layer of a worldTilemap, scaled so its grid steps are game tiles. */
 export function worldLayer(map: Phaser.Tilemaps.Tilemap, name: string, tileset: Phaser.Tilemaps.Tileset): Phaser.Tilemaps.TilemapLayer {
-  return map.createBlankLayer(name, tileset)!.setScale(1 / ART_RES);
+  return map.createBlankLayer(name, tileset)!.setScale(CONFIG.tileSize / map.tileWidth);
 }
 
 /** A fixed hash of a few integers and a string: picks tile variants and dark rooms the same way every time. */
