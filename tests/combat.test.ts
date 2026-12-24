@@ -47,6 +47,30 @@ describe('bullets', () => {
     expect(b.alive).toBe(false);
   });
 
+  it('an arm hit knocks the gun out of his hands, if he has one in them', () => {
+    const cfg = { ...combatCfg(), wounds: { ...W, arm: { ...W.arm, dropChance: 1 } } };
+    let arms = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      for (const armed of [true, false]) {
+        const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);
+        // Facing the shooter, a little off to one side: in line with an arm held out in front.
+        const t = makeCharacter('t', 'enemy', { x: 150, y: seed % 2 ? 8.5 : -8.5 }, Math.PI, 14, 0);
+        t.armed = armed;
+        const hit = stepBullet(spawnBullet(shooter, 0, 1600), 0.5, [], [t], cfg, new Rng(seed), () => 's').find((e) => e.type === 'hit');
+        if (!hit || hit.type !== 'hit') continue;
+        if (hit.zone.kind !== 'arm') {
+          expect(hit.dropWeapon).toBe(false);
+          expect(t.armed).toBe(armed);
+          continue;
+        }
+        arms++;
+        expect(hit.dropWeapon).toBe(armed); // nothing to knock away from empty hands
+        expect(t.armed).toBe(false);
+      }
+    }
+    expect(arms).toBeGreaterThan(10);
+  });
+
   it('same seed resolves the same hit', () => {
     const run = (seed: number) => {
       const shooter = makeCharacter('s', 'player', { x: 0, y: 0 }, 0, 14, 0);

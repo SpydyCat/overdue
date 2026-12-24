@@ -33,6 +33,7 @@ export function bite(c: Character, zones: readonly ZoneDef[], cfg: BiteConfig, w
     c.alive = false;
     c.deathCause = zone.kind === 'stomach' ? `Mauled by a dog (gut, ${c.wounds.stomach} of ${c.stomachHits ?? wounds.stomach.lethalHits})` : 'Mauled by a dog (throat)';
   }
-  if (out.dropWeapon) c.armed = false;
-  return { zone, blocked: false, lethal: out.lethal, dropWeapon: out.dropWeapon };
+  const dropWeapon = out.dropWeapon && c.armed; // only a gun in his hands (the scene puts it on the floor)
+  if (dropWeapon) c.armed = false;
+  return { zone, blocked: false, lethal: out.lethal, dropWeapon };
 }

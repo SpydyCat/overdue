@@ -154,6 +154,26 @@ describe('guard dogs', () => {
     expect(g.state).toBe('flee');
   });
 
+  it('a bite to the arm knocks the gun out of your hands, if you have one in them', () => {
+    const wounds = { ...CONFIG.wounds, arm: { ...CONFIG.wounds.arm, dropChance: 1 } };
+    const rng = new Rng(4);
+    let arms = 0;
+    for (let i = 0; i < 200; i++) {
+      const you = makeCharacter('p', 'player', { x: 0, y: 0 }, 0, 14, 0);
+      you.armed = i % 2 === 0;
+      const armed = you.armed;
+      const r = bite(you, zones, CONFIG.dogs, wounds, rng)!;
+      if (r.blocked || r.zone.kind !== 'arm') {
+        expect(r.dropWeapon).toBe(false);
+        continue;
+      }
+      arms++;
+      expect(r.dropWeapon).toBe(armed);
+      expect(you.armed).toBe(false);
+    }
+    expect(arms).toBeGreaterThan(20);
+  });
+
   it('bites go mostly for arms and legs; armor there stops them', () => {
     const rng = new Rng(9);
     const kinds: Record<string, number> = {};

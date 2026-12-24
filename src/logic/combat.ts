@@ -201,8 +201,10 @@ export function stepBullet(
       const what = kind === 'head' ? 'Head shot' : kind === 'stomach' ? `Gut shot (${c.wounds.stomach} of ${c.stomachHits ?? cfg.wounds.stomach.lethalHits})` : 'Chest shot';
       c.deathCause = `${what} by ${shooterName(b.ownerId)}${why}`;
     }
-    if (outcome.dropWeapon) c.armed = false;
-    events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, damage, ...outcome });
+    // Knocked out of his hands: only a gun he is holding (the scene puts it on the floor).
+    const dropWeapon = outcome.dropWeapon && c.armed;
+    if (dropWeapon) c.armed = false;
+    events.push({ type: 'hit', point: impact, target: c, zone: res.zone, resolution: res, damage, ...outcome, dropWeapon });
     return events;
   }
 

@@ -66,7 +66,8 @@ export function pickMeleeTarget<T extends { char: Character }>(from: Vec2, facin
 }
 
 /**
- * Land a swing on `target` from `attacker`. Mutates the target (alive, wounds, downFor, armor wear).
+ * Land a swing on `target` from `attacker`. Mutates the target (alive, wounds, downFor, armor wear,
+ * and `armed` when it knocks the gun out of his hands: dropWeapon, the scene puts it on the floor).
  * `helpless`: already down, stunned, asleep, tied or giving up, so the swing lands as if from behind.
  */
 export function meleeStrike(w: MeleeData, target: Character, attacker: Vec2, helpless: boolean, ctx: MeleeContext): MeleeResult {
@@ -95,5 +96,7 @@ export function meleeStrike(w: MeleeData, target: Character, attacker: Vec2, hel
     target.alive = false;
     target.deathCause = w.name;
   }
-  return { kind: 'wound', zone: kind, lethal: out.lethal, dropWeapon: out.dropWeapon };
+  const dropWeapon = out.dropWeapon && target.armed;
+  if (dropWeapon) target.armed = false;
+  return { kind: 'wound', zone: kind, lethal: out.lethal, dropWeapon };
 }

@@ -260,7 +260,7 @@ interface DroppedWeapon {
   shape: string;
   pos: Vec2;
   own: PlayerGun | null; // yours can be picked up again; enemy guns just lie there (till he comes back for it)
-  owner?: Character; // an enemy gun: whose
+  owner?: Character; // whose it was
   view: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image;
 }
 
@@ -1903,7 +1903,7 @@ export class GameScene extends Phaser.Scene {
     if (c.alive) this.snd.hurt(this.isPlayer(c) ? 0.8 : this.heard(at));
     this.splatter(at, r.lethal ? 3 : 1);
     this.floatText(at, r.lethal ? 'MAULED!' : `BITE: ${ZONE_LABEL[r.zone.kind]}`, r.lethal ? '#ff5555' : '#ffbb55');
-    if (r.dropWeapon && c.armed) this.dropWeapon(c);
+    if (r.dropWeapon) this.dropWeapon(c); // bitten out of his hands
     if (this.isPlayer(c)) {
       const s = CONFIG.feedback.hitShake;
       this.shakeCam(s.duration, r.lethal ? s.intensity * 2 : s.intensity, c);
@@ -2396,7 +2396,7 @@ export class GameScene extends Phaser.Scene {
       this.snd.hit(this.heard(at));
       if (c.alive) {
         this.snd.hurt(this.heard(at));
-        if (r.dropWeapon && c.armed) this.dropWeapon(c);
+        if (r.dropWeapon) this.dropWeapon(c); // knocked out of his hands
         this.shake(e, CONFIG.morale.wounded);
         onAttacked(g, o);
       }
@@ -2495,7 +2495,10 @@ export class GameScene extends Phaser.Scene {
   /** Rounds you take home, armor wear and suppressor use, for the run. */
   protected kitUsage(): KitUsage {
     const u: KitUsage = { roundsLeft: {}, armor: {}, suppressorShots: {} };
-    for (const g of Object.values(this.guns)) {
+    // Your guns, and any of yours left lying on the floor (what was fired from it is still spent).
+    const mine = this.drops.filter((d) => d.own && d.owner === this.player).map((d) => d.own!);
+    for (const g of [...Object.values(this.guns), ...mine]) {
+      if (u.roundsLeft[g.kind] !== undefined) continue;
       u.roundsLeft[g.kind] = totalRounds(g.gun);
       if (g.stats.suppressor && g.supShots > 0) u.suppressorShots[g.stats.suppressor.id] = g.supShots;
     }
@@ -4311,7 +4314,7 @@ export class GameScene extends Phaser.Scene {
       this.splatter(ev.point, ev.lethal ? 3 : b.round.bleed > 0 ? 1 : 0);
       this.floatText(ev.point, ev.lethal ? `${ZONE_LABEL[ev.zone.kind]}!` : ZONE_LABEL[ev.zone.kind], ev.lethal ? '#ff5555' : '#ffbb55');
     }
-    if (ev.dropWeapon && t.armed) this.dropWeapon(t);
+    if (ev.dropWeapon) this.dropWeapon(t); // shot out of his hands
 
     if (this.isPlayer(t)) {
       const s = CONFIG.feedback.hitShake;
@@ -4330,8 +4333,9 @@ export class GameScene extends Phaser.Scene {
       owner.armed = false;
     } else if (!guard || owner.zones) {
       return; // the hostage (or a dog) has nothing to drop
-    } else if (this.drops.some((d) => d.owner === owner)) {
-      return; // his gun is on the floor already
+    } else {
+      owner.armed = false;
+      if (this.drops.some((d) => d.owner === owner)) return; // his gun is on the floor already
     }
     const a = this.rng.range(-Math.PI, Math.PI);
     const d = this.rng.range(18, 30);
@@ -4341,7 +4345,7 @@ export class GameScene extends Phaser.Scene {
     const kind = own?.stats.shape ?? this.enemies.find((x) => x.guard.char === owner)?.stats.shape ?? 'pistol';
     const angle = this.rng.range(0, Math.PI);
     const view = this.dropView(pos, angle, kind);
-    this.drops.push({ id: this.dropSeq++, angle, shape: kind, pos, own, view, owner: guard ? owner : undefined });
+    this.drops.push({ id: this.dropSeq++, angle, shape: kind, pos, own, view, owner });
     if (guard) guard.weaponAt = { ...pos }; // for second thoughts: he knows where it went
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
     this.afterHit(owner);

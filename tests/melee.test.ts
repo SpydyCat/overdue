@@ -19,6 +19,8 @@ const machete = MELEE_BY_ID.machete;
 const guard = (armor: { id: string }[] = []): Character => makeCharacter('g', 'enemy', { x: 0, y: 0 }, 0, CONFIG.enemy.hitRadius, 0, armorSet(armor));
 const BEHIND = { x: -20, y: 0 }; // he faces away from here
 const FRONT = { x: 20, y: 0 };
+const SIDE_L = { x: 10, y: -20 }; // beside him, a little ahead
+const SIDE_R = { x: 10, y: 20 };
 
 describe('melee weapons', () => {
   it('the knife and machete are lethal; the baton and sap are not', () => {
@@ -81,6 +83,28 @@ describe('melee weapons', () => {
   it('someone tied up or giving up is helpless: the knife kills from the front too', () => {
     const g = guard();
     expect(meleeStrike(knife, g, FRONT, true, ctx())).toEqual({ kind: 'kill' });
+  });
+
+  it('a cut to the arm knocks the gun out of his hands, if he has one in them', () => {
+    const wounds = { ...CONFIG.wounds, arm: { ...CONFIG.wounds.arm, dropChance: 1 } };
+    const arms = { armed: 0, empty: 0 };
+    for (let i = 0; i < 1000; i++) {
+      for (const armed of [true, false]) {
+        const g = guard();
+        g.armed = armed;
+        const r = meleeStrike(knife, g, i % 2 ? SIDE_L : SIDE_R, false, { ...ctx(i), wounds }); // across the arm held out
+        if (r.kind !== 'wound') continue;
+        if (r.zone !== 'arm') {
+          expect(r.dropWeapon).toBe(false);
+          continue;
+        }
+        arms[armed ? 'armed' : 'empty']++;
+        expect(r.dropWeapon).toBe(armed);
+        expect(g.armed).toBe(false);
+      }
+    }
+    expect(arms.armed).toBeGreaterThan(3);
+    expect(arms.empty).toBeGreaterThan(3);
   });
 
   it('a knife from the front wounds, and sometimes kills (head or chest)', () => {
