@@ -31,6 +31,8 @@ export const CALIBERS: Record<string, CaliberData> = {
   '44mag': { id: '44mag', name: '.44 Magnum', family: 'pistol', class: 'heavy', power: 100, velocity: 420, speed: 70, range: 17, noise: 14, recoil: 2.2, price: 2.5 },
   // Power is per buckshot pellet; each shell picks its own pellets and power (see the 12 gauge shells).
   '12ga': { id: '12ga', name: '12 gauge', family: 'shotgun', class: 'shell', power: 30, velocity: 400, speed: 60, range: 10, noise: 18, recoil: 1.9, price: 1.5 },
+  // Santa Vs the IDF only: what the workshop bored the sleigh's launcher out to.
+  present: { id: 'present', name: '40mm present', family: 'shotgun', class: 'shell', power: 45, velocity: 160, speed: 24, range: 15, noise: 13, recoil: 2.0, price: 4 },
 };
 
 /** Reference barrel length per family: a caliber's velocity and range are measured from it. */
@@ -58,6 +60,10 @@ export interface AmmoVariantData {
   pellets?: number; // shells: projectiles per shot (1 if unset)
   cone?: number; // shells: degrees the pellets spread over (full cone), on top of the aim spread
   breach?: boolean; // blows a closed door open when it hits one
+  /** Goes off on whatever it hits: a frag's blast, tiles out (Santa's presents). */
+  blast?: { lethal: number; wound: number; noise: number };
+  /** Bursts into a flash and a jingle: stuns whoever sees it this close, in tiles. */
+  jingle?: number;
   effect: string; // for the shop
 }
 
@@ -179,7 +185,45 @@ const SHELLS: Record<string, AmmoVariantData> = {
     effect: 'Blows a closed door open. Crumbles to powder after a tile or so: weak against people, useless against armor. Loud.',
   },
 };
-Object.assign(AMMO_VARIANTS, SHELLS);
+
+/** What the present launcher is loaded with: one launcher, three wrappings. */
+const PRESENTS: Record<string, AmmoVariantData> = {
+  gift: {
+    id: 'gift',
+    name: 'Wrapped present',
+    short: 'GIFT',
+    priceMul: 1,
+    powerMul: 0.4,
+    armorMul: 3,
+    breach: true,
+    blast: { lethal: 1.7, wound: 3, noise: 22 },
+    effect: 'Explodes on contact. The answer to armor, machines and closed doors. Mind your own toes.',
+  },
+  coal: {
+    id: 'coal',
+    name: 'Lump of coal',
+    short: 'COAL',
+    priceMul: 0.8,
+    powerMul: 1.9,
+    armorMul: 0.45,
+    bleed: 1.2,
+    mods: { range: 0.2, noise: -0.2 },
+    effect: 'For the naughty list. No blast: one heavy lump that armor hardly slows.',
+  },
+  jingle: {
+    id: 'jingle',
+    name: 'Jingle bells',
+    short: 'BELLS',
+    priceMul: 1.2,
+    powerMul: 0.2,
+    armorMul: 3,
+    lessLethal: true,
+    bleed: 0,
+    jingle: 3.6,
+    effect: 'Bursts into light and noise: stuns everyone who sees it close up. Never lethal.',
+  },
+};
+Object.assign(AMMO_VARIANTS, SHELLS, PRESENTS);
 
 /** Which variants are sold for which caliber. The first is the default load. */
 export const AMMO_AVAILABLE: Record<string, string[]> = {
@@ -193,6 +237,7 @@ export const AMMO_AVAILABLE: Record<string, string[]> = {
   '10mm': ['fmj', 'hp', 'ap', 'subsonic', 'plusp', 'll', 'tranq'],
   '44mag': ['fmj', 'hp', 'ap', 'll'],
   '12ga': ['buck', 'bird', 'slug', 'flechette', 'rubberbuck', 'breach'],
+  present: ['gift', 'coal', 'jingle'],
 };
 
 /** What a caliber loads by default (and falls back to when a variant is not made for it). */
@@ -200,7 +245,9 @@ export const defaultAmmo = (caliber: string): string => AMMO_AVAILABLE[caliber][
 
 /** Rounds in a box, by family. */
 export const BOX_SIZE: Record<CaliberFamily, number> = { rifle: 30, pistol: 50, shotgun: 25 };
-export const boxSize = (caliber: string): number => BOX_SIZE[CALIBERS[caliber].family];
+export const boxSize = (caliber: string): number => (caliber === 'present' ? PRESENT_BOX : BOX_SIZE[CALIBERS[caliber].family]);
+/** Presents are big: fewer to a box. */
+const PRESENT_BOX = 8;
 
 export const ammoKey = (caliber: string, variant: string) => `${caliber}:${variant}`;
 

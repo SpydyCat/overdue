@@ -4,6 +4,7 @@
 // rent day the rent is taken from your cash, or the run ends in eviction. Dying ends the run.
 // The campaign has no rent day: most of each job's pay goes to the rent as it comes in.
 // The board for any day comes from the run seed, so a run is reproducible from its seed.
+import type { SantaState } from './santa';
 import { CLIENTS } from '../data/clients';
 import { FACTIONS, FACTION_BY_ID } from '../data/factions';
 import { applyJob, factionPayMul, hitTonight, newStanding, offering, pickClient, rivalsOf, type FactionConfig, type Standing } from './factions';
@@ -189,6 +190,8 @@ export interface RunState {
   reckoning?: Reckoning | null;
   /** A campaign run: the story's progress (logic/campaign.ts). Survival runs have none. */
   campaign?: CampaignState | null;
+  /** Santa Vs the IDF (logic/santa.ts): how far it has got. Cash is Aid there, and there is no rent. */
+  santa?: SantaState | null;
   /** Campaign: what the jobs have paid toward the rent so far. */
   rentPaid?: number;
 }

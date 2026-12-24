@@ -54,7 +54,7 @@ import {
   type WeaponPreset,
 } from '../logic/presets';
 import { addPreset, deletePreset, loadPresets } from './profileStore';
-import { borrow, buyRevive, buyUpgrade, money, rentAmount, repay, sellRevive, sharkWillLend, type RunState } from '../logic/run';
+import { borrow, buyRevive, buyUpgrade, money as dollars, rentAmount, repay, sellRevive, sharkWillLend, type RunState } from '../logic/run';
 import { cfgFor } from './runStore';
 import { UPGRADES } from '../data/upgrades';
 import { GADGET, GADGETS } from '../data/gadgets';
@@ -185,7 +185,11 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   const range = ctx.run === null;
   const run = ctx.run as RunState; // only read by the run's own tabs (loans, upgrades), never shown on the range
   // The campaign: the jobs pay the rent, so no pawn shop or loan shark, and ammo is supplied.
-  const story = !range && !!ctx.run?.campaign;
+  const santa = !range && !!ctx.run?.santa;
+  const story = santa || (!range && !!ctx.run?.campaign);
+  /** Boxes of ammo a story job supplies for each gun, and what the shop counts in. */
+  const boxes = santa ? CONFIG.santa.ammoBoxes : CONFIG.campaign.ammoBoxes;
+  const money = (n: number): string => (santa ? `${Math.round(n)} Aid` : dollars(n));
   const root = document.createElement('div');
   root.className = 'wb';
   document.body.append(root);
@@ -330,6 +334,8 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       s.bayonet ? 'Bayonet (V)' : null,
       s.lessLethal ? 'Less-lethal rounds' : null,
       s.breach ? 'Breaching: shoot a closed door to blow it open' : null,
+      s.blast ? `Explodes on contact: kills within ${s.blast.lethal} tiles, wounds within ${s.blast.wound}` : null,
+      s.jingle ? `Stuns everyone who sees it burst within ${s.jingle} tiles` : null,
     ].filter(Boolean);
     // What a head or chest hit does against each armor tier.
     const vs = vitalOutcomes(s, [1, 2, 3, 4].map((t) => ARMOR_SLOWS[t]), CONFIG.ballistics.lethalDamage);
@@ -396,7 +402,8 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const owned = new Set(kit.owned);
     let html = '';
     const s = slot as Slot;
-    const parts = PARTS.filter((p) => p.slot === s);
+    // Parts nobody sells show only to whoever has them (Santa's present launcher).
+    const parts = PARTS.filter((p) => p.slot === s && (p.cost !== null || p.starter || owned.has(p.id)));
     html += `<h2>${SLOT_NAMES[s]} <span class="muted">(click another part on the picture to change it; parts you own fit both guns)</span></h2>`;
     html += parts
       .map((p) => {
@@ -436,7 +443,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     const about = range
       ? 'Unlimited on the range.'
       : story
-        ? `Supplied for the story: every job starts with ${CONFIG.campaign.ammoBoxes} boxes (${CONFIG.campaign.ammoBoxes * boxSize(cal.id)} rounds) of whatever each gun loads. Load what you like.${share}`
+        ? `Supplied for the story: every job starts with ${boxes} boxes (${boxes * boxSize(cal.id)} rounds) of whatever each gun loads. Load what you like.${share}`
         : `Every shot costs a round (a whole shell for shotguns). Boxes hold ${boxSize(cal.id)}.${share}`;
     let html = `<h2>Loaded ammo for ${esc(cal.name)}</h2><p class="muted">${about}</p>`;
     html += AMMO_AVAILABLE[cal.id]
@@ -614,7 +621,8 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   // ---------------------------------------------------------------- upgrades tab
 
   function upgradesTab(): string {
-    const rows = UPGRADES.map((u) => {
+    // Santa has his own things on those keys: a hook, a dash and Silent Night (and dressings for free).
+    const rows = UPGRADES.filter((u) => !santa || !['kick', 'pulse', 'slowmo', 'dressing'].includes(u.id)).map((u) => {
       const owned = (run.upgrades ?? []).includes(u.id);
       const button = owned
         ? '<span class="up">Owned</span>'

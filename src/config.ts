@@ -562,6 +562,47 @@ export const CONFIG = {
     fightHold: 8,
   },
 
+  /** Santa Vs the IDF (data/santa*.ts, logic/santa.ts, scenes/Santa*.ts). Distances in tiles, times in seconds. */
+  santa: {
+    /** Aid: what a job is worth, and what each machine you break adds. Starting Aid buys a first part or two. */
+    startAid: 400,
+    jobAid: 700,
+    machineAid: 40,
+    sparedAid: 25,
+    /** Ammo is supplied by the workshop: every job starts with this many boxes for each gun you carry. */
+    ammoBoxes: 4,
+    /** The candy-cane hook (F): pulls whoever you aim at to your feet, or you to a wall. */
+    hook: { range: 7.5, aimWidth: 0.7, landAt: 1.1, stun: 1.4, pullSpeed: 26, selfSpeed: 17, cooldown: 3.5, noise: 3 },
+    /** The sleigh-bell dash (Space or X). It dodges by moving you: nothing makes you invulnerable. */
+    dash: { mul: 3.4, time: 0.2, cooldown: 1.6, noise: 5 },
+    /** Christmas Spirit fills by fighting and by remembering Rudolph, and is spent on Silent Night (Z). */
+    spirit: { max: 100, perKill: 9, perSpared: 14, perMachine: 16, perMemory: 50, start: 30, radius: 9, stun: 4.5 },
+    /** What a present's blast does to a machine at its middle and at its edge. */
+    giftDamage: { near: 900, far: 450 },
+    /** Milk and cookies: gut shots healed first, then limbs. */
+    cookies: { points: 3, reach: 0.9 },
+    pickupReach: 1.0,
+    drone: { speed: 3.4, lockRange: 6.5, lock: 1.15, freeze: 0.3, dive: 11, diveRange: 9.5, hitRadius: 0.45, lethal: 0.8, wound: 1.7, noise: 14, blind: 22 },
+    /** Blasts from the air: a ring on the ground first, always. */
+    strike: { warn: 1.35, lethal: 1.05, wound: 2.1, noise: 20 },
+    orbital: { follow: 2.2, speed: 2.7, lock: 0.75, lethal: 1.5, wound: 2.6, noise: 26 },
+    beam: { warn: 1.05, fire: 0.28, width: 0.32, range: 22 },
+    /** The EMP: how often it pulses, the hum before it, and how long the lights stay out. */
+    emp: { every: 17, hum: 2.4, dark: 4.5 },
+    /** Silence towers: nothing makes a sound this close to one, your own boots included. */
+    silenceRadius: 11,
+    /** The rebranding rigs: how close they paint you, and how fast wearing it drains your Spirit. */
+    paint: { radius: 2.4, drain: 2 },
+    /** The present convoy: how near you must be for it to roll, its speed, and what stops it. */
+    truck: { near: 7, speed: 1.25, threat: 5.5 },
+    /** Claimed ground: how fast it spreads, how far, and what standing on it does. */
+    claim: { grow: 0.22, max: 6, seconds: 3.2 },
+    /** Seconds without a hit on him before the hesitation bar fills once. */
+    hesitate: 9,
+    /** A boss who gets back up: seconds out of reach while he does. */
+    recover: 2.2,
+  },
+
   /** Contract modifiers (seed parameters, data/missionTags.ts): pay bonus and effects. */
   modifiers: {
     pay: { BLKT: 0.2, RAIN: 0.1, XGRD: 0.25, TIME: 0.2 } as Record<string, number>,

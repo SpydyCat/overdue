@@ -88,6 +88,12 @@ export function toggleMute(): boolean {
 
 export const isMuted = () => muted;
 
+/** Swallow every sound effect (Santa's silence towers) or let them back in. The music has its own say. */
+export function hush(on: boolean): void {
+  if (!ctx || !master || muted) return;
+  master.gain.setTargetAtTime(on ? 0 : CONFIG.sound.volume, ctx.currentTime, 0.12);
+}
+
 /** Play one recording of a sound. False if there is none (yet), so the caller can synthesise. */
 function play(id: SoundId, vol = 1, rateMul = 1): boolean {
   const list = buffers.get(id);

@@ -3,6 +3,7 @@
 // frame of the things sheet (index.ts), TILE px square, its middle at (0, 0). Grey like the level,
 // with the colour each one is known by kept as an accent. Rendering only.
 import { CONFIG } from '../config';
+import { SANTA_BUILDS } from './santaThings';
 import type { Cell, Model, Tone } from './toon';
 import { HUE, tint } from './tone';
 
@@ -195,6 +196,7 @@ const BUILDS = {
   keypad,
   bug,
   decoy,
+  ...SANTA_BUILDS,
 } satisfies Record<string, (m: Model) => void>;
 
 export type ThingName = keyof typeof BUILDS;

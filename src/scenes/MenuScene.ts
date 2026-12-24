@@ -6,7 +6,8 @@ import { hash } from '../ui/worldArt';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
-import { cfgFor, continueRun, loadBest, loadCampaignDone, loadCheckpoint, loadRun, payMul, peekRun, retryChapter, startCampaign, startDailyRun, startNewRun, today, useSlot } from '../ui/runStore';
+import { SANTA_JOBS } from '../data/santaCampaign';
+import { cfgFor, continueRun, loadBest, loadCampaignDone, loadCheckpoint, loadRun, loadSantaDone, payMul, peekRun, retryChapter, startCampaign, startDailyRun, startNewRun, startSanta, today, useSlot } from '../ui/runStore';
 import { chapterOf, chapterTitle, nameOf } from '../logic/campaign';
 import { ENDING_IDS } from '../data/campaign';
 import { account, logOut, onAccountChange, onSavesReplaced, syncStatus, type SyncStatus } from '../ui/account';
@@ -99,6 +100,8 @@ export class MenuScene extends Phaser.Scene {
     const best = loadBest();
     const done = loadCampaignDone();
     const checkpoint = loadCheckpoint();
+    const santa = peekRun('santa');
+    const santaDone = loadSantaDone();
     const campLine = (r: NonNullable<typeof camp>) => {
       // The save slot carries his name: Hoshea, or Joshua once Baal has renamed him.
       const n = chapterOf(r.campaign!);
@@ -115,6 +118,14 @@ export class MenuScene extends Phaser.Scene {
       ...(checkpoint?.campaign
         ? [{ label: `Retry chapter ${chapterOf(checkpoint.campaign)}`, detail: `Back to the morning chapter ${chapterOf(checkpoint.campaign)} began (day ${checkpoint.day})`, action: () => this.retryCampaign() }]
         : []),
+      ...(santa?.santa
+        ? [{ label: 'Continue Santa Vs the IDF', detail: `Job ${Math.min(santa.santa.job + 1, SANTA_JOBS.length)} of ${SANTA_JOBS.length}  ·  ${santa.cash} Aid`, action: () => this.continueSanta() }]
+        : []),
+      {
+        label: 'Santa Vs the IDF',
+        detail: `Christmas special: eleven jobs, two endings${santaDone.length ? `  ·  endings ${santaDone.length}/2` : ''}${santa ? '  ·  starts it over' : ''}`,
+        action: () => this.newSanta(),
+      },
       { label: 'Back', detail: '', action: () => this.scene.restart({}) },
     ];
     const survivalItems: MenuItem[] = [
@@ -151,7 +162,7 @@ export class MenuScene extends Phaser.Scene {
             ...(done.endings.length ? [`endings ${done.endings.length}/${ENDING_IDS.length}`] : []),
           ];
           // Short when there is more to say, so the line stays on the button.
-          return extra.length ? ['Hoshea', ...extra].join('  ·  ') : 'Hoshea: the story mode';
+          return extra.length ? ['Hoshea', ...extra].join('  ·  ') : 'Hoshea: the story mode, and the Christmas special';
         })(),
         action: () => this.scene.restart({ sub: 'campaign' }),
       },
@@ -387,6 +398,20 @@ export class MenuScene extends Phaser.Scene {
     setCoopSession(null);
     startCampaign();
     this.scene.start('Hub');
+  }
+
+  private newSanta(): void {
+    if (peekRun('santa') && !this.confirmed('santa', 'Santa is already on the ground. Select Santa Vs the IDF again to start over.')) return;
+    setCoopSession(null);
+    startSanta();
+    this.scene.start('SantaEnd', { ending: null });
+  }
+
+  private continueSanta(): void {
+    useSlot('santa');
+    if (!loadRun()?.santa) return this.say('There is no Santa in progress.');
+    setCoopSession(null);
+    this.scene.start('SantaHub');
   }
 
   private continueCampaign(): void {

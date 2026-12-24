@@ -20,6 +20,8 @@ export interface RoundInfo {
   lessLethal: boolean;
   tranq?: boolean; // a dart: sedates instead of wounding
   breach?: boolean; // a breaching round: blows open a closed door it hits
+  blast?: { lethal: number; wound: number; noise: number }; // explodes where it stops (tiles)
+  jingle?: number; // bursts into a stunning flash where it stops (tiles)
   range: number; // px before it stops being effective
 }
 

@@ -49,7 +49,7 @@ export function rangeKit(cfg: ShopConfig, saved?: Partial<Record<WeaponSlot | 'r
   const kit = newKit(cfg);
   kit.secondarySlot = true;
   kit.builds = { primary: starterBuild('rifle'), secondary: starterBuild('pistol') };
-  kit.owned = PARTS.map((p) => p.id);
+  kit.owned = PARTS.filter((p) => p.cost !== null || p.starter).map((p) => p.id); // all that is sold
   kit.cosmetics = COSMETICS.map((c) => c.id);
   kit.meleeOwned = MELEE.map((m) => m.id);
   kit.ammo = {};

@@ -30,5 +30,14 @@ export const CREDITS: CreditSection[] = [
       { name: 'starninjas, Fantozzi, and the makers of the packs in CREDITS.md' },
     ],
   },
+  {
+    title: 'Special contributors: Santa Vs the IDF',
+    entries: [
+      { name: 'Raven Vector  ·  MrGoostavo', detail: 'Music' },
+      { name: 'SpydyCat  ·  Raven Vector', detail: 'Creative decisions, with Claude Sonnet 5.5 and Grok 4.7 (Fast)' },
+      { name: 'Claude Opus 5.5', detail: 'Coding' },
+      { name: '@guardsoc  ·  @ricko1747  ·  @Século19  ·  @milkman7459  ·  @FENNEXFIELD  ·  @Warhawk198', detail: 'Minor contributions' },
+    ],
+  },
   { title: 'Built with', entries: [{ name: 'Phaser 3, three.js, TypeScript, Vite' }] },
 ];

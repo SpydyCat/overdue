@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import { CONFIG } from './config';
 import { GameScene } from './scenes/GameScene';
+import { SantaEndScene } from './scenes/SantaEndScene';
+import { SantaHubScene } from './scenes/SantaHubScene';
+import { SantaScene } from './scenes/SantaScene';
 import { RivalsScene } from './scenes/RivalsScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { HubScene } from './scenes/HubScene';
@@ -31,7 +34,7 @@ function start(): void {
     // panic cool-down: Phaser's holds the first 120 frames (and those after the window regains focus)
     // to 1/60 s each, which on a slow machine is a crawl that then suddenly speeds up.
     fps: { min: CONFIG.view.minFps, panicMax: 0 },
-    scene: [MenuScene, HubScene, GameScene, RivalsScene, GameOverScene, CampaignEndScene, ModelScene], // the first one starts
+    scene: [MenuScene, HubScene, GameScene, RivalsScene, GameOverScene, CampaignEndScene, ModelScene, SantaHubScene, SantaScene, SantaEndScene], // the first one starts
   });
   startPadMenuBridge(game);
   // Dev-only handle for poking at the running game from the console.

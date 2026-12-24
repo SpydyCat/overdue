@@ -5,14 +5,29 @@
 import { CONFIG } from './config';
 import { BUILDING_TYPES } from './data/buildingTypes';
 import { LEVEL_BY_CODE } from './data/levels';
+import { SANTA_LEVEL_BY_CODE } from './data/santaLevels';
 import { PREFABS } from './data/prefabs';
 import { generateBuilding, type Building } from './logic/building';
 import { coopGuardMul, coopTierUpChance } from './logic/coop';
 import { parsePlans, planBuilding, type Plan } from './logic/plan';
+import { santaPlan, type SantaProps } from './logic/santaPlan';
 import type { SeedInfo } from './logic/seed';
 import LEVELS_MD from '../LEVELS.md?raw';
+import SANTA_LEVELS_MD from '../SANTA_LEVELS.md?raw';
 
 const PLANS: Record<string, Plan> = Object.fromEntries(parsePlans(LEVELS_MD).map((p) => [p.id, p]));
+
+// The Christmas special's plans: the same marks plus its machines and pickups, which are taken off
+// the map here and handed over next to it.
+const SANTA_PLANS: Record<string, { plan: Plan; props: SantaProps }> = Object.fromEntries(parsePlans(SANTA_LEVELS_MD).map((p) => [p.id, santaPlan(p)]));
+
+/** A Santa level's map and what stands on it. */
+export function santaBuilding(base: string): { building: Building; props: SantaProps } {
+  const spec = SANTA_LEVEL_BY_CODE[base];
+  const found = spec && SANTA_PLANS[spec.plan];
+  if (!found) throw new Error(`no Santa level for ${base}`);
+  return { building: planBuilding(found.plan, spec), props: found.props };
+}
 
 /** Is this seed code a story level's? */
 export const isStoryCode = (base: string): boolean => !!LEVEL_BY_CODE[base];

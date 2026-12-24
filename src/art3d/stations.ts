@@ -252,7 +252,83 @@ const envelope: Build = (m, w, h, rng) => {
   m.disc(4, 3.5, 24.65, 1.6, tint(0.4, HUE.crimson), 12); // the stamp
 };
 
-const STATIONS: Record<string, Build> = { board, presets: locker, workbench, clinic, notes, pawn, door, envelope };
+/** Somebody stands here: only the worn mat under their feet (WalkScene draws the person). */
+const mat: Build = (m, w, h) => {
+  m.slab(0, 0, 0.3, w - 6, h - 8, 0.24);
+  m.slab(0, 0, 0.4, w - 11, h - 13, 0.3);
+};
+
+/** Yusuf's radio on a crate table: the next job comes in on it. */
+const radio: Build = (m, w, h, rng) => {
+  const top = 24;
+  m.box(0, 0, 0, w - 8, h - 8, top, tint(0.5, HUE.timber), { r: 0.8 });
+  m.part();
+  m.box(-w / 4, -1, top, 18, 12, 8, 0.22, { r: 1 });
+  m.part();
+  m.box(-w / 4, 4.6, top + 8, 12, 1.6, 0.4, SCREEN);
+  m.part();
+  m.cyl(-w / 4 + 5, -1, top + 8, 2, 1.2, 0.5);
+  m.part();
+  m.limb([-w / 4 - 7, -5, top + 8], [-w / 4 + 8, -9, top + 20], 0.6, 0.6);
+  paper(m, w / 4 - 2, 1, top + 0.4, 12, 14, rng.range(-0.3, 0.3));
+  m.part();
+  m.cyl(w / 4 + 6, -5, top, 2.2, 4, 0.62);
+};
+
+/** A heap of stones with a harness on it, a carrot or two, and a small red light somebody keeps on. */
+const grave: Build = (m, w, h, rng) => {
+  m.slab(0, 0, 0.3, w - 10, h - 6, 0.2);
+  for (let i = 0; i < 26; i++) {
+    const a = rng.range(0, Math.PI * 2);
+    const r = Math.sqrt(rng.next());
+    m.part();
+    m.ball(Math.cos(a) * r * (w / 2 - 12), Math.sin(a) * r * (h / 2 - 9), 2 + (1 - r) * 6, rng.range(3, 5), rng.range(3, 5), 3, rng.range(0.4, 0.62));
+  }
+  m.part();
+  m.box(0, -h / 2 + 6, 0, 22, 4, 26, 0.55, { r: 1 });
+  for (const s of [-1, 1]) {
+    // His antlers, on the stone.
+    m.part();
+    m.limb([3 * s, -h / 2 + 6, 26], [12 * s, -h / 2 + 3, 30], 1.1, tint(0.5, HUE.timber));
+    m.limb([8 * s, -h / 2 + 5, 28], [9 * s, -h / 2 - 2, 31], 0.8, tint(0.5, HUE.timber));
+  }
+  m.part();
+  m.ball(0, h / 2 - 12, 9, 2.6, 2.6, 2.2, LED);
+};
+
+/** The sleigh in Yusuf's care: upright again on blocks, a runner off, tools all round it. */
+const sleighStation: Build = (m, w, h, rng) => {
+  const RED_PAINT: Tone = { color: 0x7c1a1a, accent: true };
+  for (const [x, y] of [[-0.3, -0.24], [0.3, -0.24], [-0.3, 0.24], [0.3, 0.24]]) {
+    m.part();
+    m.box(x * w, y * h, 0, 14, 10, 8, 0.45, { r: 0.6 });
+  }
+  m.part();
+  m.box(-w * 0.08, 0, 8, w * 0.62, h * 0.5, 16, RED_PAINT, { r: 5 });
+  m.part();
+  m.box(-w * 0.16, 0, 24, w * 0.34, h * 0.36, 1.5, 0.12, { r: 3 });
+  m.part();
+  m.box(w * 0.06, 0, 24, 8, h * 0.4, 5, tint(0.4, HUE.timber), { r: 1.5 }); // the bench
+  m.part();
+  m.box(w * 0.3, 0, 8, w * 0.16, h * 0.36, 10, RED_PAINT, { r: 4 });
+  const run = (y: number, whole: boolean) => {
+    const c = 0.7;
+    m.part();
+    m.limb([-w * 0.42, y, 6], [w * (whole ? 0.32 : 0.05), y, 6], 1.5, c);
+    if (whole) m.limb([w * 0.32, y, 6], [w * 0.45, y * 0.8, 16], 1.5, c);
+  };
+  run(-h * 0.33, true);
+  run(h * 0.33, false);
+  for (let i = 0; i < 7; i++) {
+    m.part();
+    m.box(rng.range(-0.44, 0.44) * w, (rng.next() < 0.5 ? -1 : 1) * h * rng.range(0.4, 0.46), 0, rng.range(4, 9), 2, 1, rng.range(0.3, 0.7), { rot: rng.range(0, 3) });
+  }
+};
+
+const STATIONS: Record<string, Build> = {
+  board, presets: locker, workbench, clinic, notes, pawn, door, envelope,
+  radio, grave, sleigh: sleighStation, yusuf: mat, salma: mat, hana: mat, lina: mat,
+};
 
 /** The picture for a station, or null for one with no model (it keeps its placeholder block). */
 export function stationCell(id: string, w: number, h: number): Cell | null {

@@ -57,6 +57,8 @@ export abstract class WalkScene extends Phaser.Scene {
   protected you!: Phaser.GameObjects.Container;
   /** The 3D view (null without WebGL2 or the art: flat tiles and shapes then). */
   private stage: Stage3D | null = null;
+  /** Anyone else standing about (Santa's crash site). */
+  private others: { fig: HumanFigure; at: Phaser.GameObjects.Container }[] = [];
   private youFigure: HumanFigure | null = null;
   protected near: Station | null = null;
   /** True while a screen is open: you stand still and keys go to the screen. */
@@ -65,6 +67,21 @@ export abstract class WalkScene extends Phaser.Scene {
   private prompt!: Phaser.GameObjects.Text;
   private keys!: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
   private facing = Math.PI / 2;
+
+  /** Which row of the people sheet you are (data/looks.ts). */
+  protected youLook(): number {
+    return 0;
+  }
+
+  /** Somebody standing here: a model if there is a 3D view, else a plain shape. */
+  protected addPerson(look: number, x: number, y: number, facing: number, scale = 1): void {
+    const g = this.add.graphics();
+    const at = this.add.container(x, y, [g]).setDepth(5.9).setRotation(facing).setScale(scale);
+    if (this.stage) {
+      footShadow(g);
+      this.others.push({ fig: new HumanFigure(this.stage, LOOKS[look], this.others.length * 97 + 13), at });
+    } else drawPerson(g, CONFIG.colors.civilian);
+  }
 
   /** What happens when you use a station. */
   protected abstract use(s: Station): void;
@@ -89,6 +106,7 @@ export abstract class WalkScene extends Phaser.Scene {
     this.place = parsePlace(rows, defs, ts);
     this.busy = false;
     this.near = null;
+    this.others = [];
     const map = this.place;
     const mw = map.cols * ts;
     const mh = map.rows * ts;
@@ -134,7 +152,7 @@ export abstract class WalkScene extends Phaser.Scene {
     const g = this.add.graphics();
     drawPerson(g, CONFIG.colors.player);
     this.you = this.add.container(at.x, at.y, [g]).setDepth(6);
-    this.youFigure = this.stage ? new HumanFigure(this.stage, LOOKS[0]) : null;
+    this.youFigure = this.stage ? new HumanFigure(this.stage, LOOKS[this.youLook()]) : null;
     if (this.youFigure) footShadow(g.clear()); // just the shadow under the model
 
     // Camera: the map in the middle, below the status bar; follows you if the map is wider than the screen.
@@ -160,7 +178,7 @@ export abstract class WalkScene extends Phaser.Scene {
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = kb.addKeys({ up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT, w: K.W, a: K.A, s: K.S, d: K.D }, false) as typeof this.keys;
     // E uses what you are next to, or steps away from the open screen. Esc steps away, or leaves.
-    kb.addKey(K.E).on('down', () => (this.busy ? this.closeScreen() : this.near && this.use(this.near)));
+    kb.addKey(K.E).on('down', () => (this.busy ? this.nextOnScreen() : this.near && this.use(this.near)));
     kb.addKey(K.SPACE).on('down', () => !this.busy && this.near && this.use(this.near));
     kb.addKey(K.ESC).on('down', () => (this.busy ? this.closeScreen() : this.leave()));
   }
@@ -179,6 +197,10 @@ export abstract class WalkScene extends Phaser.Scene {
 
   /** Close whatever screen is open (E or Esc while busy). */
   protected closeScreen(): void {}
+  /** E with a screen open: steps away, unless the screen has more to say. */
+  protected nextOnScreen(): void {
+    this.closeScreen();
+  }
   /** Esc with nothing open. */
   protected leave(): void {
     this.scene.start('Menu');
@@ -214,6 +236,7 @@ export abstract class WalkScene extends Phaser.Scene {
     if (Math.hypot(v.x, v.y) > 20) this.facing = Math.atan2(v.y, v.x);
     this.you.setPosition(this.body2.center.x, this.body2.center.y).setRotation(this.facing);
     this.youFigure?.update(dt, this.you, STILL); // at home: nothing in your hands
+    for (const o of this.others) o.fig.update(dt, o.at, STILL);
 
     const near = this.busy ? null : stationInReach(this.place, this.where(), CONFIG.place.reach, (s) => this.usable(s));
     if (near !== this.near) {

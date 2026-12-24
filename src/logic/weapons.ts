@@ -13,7 +13,7 @@
 // power x velocity / 100 (see logic/combat.ts for what armor does to it). Shells fire several
 // pellets, each its own hit.
 import { CONFIG } from '../config';
-import { AMMO_AVAILABLE, AMMO_VARIANTS, CALIBERS, MAG_SHARE, REF_BARREL, defaultAmmo, pricePerRound, type CaliberData } from '../data/calibers';
+import { AMMO_AVAILABLE, AMMO_VARIANTS, CALIBERS, MAG_SHARE, REF_BARREL, defaultAmmo, pricePerRound, type AmmoVariantData, type CaliberData } from '../data/calibers';
 import {
   BARREL,
   BASELINE,
@@ -103,6 +103,8 @@ export interface WeaponStats {
   pellets: number; // projectiles per shot
   cone: number; // degrees the pellets spread over, on top of the aim spread
   breach: boolean; // opens a closed door it hits
+  blast: AmmoVariantData['blast'] | null; // explodes on contact
+  jingle: number; // stuns whoever sees it burst this close, tiles (0 = it does not)
   armorMul: number; // how hard armor slows this round
   noise: number; // tiles
   flash: number; // tiles
@@ -344,6 +346,8 @@ export function computeStats(b: Build, suppressorShots: Record<string, number> =
     pellets: variant.pellets ?? 1,
     cone: (variant.cone ?? 0) * Math.max(0, 1 + pct.cone),
     breach: !!variant.breach,
+    blast: variant.blast ?? null,
+    jingle: variant.jingle ?? 0,
     armorMul: variant.armorMul ?? 1,
     noise,
     flash: Math.max(0, base.flash * (1 + pct.flash)),

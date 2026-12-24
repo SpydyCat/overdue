@@ -28,12 +28,12 @@ describe('firing range', () => {
     });
   });
 
-  it('the range kit owns every part, and keeps valid saved builds only', () => {
+  it('the range kit owns every part that is sold, and keeps valid saved builds only', () => {
     const all = new Set(PARTS.map((p) => p.id));
     const part = PARTS.find((p) => p.cost && tryInstall(starterBuild('pistol'), p.id, all).ok)!;
     const built = tryInstall(starterBuild('pistol'), part.id, all).build;
     const kit = rangeKit(CONFIG.shop, { secondary: built, primary: { ...starterBuild('rifle'), parts: { action: 'nope' } } as never });
-    expect(kit.owned.length).toBe(PARTS.length);
+    expect(kit.owned).toEqual(PARTS.filter((p) => p.id !== 'ch_present').map((p) => p.id));
     expect(kit.builds.secondary).toEqual(built);
     expect(kit.builds.primary).toEqual(starterBuild('rifle'));
     expect(rangeKit(CONFIG.shop, null).builds.primary).toEqual(starterBuild('rifle'));

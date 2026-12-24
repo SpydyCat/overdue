@@ -30,9 +30,18 @@ export function buildHead(m: Model, look: Look, c: P3, hat: boolean): void {
   for (const s of [-1, 1]) m.ball(cx + EYE[0], cy + EYE[1] * s, cz + EYE[2], 0.45, 0.85, 0.4, eye);
   m.box(cx + 4.0, cy, cz - 2.15, 0.5, 2.1, 0.3, shade(skin, -0.3));
 
+  if (look.beard !== undefined) {
+    // A full beard: from ear to ear, over the chin and down onto the chest.
+    m.part();
+    m.ball(cx + 2.2, cy, cz - 3.6, 3.1, 3.7, 2.6, look.beard);
+    m.ball(cx + 4.0, cy, cz - 5.0, 2.7, 2.7, 2.6, look.beard);
+    m.part();
+    for (const s of [-1, 1]) m.ball(cx + 4.5, cy + 1.15 * s, cz - 1.75, 0.9, 1.35, 0.6, look.beard, 0.25 * s);
+  }
+
   const hatOn = hat ? look.head : undefined;
   const hatT: Tone = look.headTone ?? 0.3;
-  if (!hatOn || hatOn === 'cap' || hatOn === 'boonie' || hatOn === 'beanie') {
+  if (!hatOn || hatOn === 'cap' || hatOn === 'boonie' || hatOn === 'beanie' || hatOn === 'santa') {
     // Hair over the crown and back, sitting a little back so the forehead shows.
     m.part();
     switch (look.hairStyle) {
@@ -73,6 +82,19 @@ export function buildHead(m: Model, look: Look, c: P3, hat: boolean): void {
       m.part();
       m.cyl(cx - 0.3, cy, cz + 0.2, 4.55, 1.7, hatT, { sy: 0.93, seg: 28 });
       break;
+    case 'santa': {
+      // Fur round the brow, the crown leaning back and the tail folded over one shoulder.
+      const fur: Tone = look.brim ?? 0.92;
+      m.ball(cx - 0.8, cy, cz + 2.6, 4.3, 3.9, 4.2, hatT);
+      m.limb([cx - 2.6, cy + 0.6, cz + 5.0], [cx - 6.6, cy + 2.6, cz + 2.4], 2.5, hatT, 1.7);
+      m.part();
+      m.limb([cx - 6.6, cy + 2.6, cz + 2.4], [cx - 8.2, cy + 4.9, cz - 0.6], 1.7, hatT, 1.1);
+      m.part();
+      m.cyl(cx - 0.3, cy, cz + 0.6, 4.9, 1.9, fur, { sy: 0.93, seg: 28 });
+      m.part();
+      m.ball(cx - 8.5, cy + 5.4, cz - 1.2, 1.7, 1.7, 1.7, fur);
+      break;
+    }
     case 'boonie':
       m.cyl(cx - 0.3, cy, cz + 2.2, 6.4, 0.6, hatT, { sy: 0.94, seg: 28 });
       m.part();

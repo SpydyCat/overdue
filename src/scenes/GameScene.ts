@@ -1238,18 +1238,39 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  protected showBriefing(): void {
+  /** What the box at the start of the mission says. */
+  protected briefingText(): string {
     // A campaign story job: the client's brief first, then the usual objective line.
     const storyId = this.mode === 'run' ? loadRun()?.active?.story : undefined;
     const job = storyId ? JOB_BY_ID[storyId] : undefined;
     const camp = job ? loadRun()?.campaign : null;
     const words = job ? (job.client === 'nobody' ? jobBrief(camp, job) : `${SPEAKERS[job.client].name}: "${jobBrief(camp, job)}"`) : '';
     const story = job ? `${job.epilogue ? 'EPILOGUE' : `JOB ${job.n}`}  ·  ${job.title.toUpperCase()}\n${words}\n\n` : '';
-    const title =
+    return (
       this.mode === 'range'
         ? 'FIRING RANGE\nTab: build your weapons (every part free) and save presets'
         : `${story}${missionType(this.seed.mission).name.toUpperCase()}\n${this.level?.lockdown ? 'Nobody else on the floor walks out: kill them all, then take the stairwell.' : brief(this.mission)}` +
-          (this.doors.some((d) => d.lock === 'security') ? '\nA security door guards the objective. One guard carries the keycard (cyan badge).' : '');
+          (this.doors.some((d) => d.lock === 'security') ? '\nA security door guards the objective. One guard carries the keycard (cyan badge).' : '')
+    );
+  }
+
+  /** The bottom right corner: which map this is. */
+  protected cornerText(): string {
+    const s = this.seed;
+    return (
+      `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}` +
+      (s.params.length ? `\n${s.params.map((p) => MISSION_PARAMS[p]).join(' · ')}` : '') +
+      (this.mode === 'run' ? `  |  Day ${loadRun()?.day ?? '?'}` : '  |  Enter: type seed  N: new')
+    );
+  }
+
+  /** A story's briefing stays up longer: there is more to read. */
+  protected longBriefing(): boolean {
+    return this.mode === 'run' && !!loadRun()?.active?.story;
+  }
+
+  protected showBriefing(): void {
+    const title = this.briefingText();
     const text = this.add
       .text(CONFIG.view.width / 2, 48, title, {
         fontFamily: 'monospace',
@@ -1267,7 +1288,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({
       targets: [text, glass],
       alpha: 0,
-      delay: CONFIG.mission.briefingMs + (job ? CONFIG.campaign.briefExtraMs : 0),
+      delay: CONFIG.mission.briefingMs + (this.longBriefing() ? CONFIG.campaign.briefExtraMs : 0),
       duration: 600,
       onComplete: () => (text.destroy(), glass.destroy()),
     });
@@ -1622,43 +1643,46 @@ export class GameScene extends Phaser.Scene {
 
   /** Guards: each one's tier (from the building) sets how they fight, what they carry and their colours. */
   protected createEnemies(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
-    const base = ENEMY_TYPES[CONFIG.enemy.type];
-    const kit = ENEMY_KITS[this.seed.difficulty];
     let dogs = 0;
     this.room.guards.forEach((spawn, i) => {
-      if (spawn.tier === 'dog') {
-        this.spawnDog(spawn, ++dogs, walls, doorBlocks);
-        return;
-      }
-      if (!isTier(spawn.tier)) {
-        const plain = this.spawnEnemy(spawn, base, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks);
-        if (spawn.keycard) this.giveKeycard(plain);
-        return;
-      }
-      const tier = ENEMY_TIERS[spawn.tier];
-      // A specialist (riot shield, heavy, marksman) wears and carries the role's kit over the tier's.
-      const role = isRole(spawn.role) ? ROLES[spawn.role] : null;
-      const worn = tierArmor(kit, tier);
-      const armor = armorSet((role ? roleArmor(worn, role) : worn).map((id) => ({ id })));
-      const weapon = this.enemyWeapon(role ? role.weapons : tierWeapons(kit, tier, isSidearmPreset));
-      const palette = (role && CONFIG.colors.enemyRoles[role.id]) || CONFIG.colors.enemyTiers[tier.id] || CONFIG.colors.enemy;
-      const type = role ? roleType(tierType(base, tier), role) : tierType(base, tier);
-      const e = this.spawnEnemy(spawn, type, `${role ? role.name : tier.name} ${i + 1}`, palette, false, walls, doorBlocks, { armor, weapon });
-      e.guard.char.stomachHits = role?.stomachHits ?? tier.stomachHits;
-      e.guard.morale = tierMorale(tier, this.rng);
-      if (role?.shield) {
-        e.guard.char.shield = { arc: role.shield.arc, up: true };
-        this.redraw(e.guard.char, e.gfx, e.palette);
-      }
-      if (role?.scale) e.view.setScale(role.scale);
-      if (spawn.keycard) this.giveKeycard(e);
-      // Story levels: asleep in a bunk until a loud noise; or a bouncer who lets customers be.
-      if (spawn.asleep) {
-        e.guard.char.downFor = 1e6;
-        this.sleepers.add(e.guard.char);
-      }
-      if (spawn.passive) this.passive.add(e.guard);
+      if (spawn.tier === 'dog') this.spawnDog(spawn, ++dogs, walls, doorBlocks);
+      else this.placeGuard(spawn, i, walls, doorBlocks);
     });
+  }
+
+  /** One guard of the map (or a reinforcement): his tier's or role's kit, nerve and looks. */
+  protected placeGuard(spawn: Room['guards'][number], i: number, walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): EnemyView {
+    const base = ENEMY_TYPES[CONFIG.enemy.type];
+    const kit = ENEMY_KITS[this.seed.difficulty];
+    if (!isTier(spawn.tier)) {
+      const plain = this.spawnEnemy(spawn, base, `Guard ${i + 1}`, CONFIG.colors.enemy, false, walls, doorBlocks);
+      if (spawn.keycard) this.giveKeycard(plain);
+      return plain;
+    }
+    const tier = ENEMY_TIERS[spawn.tier];
+    // A specialist (riot shield, heavy, marksman) wears and carries the role's kit over the tier's.
+    const role = isRole(spawn.role) ? ROLES[spawn.role] : null;
+    const worn = tierArmor(kit, tier);
+    const armor = armorSet((role ? roleArmor(worn, role) : worn).map((id) => ({ id })));
+    const weapon = this.enemyWeapon(role ? role.weapons : tierWeapons(kit, tier, isSidearmPreset));
+    const palette = (role && CONFIG.colors.enemyRoles[role.id]) || CONFIG.colors.enemyTiers[tier.id] || CONFIG.colors.enemy;
+    const type = role ? roleType(tierType(base, tier), role) : tierType(base, tier);
+    const e = this.spawnEnemy(spawn, type, `${role ? role.name : tier.name} ${i + 1}`, palette, false, walls, doorBlocks, { armor, weapon });
+    e.guard.char.stomachHits = role?.stomachHits ?? tier.stomachHits;
+    e.guard.morale = tierMorale(tier, this.rng);
+    if (role?.shield) {
+      e.guard.char.shield = { arc: role.shield.arc, up: true };
+      this.redraw(e.guard.char, e.gfx, e.palette);
+    }
+    if (role?.scale) e.view.setScale(role.scale);
+    if (spawn.keycard) this.giveKeycard(e);
+    // Story levels: asleep in a bunk until a loud noise; or a bouncer who lets customers be.
+    if (spawn.asleep) {
+      e.guard.char.downFor = 1e6;
+      this.sleepers.add(e.guard.char);
+    }
+    if (spawn.passive) this.passive.add(e.guard);
+    return e;
   }
 
   // ---------------------------------------------------------------- security cameras
@@ -2715,9 +2739,7 @@ export class GameScene extends Phaser.Scene {
         CONFIG.view.width - 8,
         CONFIG.view.height - 8,
         this.mode === 'range' ? 'FIRING RANGE\nunlimited ammo' :
-        `SEED ${formatSeed(s)}\n${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}` +
-          (s.params.length ? `\n${s.params.map((p) => MISSION_PARAMS[p]).join(' · ')}` : '') +
-          (this.mode === 'run' ? `  |  Day ${loadRun()?.day ?? '?'}` : '  |  Enter: type seed  N: new'),
+        this.cornerText(),
         { ...style, align: 'right' },
       )
       .setPadding(6, 4, 6, 4)
@@ -3609,44 +3631,52 @@ export class GameScene extends Phaser.Scene {
   protected burst(g: Grenade): void {
     g.view.destroy();
     if (g.kind === 'breach') return this.blowDoor(g);
+    if (g.kind === 'frag') return this.blastAt(g.pos, CONFIG.gadgets.frag, g.thrower, { self: 'Caught in your own grenade', mate: "A teammate's grenade", enemy: 'Grenade' });
+    this.flashAt(g.pos, CONFIG.gadgets.flash);
+  }
+
+  /**
+   * An explosion: whoever it can reach dies close in and is hit by shrapnel further out (tiles).
+   * `cause` is what it says killed the thrower, another player, or anyone else.
+   */
+  protected blastAt(p: Vec2, f: { lethalRadius: number; woundRadius: number; noise: number }, thrower: Character, cause: { self: string; mate: string; enemy: string }): void {
     const ts = CONFIG.tileSize;
-    const p = g.pos;
     const inSight = (c: Character, r: number) => Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= r && hasLineOfSight(p, c.pos, this.blockers);
-    if (g.kind === 'frag') {
-      const f = CONFIG.gadgets.frag;
-      this.fadeCircle(p.x, p.y, f.lethalRadius * ts, 0xffc04d, 0.8, 1.6, 400);
-      this.shakeCam(260, 0.014);
-      this.blastLight(p);
-      this.snd.explosion(this.heard(p));
-      this.stain(p.x, p.y, f.lethalRadius * ts * 0.5, 0x111111, 0.6);
-      for (const c of this.allCharacters()) {
-        if (!c.alive || !inSight(c, f.woundRadius * ts) || this.untouchable(c)) continue;
-        const e = this.enemies.find((x) => x.guard.char === c);
-        if (Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= f.lethalRadius * ts) {
-          c.alive = false;
-          c.deathCause = c === g.thrower ? 'Caught in your own grenade' : this.isPlayer(c) ? "A teammate's grenade" : 'Grenade';
-          if (!this.isPlayer(c)) this.recordKill(c);
-          this.splatter(c.pos, 3);
-        } else {
-          // Shrapnel: wounds, not death.
-          const w = CONFIG.wounds;
-          c.wounds.leg = Math.min(w.leg.maxPoints, c.wounds.leg + 2);
-          c.wounds.arm = Math.min(w.arm.maxPoints, c.wounds.arm + 1);
-          c.wounds.bleed += 2;
-          for (const id of ['legL', 'armR']) if (!c.wounds.zones.includes(id)) c.wounds.zones.push(id);
-          this.floatText(c.pos, 'SHRAPNEL', '#ffbb55');
-          if (e) {
-            onAttacked(e.guard, g.thrower.pos);
-            this.shake(e, CONFIG.morale.wounded);
-          }
+    this.fadeCircle(p.x, p.y, f.lethalRadius * ts, 0xffc04d, 0.8, 1.6, 400);
+    this.shakeCam(260, 0.014);
+    this.blastLight(p);
+    this.snd.explosion(this.heard(p));
+    this.stain(p.x, p.y, f.lethalRadius * ts * 0.5, 0x111111, 0.6);
+    for (const c of this.allCharacters()) {
+      if (!c.alive || !inSight(c, f.woundRadius * ts) || this.untouchable(c)) continue;
+      const e = this.enemies.find((x) => x.guard.char === c);
+      if (Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= f.lethalRadius * ts) {
+        c.alive = false;
+        c.deathCause = c === thrower ? cause.self : this.isPlayer(c) ? cause.mate : cause.enemy;
+        if (!this.isPlayer(c)) this.recordKill(c);
+        this.splatter(c.pos, 3);
+      } else {
+        // Shrapnel: wounds, not death.
+        const w = CONFIG.wounds;
+        c.wounds.leg = Math.min(w.leg.maxPoints, c.wounds.leg + 2);
+        c.wounds.arm = Math.min(w.arm.maxPoints, c.wounds.arm + 1);
+        c.wounds.bleed += 2;
+        for (const id of ['legL', 'armR']) if (!c.wounds.zones.includes(id)) c.wounds.zones.push(id);
+        this.floatText(c.pos, 'SHRAPNEL', '#ffbb55');
+        if (e) {
+          onAttacked(e.guard, thrower.pos);
+          this.shake(e, CONFIG.morale.wounded);
         }
-        this.afterHit(c);
       }
-      this.emitNoise({ pos: p, radius: f.noise * ts, source: 'impact' });
-      return;
+      this.afterHit(c);
     }
-    // Flashbang: everyone who can see it is stunned. Nobody is hurt.
-    const f = CONFIG.gadgets.flash;
+    this.emitNoise({ pos: p, radius: f.noise * ts, source: 'impact' });
+  }
+
+  /** A flash and a bang: every enemy who can see it is stunned, and nobody is hurt. */
+  protected flashAt(p: Vec2, f: { radius: number; stun: number; noise: number; blindRadius: number; blindSeconds: number }): void {
+    const ts = CONFIG.tileSize;
+    const inSight = (c: Character, r: number) => Math.hypot(c.pos.x - p.x, c.pos.y - p.y) <= r && hasLineOfSight(p, c.pos, this.blockers);
     this.fadeCircle(p.x, p.y, f.radius * ts, 0xffffff, 0.7, 1, 500);
     this.blastLight(p, 0xffffff);
     this.snd.flashbang(this.heard(p));
@@ -4226,7 +4256,7 @@ export class GameScene extends Phaser.Scene {
     const half = ((spreadDeg / 2) * Math.PI) / 180;
     const angle = shooter.facing + sway + this.rng.range(-half, half);
     const ts = CONFIG.tileSize;
-    const round: RoundInfo = { power: s.power, velocity: s.velocity, armorMul: s.armorMul, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, breach: s.breach, range: s.range * ts };
+    const round: RoundInfo = { power: s.power, velocity: s.velocity, armorMul: s.armorMul, bleed: s.bleed, lessLethal: s.lessLethal, tranq: s.tranq, breach: s.breach, blast: s.blast ?? undefined, jingle: s.jingle, range: s.range * ts };
     const cone = ((s.cone / 2) * Math.PI) / 180;
     for (let i = 0; i < s.pellets; i++) {
       const a = s.pellets > 1 ? angle + this.rng.range(-cone, cone) : angle;
@@ -4323,11 +4353,32 @@ export class GameScene extends Phaser.Scene {
         this.onBulletEvent(b, ev);
       }
       if (this.cams.length) this.bulletVsCameras(b, from);
+      this.bulletVsThings(b, from);
     }
     this.bullets = this.bullets.filter((b) => b.alive);
   }
 
+  /** Bullets against whatever else a scene puts in the way (SantaScene's machines and drones). */
+  protected bulletVsThings(_b: Bullet, _from: Vec2): void {}
+
+  /** A present stops on something: it goes off there, a touch back towards whoever fired it. */
+  protected presentLands(b: Bullet, at: Vec2): void {
+    const v = Math.hypot(b.vel.x, b.vel.y) || 1;
+    const p = { x: at.x - (b.vel.x / v) * 4, y: at.y - (b.vel.y / v) * 4 };
+    const shooter = this.allCharacters().find((c) => c.id === b.ownerId) ?? this.player;
+    if (b.round.blast) {
+      const { lethal, wound, noise } = b.round.blast;
+      this.blastAt(p, { lethalRadius: lethal, woundRadius: wound, noise }, shooter, { self: 'Stood too close to your own present', mate: "A teammate's present", enemy: 'Present' });
+    } else if (b.round.jingle) {
+      this.flashAt(p, { ...CONFIG.gadgets.flash, radius: b.round.jingle, blindRadius: b.round.jingle / 2 });
+    }
+  }
+
   protected onBulletEvent(b: Bullet, ev: BulletEvent): void {
+    if ((b.round.blast || b.round.jingle) && ev.type !== 'graze') {
+      this.presentLands(b, ev.type === 'expired' ? b.pos : ev.point);
+      if (ev.type === 'hit' && !ev.lethal && !ev.target.alive) return; // the blast has dealt with them
+    }
     const owner = this.slotById(b.ownerId)?.char ?? null; // a player's round, or null for a guard's
     if (this.mode === 'range' && owner && (ev.type === 'hit' || ev.type === 'blocked') && ev.target.team === 'enemy') {
       const outcome = ev.type === 'blocked' ? 'blocked' : ev.sedate ? 'dart' : ev.knockdown ? 'down' : ev.lethal ? 'kill' : 'wound';
@@ -4594,6 +4645,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Freeze the world and show success or failure with the payout breakdown. */
+  /** What the result screen says (another campaign has its own words). */
+  protected resultLines(lines: string[]): string[] {
+    return lines;
+  }
+
   protected showResult(): void {
     this.resultShown = true;
     this.revealAll = true;
@@ -4638,7 +4694,7 @@ export class GameScene extends Phaser.Scene {
       this.mode === 'run' ? runFooter : `R replay  |  N new mission  |  Esc menu${this.pad.connected || this.coop ? '\npad: A replay  |  Y new mission  |  B menu' : ''}`,
     ];
     this.banner
-      .setText(lines.join('\n'))
+      .setText(this.resultLines(lines).join('\n'))
       .setAlign('left')
       .setFontSize(18)
       .setColor(ok ? '#8fe388' : '#ff6b6b')
@@ -5742,7 +5798,7 @@ export class GameScene extends Phaser.Scene {
     const view = g.parentContainer;
     if (!this.stage || !view) return null;
     const slot = this.slotOf(c);
-    const look = LOOKS[slot ? slot.index % 4 : this.lookRow(c, palette)] ?? LOOKS[0];
+    const look = LOOKS[slot ? this.playerLook(slot) : this.lookRow(c, palette)] ?? LOOKS[0];
     const fig = c.zones?.defs === DOG_ZONES ? new DogFigure(this.stage) : new HumanFigure(this.stage, look, Math.floor(hash(c.id, 11) * 1e6));
     this.figures.set(c, { fig, view });
     view.once(Phaser.GameObjects.Events.DESTROY, () => {
@@ -5756,6 +5812,11 @@ export class GameScene extends Phaser.Scene {
   protected figureAt(at: Vec2): AnyFigure | null {
     for (const [c, f] of this.figures) if (Math.abs(c.pos.x - at.x) < 1.5 && Math.abs(c.pos.y - at.y) < 1.5) return f.fig;
     return null;
+  }
+
+  /** Which row a player wears. */
+  protected playerLook(slot: PlayerSlot): number {
+    return slot.index % 4;
   }
 
   /** Which row of the people sheet (data/looks.ts) someone in `palette` wears. */
@@ -6121,6 +6182,16 @@ export class GameScene extends Phaser.Scene {
     return 'KILLED';
   }
 
+  /** An upgrade on the HUD: its key, and how it is doing. Empty if there is nothing to press. */
+  protected upgradeLabel(id: string): string {
+    if (id === 'kick') return 'F kick';
+    if (id === 'decoy') return `T decoy x${this.decoys}`;
+    if (id === 'pulse') return this.pulseCooldown > 0 ? `X pulse ${Math.ceil(this.pulseCooldown)}s` : 'X pulse';
+    if (id === 'slowmo') return this.slowFor > 0 ? 'Z SLOW-MO' : this.slowCooldown > 0 ? `Z slow ${Math.ceil(this.slowCooldown)}s` : 'Z slow-mo';
+    if (id === 'dressing') return this.dressingUsed ? '' : 'H dressing';
+    return '';
+  }
+
   protected updateHud(): void {
     const w = this.player.wounds;
     const guards = this.enemies.filter((e) => !e.isTarget);
@@ -6142,14 +6213,7 @@ export class GameScene extends Phaser.Scene {
       .join(' ');
     // Upgrades you can use, with charges and cooldowns.
     const up = this.upgrades
-      .map((id) => {
-        if (id === 'kick') return 'F kick';
-        if (id === 'decoy') return `T decoy x${this.decoys}`;
-        if (id === 'pulse') return this.pulseCooldown > 0 ? `X pulse ${Math.ceil(this.pulseCooldown)}s` : 'X pulse';
-        if (id === 'slowmo') return this.slowFor > 0 ? 'Z SLOW-MO' : this.slowCooldown > 0 ? `Z slow ${Math.ceil(this.slowCooldown)}s` : 'Z slow-mo';
-        if (id === 'dressing') return this.dressingUsed ? '' : 'H dressing';
-        return '';
-      })
+      .map((id) => this.upgradeLabel(id))
       .filter(Boolean);
     if (melee && !this.me.meleeOut) up.unshift(`${kbName(this.binds.kb.bayonet)} ${melee.name.toLowerCase()}`);
     if (this.gadget) {

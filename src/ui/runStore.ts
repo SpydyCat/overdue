@@ -11,21 +11,25 @@ import { baseCode, type SeedInfo } from '../logic/seed';
 import { buildingFor } from '../buildingFor';
 import { hazardBonus, hazardOf } from '../logic/hazard';
 import { migrateKit } from '../logic/kit';
+import { isSantaState, type SantaEnding } from '../logic/santa';
+import { SANTA_JOBS } from '../data/santaCampaign';
+import { newSantaRun } from '../logic/santaRun';
 import { parseSeed, randomSeed } from '../logic/rng';
 import { onSavesReplaced, savedLocally } from './account';
 
 const BEST_KEY = 'overdue.best';
 
 /**
- * Two save slots: the survival run and the campaign. Both are a RunState; the campaign's has a
- * `campaign` part. The menu picks the slot, and every loadRun / saveRun after that uses it.
+ * Three save slots: the survival run, the campaign and Santa Vs the IDF. All are a RunState; the
+ * campaign's has a `campaign` part and Santa's a `santa` part. The menu picks the slot, and every loadRun / saveRun after that uses it.
  */
-export type Slot = 'survival' | 'campaign';
-const SLOT_KEY: Record<Slot, string> = { survival: 'overdue.run', campaign: 'overdue.campaign' };
+export type Slot = 'survival' | 'campaign' | 'santa';
+const SLOT_KEY: Record<Slot, string> = { survival: 'overdue.run', campaign: 'overdue.campaign', santa: 'overdue.santa' };
 /** The campaign as it was at the start of the current chapter, for "retry chapter". */
 const CHECKPOINT_KEY = 'overdue.campaign.checkpoint';
 /** Endings reached, for the menu. */
 const DONE_KEY = 'overdue.campaign.done';
+const SANTA_DONE_KEY = 'overdue.santa.done';
 let slot: Slot = 'survival';
 
 export const payMul = (d: DifficultyCode): number => CONFIG.difficulty[d].payMul;
@@ -175,6 +179,7 @@ function migrate(run: RunState): RunState {
     migrateKit(p.kit);
   }
   if (run.campaign && !isCampaignState(run.campaign)) run.campaign = null;
+  if (run.santa && !isSantaState(run.santa)) run.santa = null;
   if (run.campaign) {
     repairCampaign(run.campaign);
     run.coop = null; // the campaign is for one player
@@ -269,6 +274,30 @@ export function loadBest(): BestScore | null {
 }
 
 /** After a day ends: save, then on to the hub, or to the game-over screen if the run ended. */
+/** Santa Vs the IDF, from the crash. */
+export function startSanta(): RunState {
+  useSlot('santa');
+  current = newSantaRun(baseCode(randomSeed()), RUN_CFG, payMul, CONFIG.shop, CONFIG.santa);
+  saveRun(current);
+  return current;
+}
+
+/** Its endings reached, for the menu. */
+export function loadSantaDone(): SantaEnding[] {
+  const d = read(SANTA_DONE_KEY);
+  return Array.isArray(d) ? (['spare', 'kill'] as const).filter((e) => d.includes(e)) : [];
+}
+
+/** The last job is done: remember the ending. The save goes back to before that job, so the other
+ * answer is one mission away and not eleven. */
+export function finishSanta(run: RunState, ending: SantaEnding): void {
+  write(SANTA_DONE_KEY, [...new Set([...loadSantaDone(), ending])]);
+  if (!run.santa) return;
+  run.santa.job = SANTA_JOBS.length - 1;
+  delete run.santa.ending;
+  saveRun(run);
+}
+
 export function continueRun(scene: Phaser.Scene, run: RunState): void {
   const c = run.campaign;
   // Baal is dead: the epilogue starts where you stand, with no evening in between.

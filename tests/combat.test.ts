@@ -225,7 +225,7 @@ describe('armor', () => {
     expect(vitalOutcomes({ ...RIFLE, power: 48, armorMul: 1.5 }, [ARMOR_SLOWS[2]], B.lethalDamage)[1].lethal).toBe(false);
   });
 
-  it('every bare-skin hit from a real round clears the lethal damage; only birdshot and breaching powder fall short', () => {
+  it('every bare-skin hit from a real round clears the lethal damage; only birdshot, breaching powder and presents (their blast does it) fall short', () => {
     for (const p of PARTS.filter((x) => x.slot === 'chambering')) {
       const family = CALIBERS[p.caliber!].family;
       // The shortest barrel each family is likely to see: an 8 in rifle, a 2.5 in pistol, a 6 in sawn-off.
@@ -234,7 +234,7 @@ describe('armor', () => {
       const short = family === 'rifle' ? 8 : family === 'pistol' ? 2.5 : 6;
       for (const ammo of AMMO_AVAILABLE[p.caliber!].filter((v) => !AMMO_VARIANTS[v].lessLethal && v !== 'ap')) {
         const s = computeStats({ ...base, parts: { ...base.parts, chambering: p.id, barrel }, barrelIn: short, ammo });
-        if (ammo === 'bird' || ammo === 'breach') expect(s.damage, ammo).toBeLessThan(B.lethalDamage);
+        if (ammo === 'bird' || ammo === 'breach' || ammo === 'gift') expect(s.damage, ammo).toBeLessThan(B.lethalDamage);
         else expect(s.damage, `${p.caliber} ${ammo}`).toBeGreaterThanOrEqual(B.lethalDamage);
       }
     }

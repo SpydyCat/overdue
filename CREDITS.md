@@ -36,3 +36,9 @@ Pieces in `public/ui` are copied from this pack by the same `node scripts/import
 | Pack (file in Assets/) | Used for | License |
 | --- | --- | --- |
 | Kenney UI Pack: Space Expansion (`kenney_ui-pack-space-expansion.zip`), kenney.nl | menu and hub buttons, contract cards, panels, reputation bar, mission banners, workbench buttons, mouse pointer, Kenney Future heading font | CC0 |
+
+## Santa Vs the IDF (the Christmas special)
+
+Music: Raven Vector, MrGoostavo. Creative decisions: SpydyCat, Raven Vector, Claude Sonnet 5.5,
+Grok 4.7 (Fast). Coding: Claude Opus 5.5. Minor contributions: @guardsoc, @ricko1747, @Século19,
+@milkman7459, @FENNEXFIELD, @Warhawk198.

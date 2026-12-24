@@ -29,6 +29,8 @@ interface Sheet {
 type Sheets = Partial<Record<keyof typeof ART_KEYS, Sheet>>;
 let sheets: Sheets | null = null;
 
+/** Things to a row of their sheet: one long row would be wider than a graphics card allows. */
+const THING_COLS = 8;
 /** A thing's frame on the things sheet. */
 export const thingFrame = (name: ThingName): number => THINGS.indexOf(name);
 
@@ -48,7 +50,7 @@ export function makeArt(): Sheets {
     const cells = worldCells();
     sheets = {
       world: { canvas: r.sheet(all ? cells : cells.slice(0, FLAT_TILES), TILE, TILE, WORLD_COLS, res), frameW: px(TILE), frameH: px(TILE) },
-      things: { canvas: r.sheet(thingCells(), TILE, TILE, THINGS.length, res), frameW: px(TILE), frameH: px(TILE) },
+      things: { canvas: r.sheet(thingCells(), TILE, TILE, THING_COLS, res), frameW: px(TILE), frameH: px(TILE) },
     };
     if (all) {
       sheets.cars = { canvas: r.sheet(carCells(), TILE, TILE * 2, CAR_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE * 2) };

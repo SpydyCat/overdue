@@ -123,6 +123,8 @@ export const PARTS: PartData[] = [
   chamber({ id: 'ch_10mm', name: '10mm Auto', cost: 200, weight: 0.1, caliber: '10mm', effect: 'Hot pistol round. Magazines hold two thirds as many.' }),
   chamber({ id: 'ch_44', name: '.44 Magnum', cost: 320, weight: 0.2, caliber: '44mag', effect: 'Massive recoil. Magazines hold two thirds as many.' }),
   chamber({ id: 'ch_12ga', name: '12 gauge', cost: 300, weight: 1.1, caliber: '12ga', effect: 'Shells: buckshot, birdshot, slugs, flechettes, rubber, breaching. Magazines hold a quarter as many.' }),
+  // Never sold (no price): Santa's campaign starts with it, nobody else can have it.
+  chamber({ id: 'ch_present', name: 'Present launcher', cost: null, weight: 1.3, caliber: 'present', effect: 'Bored out for 40mm presents: explosive gifts, lumps of coal, jingle bells. Magazines hold a quarter as many.' }),
   // ================================================================ barrel profile (cut to length on the bench)
   barrel({ id: 'bar_match', name: 'Match short profile', cost: 260, weight: 0.05, barrel: { minIn: 3.5, maxIn: 10, kgPerIn: 0.06 }, mods: { spread: -0.06 }, effect: '3.5 to 10 in. Spread -6%.' }),
   barrel({ id: 'bar_std', name: 'Standard profile', cost: null, starter: true, weight: 0, barrel: { minIn: 2.5, maxIn: 20, kgPerIn: 0.06 }, effect: 'Any length from 2.5 in (a pocket pistol) to 20 in (a rifle).' }),
