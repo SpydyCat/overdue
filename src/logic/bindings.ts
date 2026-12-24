@@ -32,6 +32,8 @@ export const ACTIONS = [
   { id: 'map', label: 'Floor plan', pad: true },
   { id: 'mute', label: 'Sound on / off', pad: true },
   { id: 'back', label: 'Back / walk away', pad: true },
+  // Last, so that online messages (which number the actions) keep their numbers.
+  { id: 'notes', label: 'Mission notes (hold)', pad: true },
 ] as const;
 export type ActionId = (typeof ACTIONS)[number]['id'];
 
@@ -74,6 +76,7 @@ export function defaultBindings(): Bindings {
       map: key(77), // M
       mute: key(75), // K
       back: key(27), // Esc
+      notes: key(9), // Tab
     },
     pad: {
       moveUp: null,
@@ -102,6 +105,7 @@ export function defaultBindings(): Bindings {
       map: 8,
       mute: null,
       back: 9,
+      notes: null, // the floor plan button opens them when there are no plans to show
     },
   };
 }

@@ -127,6 +127,7 @@ import { accuracy, newTally, rangeBuilding, tallyHit, targetTiles, type RangeTal
 import { loadRangeKit, saveRangeKit } from '../ui/profileStore';
 import { openWorkbench } from '../ui/workbench';
 import { preloadUi, uiBox } from '../ui/uiKit';
+import { MissionTextView } from '../ui/missionText';
 
 /** Objects at or above this depth are HUD: drawn by a second camera, without the screen filters. */
 const HUD_DEPTH = 986;
@@ -799,6 +800,12 @@ export class GameScene extends Phaser.Scene {
   protected baalReached = false;
   protected storyEnd: 'killed' | 'spared' | null = null;
   protected storyLineText: Phaser.GameObjects.Text | null = null;
+  protected words: MissionTextView | null = null;
+  /** Where everyone stood when the mission started. */
+  protected wordsFrom: Vec2[] = [];
+  /** The notes were opened with the pad: they stay until it is pressed again. */
+  protected notesStay = false;
+  protected keysHelp = '';
   protected sceneObjs: Phaser.GameObjects.GameObject[] = [];
   protected sceneOpen = false;
   protected sceneKeys: ((ev: KeyboardEvent) => void) | null = null;
@@ -899,6 +906,8 @@ export class GameScene extends Phaser.Scene {
     this.revealAll = false;
     this.rainGfx = null;
     this.mapOpen = false;
+    this.words = null;
+    this.notesStay = false;
     this.mode = data.mode ?? 'single';
     this.seed = this.mode === 'range' ? RANGE_SEED : (data.seed ?? this.seedFromUrl() ?? randomSeedInfo());
     this.tally = newTally();
@@ -1264,34 +1273,50 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
-  /** A story's briefing stays up longer: there is more to read. */
-  protected longBriefing(): boolean {
-    return this.mode === 'run' && !!loadRun()?.active?.story;
+  /** The brief, the talk and the mission notes (ui/missionText.ts). */
+  protected showBriefing(): void {
+    const key = kbName(this.binds.kb.notes);
+    this.words = new MissionTextView(this, this.briefingText(), this.pad.connected ? `${key} (pad: ${padName(this.binds.pad.map)})` : key);
+    this.wordsFrom = this.players.map((p) => ({ x: p.body.center.x, y: p.body.center.y }));
+    if (this.mode !== 'range') this.input.keyboard?.addCapture(Phaser.Input.Keyboard.KeyCodes.TAB);
   }
 
-  protected showBriefing(): void {
-    const title = this.briefingText();
-    const text = this.add
-      .text(CONFIG.view.width / 2, 48, title, {
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        color: '#ffffff',
-        align: 'center',
-        lineSpacing: 2,
-        wordWrap: { width: 480 },
-      })
-      .setPadding(14, 8, 14, 8)
-      .setOrigin(0.5, 0)
-      .setScrollFactor(0)
-      .setDepth(1000);
-    const glass = this.glassBehind(text);
-    this.tweens.add({
-      targets: [text, glass],
-      alpha: 0,
-      delay: CONFIG.mission.briefingMs + (this.longBriefing() ? CONFIG.campaign.briefExtraMs : 0),
-      duration: 600,
-      onComplete: () => (text.destroy(), glass.destroy()),
-    });
+  /** Where the key help is: always on screen, only at the start, or only in the mission notes. */
+  protected keysOnScreen(): 'always' | 'start' | 'notes' {
+    return this.mode === 'range' ? 'always' : 'notes';
+  }
+
+  /** Has the mission begun: did you walk, shoot or aim, or did somebody notice you? */
+  protected begun(): boolean {
+    const far = CONFIG.missionText.startMove;
+    const mine = this.online ? [this.local] : this.players;
+    return (
+      this.mission.alarmRaised ||
+      mine.some((p) => Math.hypot(p.char.pos.x - this.wordsFrom[p.index].x, p.char.pos.y - this.wordsFrom[p.index].y) > far || this.as(p, () => this.actHeld('fire') || this.actHeld('aim')))
+    );
+  }
+
+  /** Is somebody after you right now? */
+  protected inDanger(): boolean {
+    return this.enemies.some(({ guard: g }) => g.char.alive && g.char.downFor <= 0 && g.state === 'alert' && g.seesTarget);
+  }
+
+  /** Every frame: the words make way for what you are doing. */
+  protected updateWords(dt: number): void {
+    const words = this.words;
+    if (!words) return;
+    const v = this.cameras.main.worldView;
+    const { width: W, height: H } = CONFIG.view;
+    const under = (p: Vec2, x: number, y: number, w: number, h: number) => {
+      const sx = ((p.x - v.x) / v.width) * W;
+      const sy = ((p.y - v.y) / v.height) * H;
+      return sx > x - 24 && sx < x + w + 24 && sy > y - 24 && sy < y + h + 24;
+    };
+    const busy = (x: number, y: number, w: number, h: number) =>
+      this.players.some((p) => under(p.aimPoint, x, y, w, h) || under(p.char.pos, x, y, w, h)) || this.enemies.some((e) => e.view.visible && e.guard.char.alive && under(e.guard.char.pos, x, y, w, h));
+    words.update(dt, { acting: this.begun(), danger: this.inDanger() }, busy);
+    const open = this.mode !== 'range' && (this.notesStay || this.as(this.local, () => this.actHeld('notes')));
+    words.showNotes(open ? { objective: this.objectiveHint(), keys: this.keysHelp } : null);
   }
 
   /** A glass panel behind a HUD text (the briefing, the result), sized to it. */
@@ -2230,6 +2255,7 @@ export class GameScene extends Phaser.Scene {
 
   protected toggleMap(): void {
     if (this.recon.includes('plans')) this.mapOpen = !this.mapOpen;
+    else if (this.words && this.binds.pad.map !== null && this.pad.pressed(this.binds.pad.map as PadButton)) this.notesStay = !this.notesStay;
     else this.floatText({ x: this.player.pos.x, y: this.player.pos.y - 22 }, 'No floor plans (buy recon in the hub)', '#bbbbbb');
   }
 
@@ -2684,8 +2710,8 @@ export class GameScene extends Phaser.Scene {
           .setVisible(mine);
         p.bodyGfx = this.add.graphics().setScrollFactor(0).setDepth(1000).setVisible(mine);
       });
-      // Under the key help, which spans the top of the screen.
-      this.teamHud = this.add.text(8, 58, '', small).setPadding(6, 4, 6, 4).setScrollFactor(0).setDepth(1000);
+      // Under the key help, where that spans the top of the screen.
+      this.teamHud = this.add.text(8, this.keysOnScreen() === 'notes' ? 8 : 58, '', small).setPadding(6, 4, 6, 4).setScrollFactor(0).setDepth(1000);
     } else {
       this.teamHud = null;
       this.hud = this.add.text(8, CONFIG.view.height - 8, '', style).setPadding(6, 4, 6, 4).setOrigin(0, 1).setScrollFactor(0).setDepth(1000);
@@ -2719,19 +2745,19 @@ export class GameScene extends Phaser.Scene {
               : this.online
                 ? `Bksp restart | ${esc} lobby (everyone)`
                 : `Bksp restart | ${esc} menu`;
-    const help = this.add
-      .text(
-        CONFIG.view.width - 8,
-        8,
-        `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} melee  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('melee')}/${k('swap')} weapon  ${k('holster')} conceal | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
-          `Pad: LS move  RS aim  ${pd('fire')} shoot  ${pd('aim')} aim  ${pd('sprint')} sprint  ${pd('sneak')} sneak | ${pd('interact')} use  ${pd('reload')} reload  ${pd('swap')} swap  ${pd('bayonet')} melee  ${pd('kick')} kick  ${pd('gadget')} gadget  ${pd('fireMode')} mode | ${pd('map')} map  ${pd('back')} back`,
-        { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' },
-      )
-      .setOrigin(1, 0)
-      .setScrollFactor(0)
-      .setDepth(1000);
-    // A split screen: the help lies across the top of the views, so it goes once the briefing has.
-    if (this.split) this.tweens.add({ targets: help, alpha: 0, delay: CONFIG.mission.briefingMs, duration: 600 });
+    // Read in the mission notes; only the range (and a round of Rivals, for a moment) has it on screen.
+    this.keysHelp =
+      `${move} move  ${k('sprint')} sprint  ${k('sneak')} sneak | ${k('fire')} shoot  ${k('aim')} aim  ${k('reload')} reload  ${k('fireMode')} mode  ${k('bayonet')} melee  ${k('gadget')} gadget | ${k('primary')}/${k('secondary')}/${k('melee')}/${k('swap')} weapon  ${k('holster')} conceal | ${k('interact')} door / hold ${k('interact')} use\n${keysHelp} | F1 debug\n` +
+      `Pad: LS move  RS aim  ${pd('fire')} shoot  ${pd('aim')} aim  ${pd('sprint')} sprint  ${pd('sneak')} sneak | ${pd('interact')} use  ${pd('reload')} reload  ${pd('swap')} swap  ${pd('bayonet')} melee  ${pd('kick')} kick  ${pd('gadget')} gadget  ${pd('fireMode')} mode | ${pd('map')} map  ${pd('back')} back`;
+    const onScreen = this.keysOnScreen();
+    if (onScreen !== 'notes') {
+      const help = this.add
+        .text(CONFIG.view.width - 8, 8, this.keysHelp, { align: 'right', fontFamily: 'monospace', fontSize: '11px', color: '#888888' })
+        .setOrigin(1, 0)
+        .setScrollFactor(0)
+        .setDepth(1000);
+      if (onScreen === 'start') this.tweens.add({ targets: help, alpha: 0, delay: CONFIG.mission.briefingMs, duration: 600 });
+    }
     const s = this.seed;
     this.seedLine = `SEED ${formatSeed(s)}  ${DIFFICULTIES[s.difficulty]} · ${missionType(s.mission).name}`;
     if (!this.coop) this.add
@@ -2852,6 +2878,7 @@ export class GameScene extends Phaser.Scene {
     this.noises = this.noises.filter((n) => (n.age += deltaMs) < CONFIG.noise.debugDisplayMs);
 
     this.drawFrame(dt);
+    this.updateWords(dt);
     this.checkEnd();
     if (this.debugVisible) this.drawDebug();
     if (this.isHost) this.hostTick(deltaMs);
@@ -4651,6 +4678,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected showResult(): void {
+    this.words?.clear();
+    this.words = null;
     this.resultShown = true;
     this.revealAll = true;
     this.updateVision();
@@ -4769,7 +4798,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (lv.finale) this.baal = this.enemies.find((e) => e.isTarget) ?? null;
     const start = lv.moments?.start;
-    if (start) this.time.delayedCall(CONFIG.mission.briefingMs + CONFIG.campaign.briefExtraMs, () => this.storyLine(start));
+    if (start) this.talk(start, !!lv.lockdown);
   }
 
   protected tileCentre(x: number, y: number): Vec2 {
@@ -4859,7 +4888,7 @@ export class GameScene extends Phaser.Scene {
     this.fuseCut = true;
     this.startBlackout();
     this.floatText(at, 'POWER CUT', '#ffd34d');
-    this.storyLine('The lights go out.');
+    this.talk('The lights go out.', true);
     this.emitNoise({ pos: { ...at }, radius: 14 * CONFIG.tileSize, source: 'impact' });
   }
 
@@ -4868,10 +4897,15 @@ export class GameScene extends Phaser.Scene {
     const text = this.level?.moments?.[kind];
     if (!text || this.momentsDone.has(kind)) return;
     this.momentsDone.add(kind);
-    this.storyLine(text);
+    this.talk(text);
   }
 
-  /** A line of the story across the bottom of the screen for a few seconds. */
+  /** One of the level's lines, in the corner when there is a quiet moment for it (`urgent`: at once). */
+  protected talk(text: string, urgent = false): void {
+    this.words?.say({ text: fillName(text, this.joshua), color: '#ffe08a', urgent });
+  }
+
+  /** The finale's last lines, across the bottom of the screen: the fighting is over by then. */
   protected storyLine(text: string): void {
     this.storyLineText?.destroy();
     const t = this.add
@@ -4904,7 +4938,7 @@ export class GameScene extends Phaser.Scene {
     if (m?.enter && !this.momentsDone.has('enter') && this.storyRoomAt(me) === m.enter.room) {
       this.momentsDone.add('enter');
       const hunted = this.enemies.some((e) => e.guard.char.alive && e.guard.state === 'alert');
-      if (!m.enter.unseen || !hunted) this.storyLine(m.enter.text);
+      if (!m.enter.unseen || !hunted) this.talk(m.enter.text);
     }
     if (m?.camera && this.cams.some((c) => cameraWorks(c) && Math.hypot(c.pos.x - me.x, c.pos.y - me.y) < 8 * ts && hasLineOfSight(me, c.pos, this.blockers))) {
       this.storyMoment('camera');
@@ -5235,6 +5269,8 @@ export class GameScene extends Phaser.Scene {
     const last = this.snaps.sample(now);
     if (last) this.applyMotion(last.b, last.b, 0, last.b.time);
     this.drawFrame(0, []);
+    this.words?.clear();
+    this.words = null;
     this.resultShown = true;
     this.revealAll = true;
     this.updateVision();
@@ -5325,6 +5361,7 @@ export class GameScene extends Phaser.Scene {
     this.updateHeartbeat();
     this.drawGuestHolds();
     this.drawFrame(dt, this.guestBullets);
+    this.updateWords(dt);
     this.blindRect.setAlpha(Math.min(1, slot.blindFor / CONFIG.gadgets.flash.blindSeconds) * 0.97);
     if (this.debugVisible) this.drawDebug();
   }

@@ -136,12 +136,6 @@ export class SantaScene extends GameScene {
   protected rage = 0;
   protected calmMecha = 0;
   protected chatterIn = 0;
-  protected talk: SantaLine[] = [];
-  protected talkText: Phaser.GameObjects.Text | null = null;
-  protected talkName: Phaser.GameObjects.Text | null = null;
-  protected talkFor = 0;
-  /** Seconds the briefing box is up. */
-  protected readonly briefFor = (CONFIG.mission.briefingMs + CONFIG.campaign.briefExtraMs) / 1000 + 0.6;
   protected fxTop!: Phaser.GameObjects.Graphics;
   protected ground!: Phaser.GameObjects.Graphics;
   protected bars!: Phaser.GameObjects.Graphics;
@@ -205,10 +199,6 @@ export class SantaScene extends GameScene {
     this.rage = 0;
     this.calmMecha = 0;
     this.chatterIn = 9;
-    this.talk = [];
-    this.talkText = null;
-    this.talkName = null;
-    this.talkFor = 0;
     this.convoyDone = false;
     this.chosen = null;
     this.dialog = null;
@@ -332,9 +322,6 @@ export class SantaScene extends GameScene {
     return `SANTA VS THE IDF\n${SANTA_JOBS.indexOf(this.job) + 1}/${SANTA_JOBS.length}  ${this.job.title}`;
   }
 
-  protected longBriefing(): boolean {
-    return true;
-  }
 
   protected musicFor(fight: boolean): MusicId | null {
     // With the last tower down the sound comes back, and so does the music.
@@ -406,7 +393,6 @@ export class SantaScene extends GameScene {
     this.updateMoves(dt);
     this.updateSantaPickups();
     this.updateWaves(dt);
-    this.updateTalk(dt);
     this.updateChatter(dt);
     // Letting someone live is worth more Christmas Spirit than the other thing.
     for (const e of this.enemies) {
@@ -419,39 +405,14 @@ export class SantaScene extends GameScene {
 
   // ---------------------------------------------------------------- people talking
 
-  /** Lines one after another at the bottom of the screen. New ones wait their turn. */
-  protected say(lines: SantaLine[]): void {
-    this.talk.push(...lines);
+  /** Lines in the corner of the screen, one at a time, when there is a quiet moment (`urgent`: at once). */
+  protected say(lines: SantaLine[], urgent = false): void {
+    this.words?.say(...lines.map((l) => ({ ...SANTA_SPEAKERS[l.who], text: l.text, urgent })));
   }
 
-  protected updateTalk(dt: number): void {
-    if (this.talkFor > 0) {
-      this.talkFor -= dt;
-      if (this.talkFor > 0) return;
-      this.talkText?.destroy();
-      this.talkName?.destroy();
-      this.talkText = this.talkName = null;
-    }
-    // Not over the briefing.
-    if (this.elapsed < 1.5) return;
-    const l = this.talk.shift();
-    if (!l) return;
-    const who = SANTA_SPEAKERS[l.who];
-    const { width: W, height: H } = CONFIG.view;
-    const text = this.add
-      .text(W / 2, H - 92, l.text, { fontFamily: 'monospace', fontSize: '15px', color: '#f1f3f7', align: 'center', stroke: '#000000', strokeThickness: 4, wordWrap: { width: 720 }, fontStyle: who.name ? 'normal' : 'italic' })
-      .setOrigin(0.5, 0)
-      .setScrollFactor(0)
-      .setDepth(1001);
-    this.talkText = text;
-    this.talkName = who.name
-      ? this.add
-          .text(W / 2, H - 110, who.name, { fontFamily: 'monospace', fontSize: '13px', color: who.color, stroke: '#000000', strokeThickness: 4 })
-          .setOrigin(0.5, 0)
-          .setScrollFactor(0)
-          .setDepth(1001)
-      : null;
-    this.talkFor = 1.6 + l.text.length * 0.045;
+  /** Something is about to land on you: that counts too. */
+  protected inDanger(): boolean {
+    return super.inDanger() || this.hazards.length > 0 || this.drones.some((v) => v.d.phase !== 'fly');
   }
 
   /** Now and then a soldier who has not noticed you says what is on his mind. */
@@ -571,7 +532,7 @@ export class SantaScene extends GameScene {
       if (this.calmMecha >= S.hesitate && this.rage < 3) {
         this.calmMecha = 0;
         this.rage++;
-        this.say(script(['hardliner: He is WAITING! Never wait! Turn it UP!', 'hardliner: Again! Harder! Why does it have a dial if we are not going to turn it?', 'hardliner: All of it! ALL of it! Until there is nothing left to be careful about!'][this.rage - 1]));
+        this.say(script(['hardliner: He is WAITING! Never wait! Turn it UP!', 'hardliner: Again! Harder! Why does it have a dial if we are not going to turn it?', 'hardliner: All of it! ALL of it! Until there is nothing left to be careful about!'][this.rage - 1]), true);
       }
     }
   }
@@ -756,7 +717,7 @@ export class SantaScene extends GameScene {
     const n = (this.broken[m.kind] = (this.broken[m.kind] ?? 0) + 1);
     const lines = this.spec.onBreak?.[m.kind];
     // One line per machine of the kind; if there is only one of it, it gets them all.
-    if (lines) this.say(this.machines.filter((o) => o.m.kind === m.kind).length === 1 ? lines : lines.slice(n - 1, n));
+    if (lines) this.say(this.machines.filter((o) => o.m.kind === m.kind).length === 1 ? lines : lines.slice(n - 1, n), true);
     if (this.spec.rules?.gear && m.kind === 'node') this.stripArmor();
     if (m.kind === 'mecha') {
       this.hazards = [];
@@ -868,7 +829,7 @@ export class SantaScene extends GameScene {
       this.provoked = true;
       this.passive.clear();
       this.say(script(`opposition: This is far enough. You have to understand my position. My position is wherever they are standing.
-        yusuf: He was on our side for eleven minutes. That's a record.`));
+        yusuf: He was on our side for eleven minutes. That's a record.`), true);
       makeAlert(this.boss.e.guard, this.player.pos, true);
       this.reinforceFromEdge('grunt');
       this.reinforceFromEdge('grunt');
@@ -1015,7 +976,7 @@ export class SantaScene extends GameScene {
     Object.assign(c.wounds, { arm: 0, leg: 0, torso: 0, stomach: 0, bleed: 0, zones: [] });
     b.lives--;
     this.addSpirit(S.spirit.perKill * 2);
-    if (spec.falls[b.falls]) this.say([spec.falls[b.falls]]);
+    if (spec.falls[b.falls]) this.say([spec.falls[b.falls]], true);
     b.falls++;
     b.recovering = S.recover;
     this.fadeCircle(c.pos.x, c.pos.y, 18, 0x222222, 0.9, 2.6, 700);
@@ -1441,10 +1402,6 @@ export class SantaScene extends GameScene {
   }
 
   protected showResult(): void {
-    this.talk = [];
-    this.talkText?.destroy();
-    this.talkName?.destroy();
-    this.talkText = this.talkName = null;
     hush(false);
     super.showResult();
   }
@@ -1631,7 +1588,7 @@ export class SantaScene extends GameScene {
     const big = this.machines.find((x) => x.m.data.size === 3 && working(x.m) && (this.mission.alarmRaised || x.m.hp < x.m.max));
     const truck = this.machines.find((x) => x.m.kind === 'truck' && working(x.m) && !this.convoyDone);
     const b = this.boss;
-    if (this.elapsed < this.briefFor) label = ''; // the briefing is there
+    if (this.words?.text.briefOpen) label = ''; // the briefing is there
     else if (b && b.lives > 0 && !b.waiting && this.spec.boss!.lives > 0) {
       label = this.spec.boss!.name;
       const n = this.spec.boss!.lives;

@@ -364,6 +364,10 @@ export class RivalsScene extends GameScene {
     return `${kbName(this.binds.kb.back)}: leave the room`;
   }
 
+  protected keysOnScreen(): 'always' | 'start' | 'notes' {
+    return 'start';
+  }
+
   protected showBriefing(): void {
     const s = this.match.settings;
     const mins = CONFIG.rivals.roundSeconds / 60;

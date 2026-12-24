@@ -698,12 +698,29 @@ export const CONFIG = {
      */
     rentShare: 0.7,
     ammoBoxes: 3, // ammo is supplied: every job starts with this many boxes for each gun you carry
-    briefExtraMs: 5000, // a story job's brief stays up this much longer than a normal one
   },
 
   /** Mission objectives (see data/objectives.ts). */
+  /**
+   * The words on screen in a mission (logic/missionText.ts), in seconds. The brief goes as soon as you
+   * do anything; talk is a small line in the top right corner that waits until nobody is after you.
+   */
+  missionText: {
+    briefBase: 4, // how long the brief stays if you just stand there, plus this for each letter
+    briefPerChar: 0.045,
+    briefFade: 0.25,
+    startMove: 14, // px you walk before the mission counts as begun
+    breath: 2.5, // quiet after the brief, before anybody talks
+    gap: 0.7, // quiet between two lines
+    lineBase: 1.8,
+    linePerChar: 0.045,
+    stale: 20, // a line that waited this long for a quiet moment is only in the notes
+    keep: 7, // lines in the notes
+    width: 290, // px a line of talk wraps at
+    dim: 0.22, // how faint it gets when your aim or a guard is under it
+  },
   mission: {
-    briefingMs: 4000, // how long the mission brief stays on screen
+    briefingMs: 4000, // Rivals: how long a round's rules stay on screen
     interactRadius: 36, // px to plant a charge or untie a hostage
     plantSeconds: 2, // hold E this long to plant a charge
     untieSeconds: 1.5, // hold E this long to untie the hostage
