@@ -97,13 +97,15 @@ import { kbName, loadBindings, padName } from '../ui/bindingsStore';
 import { findPath } from '../logic/pathfinding';
 import { parseRoom, type Door, type Rect, type Room } from '../logic/room';
 import { dragPosition, nearestHideSpot, newEvidence, scanEvidence, type EvidenceState } from '../logic/evidence';
-import { Rng } from '../logic/rng';
+import { parseSeed, Rng } from '../logic/rng';
 import { canSee, nearbyBlockers, visionPolygon, type VisionConfig } from '../logic/vision';
 import { bite } from '../logic/dog';
 import { breakCamera, CAM_STATES, cameraWorks, inCameraCone, loopCamera, makeCamera, updateCamera, type SecurityCamera } from '../logic/cameras';
 import { isRole, roleArmor, roleType, shieldCovers } from '../logic/specialists';
 import { ROLES } from '../data/specialists';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
+import { MUSIC_CUES, type MusicId } from '../data/music';
+import { musicNow, playMusic } from '../ui/music';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
 import { ART_KEYS, ART_RES, thingFrame } from '../art3d';
@@ -1186,6 +1188,27 @@ export class GameScene extends Phaser.Scene {
     if (params.includes('RAIN')) this.rainGfx = this.add.graphics().setDepth(979);
     setLoop('ambience', params.includes('RAIN') ? 'rain' : null);
     this.events.once('shutdown', stopAllLoops);
+    this.fightMusicFor = 0;
+    this.updateMusic(0);
+  }
+
+  /** Seconds the fight track keeps playing after the last enemy lost you. */
+  private fightMusicFor = 0;
+
+  /** The quiet track while nobody fights you, the loud one from the moment somebody does. */
+  private updateMusic(dt: number): void {
+    const M = CONFIG.music;
+    if (this.enemies.some((e) => e.guard.char.alive && e.guard.state === 'alert')) this.fightMusicFor = M.fightHold;
+    else this.fightMusicFor = Math.max(0, this.fightMusicFor - dt);
+    const fight = this.fightMusicFor > 0;
+    playMusic(this.musicFor(fight), { vol: fight ? M.fightVol : M.calmVol, fade: fight ? M.fightFade : M.fade });
+  }
+
+  /** Which track this mission wants: the building's code picks one of each kind, so it stays the same. */
+  protected musicFor(fight: boolean): MusicId | null {
+    if (this.level?.lockdown || (fight && this.level?.finale)) return MUSIC_CUES.finale;
+    const list = fight ? MUSIC_CUES.fight : MUSIC_CUES.calm;
+    return list[parseSeed(this.seed.base) % list.length];
   }
 
   /** The power goes out (a contract's blackout, or a fuse box cut mid-mission). */
@@ -2817,6 +2840,7 @@ export class GameScene extends Phaser.Scene {
    * bullets, markers and the HUD. A guest online draws only this (its state comes from the host).
    */
   protected drawFrame(dt: number, bullets: BulletLine[] = this.bulletLines()): void {
+    this.updateMusic(dt);
     this.updateShields();
     this.drawCameras();
     this.drawLasers();
@@ -6203,6 +6227,7 @@ export class GameScene extends Phaser.Scene {
       [
         `FPS   ${this.game.loop.actualFps.toFixed(0)}`,
         `seed  ${formatSeed(this.seed)}`,
+        `music ${musicNow().title}`,
         ...(this.online
           ? [`net   ${this.isHost ? 'host' : `guest P${this.local.index + 1}`}  ping ${Math.round(this.online.session.rtt)} ms  snapshot ${this.snapBytes} bytes at ${CONFIG.net.snapshotHz}/s`]
           : []),

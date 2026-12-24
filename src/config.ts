@@ -543,6 +543,25 @@ export const CONFIG = {
     heartbeat: { stomach: 2, torso: 1, limb: 0.5, slowAt: 2, fastAt: 4 },
   },
 
+  /** The soundtrack (data/music.ts, ui/music.ts). */
+  music: {
+    volume: 0.3,
+    /** Tracks are evened out to this loudness before `volume`. */
+    targetLufs: -16,
+    /** Seconds two tracks take to fade into each other, and into the fight track. */
+    fade: 1.6,
+    fightFade: 0.5,
+    stepMs: 50,
+    /** Faded-out tracks kept loaded, so going back to one picks up where it was. */
+    keepLoaded: 3,
+    /** On a job the music stays under the footsteps; a fight brings it up. */
+    calmVol: 0.5,
+    fightVol: 0.85,
+    hubVol: 0.7,
+    /** Seconds without anyone fighting you before the calm track comes back. */
+    fightHold: 8,
+  },
+
   /** Contract modifiers (seed parameters, data/missionTags.ts): pay bonus and effects. */
   modifiers: {
     pay: { BLKT: 0.2, RAIN: 0.1, XGRD: 0.25, TIME: 0.2 } as Record<string, number>,

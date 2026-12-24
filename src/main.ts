@@ -7,6 +7,7 @@ import { HubScene } from './scenes/HubScene';
 import { MenuScene } from './scenes/MenuScene';
 import { CampaignEndScene } from './scenes/CampaignEndScene';
 import { ModelScene } from './scenes/ModelScene';
+import { unlockMusic } from './ui/music';
 import { unlockAudio } from './ui/sfx';
 import { GradePipeline } from './ui/look';
 import { initAccount } from './ui/account';
@@ -47,4 +48,7 @@ document.fonts
 initAccount();
 
 // Browsers only start audio after a user gesture.
-for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, unlockAudio, { capture: true });
+for (const ev of ['pointerdown', 'keydown']) {
+  window.addEventListener(ev, unlockAudio, { capture: true });
+  window.addEventListener(ev, unlockMusic, { capture: true });
+}

@@ -8,6 +8,8 @@ import { scaleLabel } from '../logic/morale';
 import { endVerse, verseById } from '../logic/verses';
 import { money, type DayRecord, type GameOver, type runSummary } from '../logic/run';
 import { retryChapter, type BestScore } from '../ui/runStore';
+import { MUSIC_CUES } from '../data/music';
+import { playMusic } from '../ui/music';
 import { stopAllLoops } from '../ui/sfx';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { preloadUi, uiBox } from '../ui/uiKit';
@@ -36,6 +38,7 @@ export class GameOverScene extends Phaser.Scene {
 
   create(data: GameOverData): void {
     stopAllLoops();
+    playMusic(MUSIC_CUES.gameOver, { restart: true });
     applyGrade(fitScreen(this.cameras.main), CONFIG.look.menuGrade);
     this.input.setDefaultCursor(UI_CURSOR);
     const { width: W, height: H } = CONFIG.view;

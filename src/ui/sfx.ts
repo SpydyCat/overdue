@@ -18,10 +18,14 @@ const storedMute = (): boolean => {
   }
 };
 let muted = storedMute();
+/** The music (ui/music.ts) follows the same mute. */
+const muteListeners: (() => void)[] = [];
+export const onMuteChange = (fn: () => void): void => void muteListeners.push(fn);
 // Logging in can bring a different sound setting.
 onSavesReplaced(() => {
   muted = storedMute();
   if (master) master.gain.value = muted ? 0 : CONFIG.sound.volume;
+  muteListeners.forEach((fn) => fn());
 });
 
 export function unlockAudio(): void {
@@ -78,6 +82,7 @@ export function toggleMute(): boolean {
     // ignore
   }
   if (master) master.gain.value = muted ? 0 : CONFIG.sound.volume;
+  muteListeners.forEach((fn) => fn());
   return muted;
 }
 

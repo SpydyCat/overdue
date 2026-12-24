@@ -16,6 +16,15 @@ Sound effects in `public/audio` are processed copies of files from these packs (
 | `Rain OGG.zip`, `rain_on_window_loop.wav` | rain on missions, rain in the flat | not recorded |
 | `MoreSounds.zip` (Money, Paper & Stationery) | cash, picking up intel | not recorded |
 
+## Music
+
+Copied from the untracked `Music/` folder by `node --experimental-strip-types scripts/import-music.mjs`; `src/data/music.ts` lists every track and what it is used for. Also credited in the game (menu, Credits).
+
+| Artist | Tracks | Used for |
+| --- | --- | --- |
+| MrGoostavo | Fire in a Vacuum, Project 1, 3, 14, 60, 74, 77, HATE | the main game: menu, flat, missions, fights, Rivals, game over, endings |
+| Raven Vector | Santa VS the IDF, official soundtrack (11 tracks) | the Santa Vs the IDF campaign |
+
 ## Art
 
 The world, people, dogs, cars, doors, dropped guns and the flat's stations are made for this game: modelled in code in `src/art3d` and drawn in 3D with three.js (MIT), cel-shaded in muted colours with a black ink outline. No art packs are used for them.

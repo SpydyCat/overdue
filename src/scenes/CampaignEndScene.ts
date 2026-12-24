@@ -7,6 +7,8 @@ import { endingPages } from '../logic/campaign';
 import { money, type runSummary } from '../logic/run';
 import { scaleLabel } from '../logic/morale';
 import { loadCampaignDone } from '../ui/runStore';
+import { MUSIC_CUES } from '../data/music';
+import { playMusic } from '../ui/music';
 import { stopAllLoops } from '../ui/sfx';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { preloadUi, uiBox } from '../ui/uiKit';
@@ -38,6 +40,7 @@ export class CampaignEndScene extends Phaser.Scene {
 
   create(data: CampaignEndData): void {
     stopAllLoops();
+    playMusic(MUSIC_CUES.ending);
     applyGrade(fitScreen(this.cameras.main), CONFIG.look.menuGrade);
     this.input.setDefaultCursor(UI_CURSOR);
     this.data_ = data;

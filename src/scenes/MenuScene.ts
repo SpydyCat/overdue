@@ -11,6 +11,9 @@ import { chapterOf, chapterTitle, nameOf } from '../logic/campaign';
 import { ENDING_IDS } from '../data/campaign';
 import { account, logOut, onAccountChange, onSavesReplaced, syncStatus, type SyncStatus } from '../ui/account';
 import { openAccountPrompt, type AccountMode } from '../ui/accountPrompt';
+import { MUSIC_CUES } from '../data/music';
+import { openCreditsScreen } from '../ui/creditsScreen';
+import { isMusicOff, playMusic, toggleMusicOff } from '../ui/music';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
 import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
@@ -66,6 +69,7 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     this.input.setDefaultCursor(UI_CURSOR);
     stopAllLoops();
+    playMusic(MUSIC_CUES.menu);
     applyGrade(fitScreen(this.cameras.main), CONFIG.look.menuGrade);
     this.selected = 0;
     this.promptOpen = false;
@@ -217,23 +221,47 @@ export class MenuScene extends Phaser.Scene {
     });
   }
 
-  /** The box on the left, across from the account box: the model viewer (ModelScene). */
+  /** The box on the left, across from the account box: the model viewer, the credits, the music. */
   private drawToolsPanel(): void {
     const x = 128;
-    this.add.text(x, 156, 'Tools', { fontFamily: 'monospace', fontSize: '16px', color: '#e8ecf1' }).setOrigin(0.5);
-    this.add.text(x, 176, 'Look at the 3D models', { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
-    const y = 214;
-    const box = uiBox(this, 'button', x, y, 200, 34, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
-    const text = this.add.text(x, y, 'Model viewer', { fontFamily: 'monospace', fontSize: '15px', color: '#d8dde6' }).setOrigin(0.5);
-    box.on('pointerover', () => {
-      box.setTint(CONFIG.look.ui.hover);
-      text.setColor('#ffffff');
+    this.add.text(x, 156, 'Extras', { fontFamily: 'monospace', fontSize: '16px', color: '#e8ecf1' }).setOrigin(0.5);
+    this.add.text(x, 176, 'Models, credits and music', { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
+    const button = (y: number, label: string, action: () => void) => {
+      const box = uiBox(this, 'button', x, y, 200, 34, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
+      const text = this.add.text(x, y, label, { fontFamily: 'monospace', fontSize: '15px', color: '#d8dde6' }).setOrigin(0.5);
+      box.on('pointerover', () => {
+        box.setTint(CONFIG.look.ui.hover);
+        text.setColor('#ffffff');
+      });
+      box.on('pointerout', () => {
+        box.setTint(CONFIG.look.ui.button);
+        text.setColor('#d8dde6');
+      });
+      box.on('pointerdown', () => !this.promptOpen && action());
+      return text;
+    };
+    button(214, 'Model viewer', () => this.scene.start('Models'));
+    button(256, 'Credits', () => this.credits());
+    const musicLabel = () => `Music: ${isMusicOff() ? 'off' : 'on'}`;
+    const music = button(298, musicLabel(), () => {
+      toggleMusicOff();
+      music.setText(musicLabel());
     });
-    box.on('pointerout', () => {
-      box.setTint(CONFIG.look.ui.button);
-      text.setColor('#d8dde6');
+  }
+
+  private credits(): void {
+    this.promptOpen = true;
+    const kb = this.input.keyboard!;
+    kb.enabled = false;
+    kb.resetKeys();
+    this.input.enabled = false; // clicks on the screen must not also press the buttons behind it
+    openCreditsScreen(() => {
+      this.promptOpen = false;
+      kb.enabled = true;
+      kb.resetKeys();
+      this.input.enabled = true;
+      if (this.restartAfterPrompt) this.scene.restart();
     });
-    box.on('pointerdown', () => !this.promptOpen && this.scene.start('Models'));
   }
 
   /** The account box on the right: log in / sign up as a guest, log out / delete when logged in. */

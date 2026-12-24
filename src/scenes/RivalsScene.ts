@@ -30,6 +30,7 @@ import { Rng } from '../logic/rng';
 import { deriveSeed, type SeedInfo } from '../logic/seed';
 import { kbName } from '../ui/bindingsStore';
 import { hiddenFromCameras, hideFromCameras } from '../ui/resolution';
+import { MUSIC_CUES, type MusicId } from '../data/music';
 import { setLoop } from '../ui/sfx';
 import { originOf } from '../ui/worldArt';
 import { GameScene, type OnlineGame, type SplitView } from './GameScene';
@@ -100,6 +101,11 @@ export class RivalsScene extends GameScene {
 
   protected sameSide(a: PlayerSlot, b: PlayerSlot): boolean {
     return sideOf(a.index, this.match.settings) === sideOf(b.index, this.match.settings);
+  }
+
+  /** One track for the whole match. */
+  protected musicFor(): MusicId {
+    return MUSIC_CUES.rivals;
   }
 
   // ---- the building: no contract, guards only when asked for
