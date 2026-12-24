@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { ENEMY_TYPES } from '../src/data/enemies';
-import { hearNoise, makeAlert, makeGuard, propagateAlerts, updateGuard, type AiWorld, type Guard } from '../src/logic/ai';
+import { breakGuard, hearNoise, makeAlert, makeGuard, propagateAlerts, updateGuard, type AiWorld, type Guard } from '../src/logic/ai';
 import { makeCharacter } from '../src/logic/character';
 import { frighten, makeCivilian, updateCivilian, type CivilianWorld } from '../src/logic/civilian';
 import {
@@ -10,6 +10,7 @@ import {
   noConduct,
   scaleLabel,
   scaleShift,
+  secondThoughts,
   shakeMorale,
   surrenderChance,
 } from '../src/logic/morale';
@@ -94,6 +95,154 @@ describe('morale', () => {
     expect(fired).toBe(0);
     expect(warned).toBeGreaterThan(0);
     expect(ally.state).toBe('alert');
+  });
+});
+
+describe('second thoughts', () => {
+  const R = M.rally;
+  const backOff = CONFIG.ai.flee!.backOff;
+  const dt = 1 / 60;
+  const you = { pos: { x: -100, y: 0 }, alive: true };
+  /** Hands up, his gun on the floor beside him. */
+  const surrendered = () => {
+    const g = guard();
+    g.lastKnown = { ...you.pos };
+    breakGuard(g, 'surrender', world());
+    g.weaponAt = { x: 20, y: 0 };
+    return g;
+  };
+  /** A frame of the scene: second thoughts, then the guard moves. */
+  const step = (g: Guard, watched: boolean, rng: Rng) => {
+    const t = secondThoughts(g, () => watched, dt, 0, M, backOff, rng);
+    const out = updateGuard(g, you, world(rng), CONFIG.ai, dt);
+    g.char.pos = { x: g.char.pos.x + out.velocity.x * dt, y: g.char.pos.y + out.velocity.y * dt };
+    return t;
+  };
+
+  it('hands up and left alone, he goes back for his gun, picks it up and fights again', () => {
+    const g = surrendered();
+    const rng = new Rng(4);
+    const thoughts: string[] = [];
+    for (let i = 0; i < 60 * 60 && g.state !== 'alert'; i++) {
+      const t = step(g, false, rng);
+      if (t) thoughts.push(t);
+      if (t === 'rearm') expect(g.unwatched).toBe(0);
+    }
+    expect(thoughts).toEqual(['rearm']);
+    expect(g.state).toBe('alert');
+    expect(g.char.armed).toBe(true);
+    expect(g.rearmed).toBe(true); // the scene takes the gun off the floor
+    expect(g.weaponAt).toBeNull();
+    expect(Math.hypot(g.char.pos.x - 20, g.char.pos.y)).toBeLessThan(CONFIG.ai.rearm.reach);
+    expect(g.morale).toBeGreaterThanOrEqual(breakingPoint(0, M) + R.margin);
+    expect(g.lastKnown).toEqual(you.pos); // after where he last saw you
+  });
+
+  it('not before he has been left alone a while', () => {
+    let earliest = Infinity;
+    for (let seed = 0; seed < 50; seed++) {
+      const g = surrendered();
+      const rng = new Rng(seed);
+      for (let i = 0; i < 60 * 30; i++) {
+        if (step(g, false, rng) === 'rearm') {
+          earliest = Math.min(earliest, i * dt);
+          break;
+        }
+      }
+    }
+    expect(earliest).toBeGreaterThanOrEqual(R.after - dt);
+  });
+
+  it('watched, he keeps his hands up; tied, he has no say', () => {
+    const g = surrendered();
+    const rng = new Rng(1);
+    for (let i = 0; i < 60 * 60; i++) expect(step(g, true, rng)).toBeNull();
+    expect(g.state).toBe('surrender');
+    // Looking away now and then is not enough: the clock starts again whenever you look.
+    for (let i = 0; i < 60 * 60; i++) expect(step(g, i % 120 === 0, rng)).toBeNull();
+    const t = surrendered();
+    t.state = 'tied';
+    for (let i = 0; i < 60 * 60; i++) expect(step(t, false, rng)).toBeNull();
+    expect(t.state).toBe('tied');
+  });
+
+  it('seen going for his gun, his hands go back up', () => {
+    const g = surrendered();
+    const rng = new Rng(2);
+    while (step(g, false, rng) !== 'rearm');
+    expect(g.state).toBe('rearm');
+    step(g, false, rng);
+    expect(step(g, true, rng)).toBe('caught');
+    expect(g.state).toBe('surrender');
+    expect(g.char.armed).toBe(false);
+    expect(g.unwatched).toBe(0);
+  });
+
+  it('with no gun to go back for, he stays put', () => {
+    const g = surrendered();
+    g.weaponAt = null;
+    const rng = new Rng(3);
+    for (let i = 0; i < 60 * 60; i++) expect(step(g, false, rng)).toBeNull();
+  });
+
+  /** Breaks and backs off; returns what he thought as he would turn to run, and his state then. */
+  const runner = (seed: number, watched: boolean, armed = true) => {
+    const g = guard();
+    g.char.armed = armed;
+    if (!armed) g.weaponAt = { x: 30, y: 0 };
+    makeAlert(g, you.pos, false);
+    breakGuard(g, 'flee', world());
+    const rng = new Rng(seed);
+    const thoughts: string[] = [];
+    for (let i = 0; i < 60 * 3; i++) {
+      const t = step(g, watched, rng);
+      if (t) thoughts.push(t);
+    }
+    return { g, thoughts };
+  };
+
+  it('backing off with nobody watching, some think better of it and fight on', () => {
+    let fought = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      const { g, thoughts } = runner(seed, false);
+      expect(thoughts.length).toBeLessThanOrEqual(1); // one chance, as he would turn to run
+      if (thoughts[0] === 'fight') {
+        fought++;
+        expect(g.char.armed).toBe(true);
+        expect(['alert', 'search']).toContain(g.state);
+        expect(g.morale).toBeGreaterThanOrEqual(breakingPoint(0, M) + R.margin);
+      } else {
+        expect(g.state).toBe('flee');
+      }
+    }
+    expect(fought).toBeGreaterThan(200 * R.fleeChance * 0.6);
+    expect(fought).toBeLessThan(200 * R.fleeChance * 1.4);
+  });
+
+  it('watched as he backs off, he runs; once running, he keeps going', () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const { g, thoughts } = runner(seed, true);
+      expect(thoughts).toEqual([]);
+      expect(g.state).toBe('flee');
+    }
+    // Already turned and running: no second thoughts.
+    const g = guard();
+    makeAlert(g, you.pos, false);
+    breakGuard(g, 'flee', world());
+    g.stateTime = backOff + 0.1;
+    const rng = new Rng(0);
+    for (let i = 0; i < 600; i++) expect(secondThoughts(g, () => false, dt, 0, M, backOff, rng)).toBeNull();
+  });
+
+  it('a runner without his gun goes back for it', () => {
+    let rearmed = 0;
+    for (let seed = 0; seed < 100; seed++) {
+      const { g, thoughts } = runner(seed, false, false);
+      if (thoughts[0] !== 'rearm') continue;
+      rearmed++;
+      expect(g.char.armed).toBe(true); // three seconds is plenty to get to it
+    }
+    expect(rearmed).toBeGreaterThan(0);
   });
 });
 

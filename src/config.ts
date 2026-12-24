@@ -267,6 +267,9 @@ export const CONFIG = {
     // A guard who breaks backs off facing you for backOff s, then runs. Every rethink s, if you have
     // moved more than rethinkMove px, he checks his way out again.
     flee: { backOff: 0.6, backOffSpeedMul: 0.8, rethink: 1, rethinkMove: 48 },
+    // Going back for a dropped gun (second thoughts, CONFIG.morale.rally): s to pick it up, and px
+    // he can reach it from when he cannot walk right up to it.
+    rearm: { grabTime: 0.8, reach: 40 },
     // His way out may not come closer to you than safeRadius px (or than he already is), give or
     // take slack; candidates are the nearest exit in each of `directions` sectors. No such route:
     // cornered, he surrenders.
@@ -382,6 +385,11 @@ export const CONFIG = {
     minChance: 0.1,
     maxChance: 0.9,
     tieSeconds: 1.5, // hold E to tie up a surrendered or knocked-down enemy
+    // Second thoughts while no player has eyes on him (logic/morale.ts secondThoughts). Hands up and
+    // not tied: after `after` s unwatched, a perSecond chance each second that he goes back for his
+    // gun (seen first, hands back up). Backing off and not yet turned to run: a fleeChance that he
+    // fights on instead. Either way he comes back `margin` above his breaking point.
+    rally: { after: 5, perSecond: 0.15, fleeChance: 0.35, margin: 15 },
   },
 
   /** Bodies and evidence (logic/evidence.ts): guards who find a fallen colleague. */

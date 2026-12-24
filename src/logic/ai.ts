@@ -6,10 +6,13 @@ import { turnToward, wrapAngle } from './geometry';
 import type { Vec2 } from './movement';
 import type { Rng } from './rng';
 
-export type GuardState = 'idle' | 'patrol' | 'suspicious' | 'alert' | 'search' | 'flee' | 'surrender' | 'tied';
+export type GuardState = 'idle' | 'patrol' | 'suspicious' | 'alert' | 'search' | 'flee' | 'surrender' | 'rearm' | 'tied';
 
-/** States in which a guard has given up fighting: they ignore noises and alarms. */
-export const BROKEN_STATES: readonly GuardState[] = ['flee', 'surrender', 'tied'];
+/**
+ * States in which a guard is out of the fight: they ignore noises and alarms. (`rearm`: he gave up,
+ * thought better of it, and is going back for his gun; he fights again once he has it.)
+ */
+export const BROKEN_STATES: readonly GuardState[] = ['flee', 'surrender', 'rearm', 'tied'];
 export const isBroken = (g: Guard) => BROKEN_STATES.includes(g.state);
 
 export interface AiConfig {
@@ -34,6 +37,11 @@ export interface AiConfig {
    * if you have moved more than rethinkMove px. Unset: straight for the nearest exit.
    */
   flee?: { backOff: number; backOffSpeedMul: number; rethink: number; rethinkMove: number };
+  /**
+   * Going back for a dropped gun (state `rearm`): he walks to it and takes grabTime s to pick it up.
+   * One he cannot walk to he can still reach from `reach` px.
+   */
+  rearm: { grabTime: number; reach: number };
   walkSpeed: number;
   runSpeed: number;
   calmTurnSpeed: number;
@@ -123,6 +131,13 @@ export interface Guard {
   /** Set when a fleeing guard finds every way out goes past you and gives up; the scene clears it. */
   cornered: boolean;
   shoutTimer: number; // fleeing guards shout the alarm every few seconds
+  /** s since a player last had eyes on him (kept while he has given up; see secondThoughts in logic/morale.ts). */
+  unwatched: number;
+  /** Where the gun he dropped lies, or null (the scene sets it). */
+  weaponAt: Vec2 | null;
+  grabTimer: number; // rearm: s left picking the gun up; 0 = still walking to it
+  /** Set when a guard going back for his gun picks it up; the scene takes it off the floor and clears it. */
+  rearmed: boolean;
   /**
    * In the dark (blackout): the guard carries a flashlight and sees far only along its beam.
    * Outside the beam it sees only as far as type.sightRange (cut short by the dark). null = lights on.
@@ -182,6 +197,10 @@ export function makeGuard(
     fleeFrom: null,
     cornered: false,
     shoutTimer: 0,
+    unwatched: 0,
+    weaponAt: null,
+    grabTimer: 0,
+    rearmed: false,
     flashlight: null,
     usesCover: null,
     coverSpot: null,
@@ -252,7 +271,10 @@ export function guardCanSee(g: Guard, target: Vec2, world: AiWorld, cfg: AiConfi
 }
 
 function setState(g: Guard, s: GuardState): void {
-  if (g.state !== s) g.stateTime = 0;
+  if (g.state !== s) {
+    g.stateTime = 0;
+    g.unwatched = 0;
+  }
   g.state = s;
   g.pauseTimer = 0;
 }
@@ -457,6 +479,34 @@ export function breakGuard(g: Guard, how: 'flee' | 'surrender', world: AiWorld):
   }
 }
 
+/** Second thoughts with his hands up: he lowers them and goes back for the gun he dropped. */
+export function goForGun(g: Guard): void {
+  setState(g, 'rearm');
+  g.path = [];
+  g.grabTimer = 0;
+}
+
+/** Seen going for his gun (or he cannot get to it): hands back up. */
+export function handsUp(g: Guard): void {
+  setState(g, 'surrender');
+  g.path = [];
+  g.char.armed = false;
+}
+
+/**
+ * Second thoughts: back in the fight, after where he last saw you (or searching, if he never did).
+ * Whoever lets him off the hook (morale.ts) sees to his nerve.
+ */
+export function fightOn(g: Guard): void {
+  g.path = [];
+  g.focus = null;
+  g.fleeGoal = null;
+  g.reaction = 0;
+  g.awareness = 1;
+  clearTactics(g);
+  setState(g, 'alert');
+}
+
 function faceToward(g: Guard, at: Vec2, turn: number, dt: number): void {
   g.char.facing = turnToward(g.char.facing, Math.atan2(at.y - g.char.pos.y, at.x - g.char.pos.x), turn * dt);
 }
@@ -631,6 +681,32 @@ function updateBroken(g: Guard, target: GuardTarget, sees: boolean, world: AiWor
     faceMovement(g, v, g.type.turnSpeed, dt);
     return { velocity: v, fire: false };
   }
+  if (g.state === 'rearm') {
+    const at = g.weaponAt;
+    if (!at) {
+      handsUp(g); // his gun is gone
+      return { velocity: STILL, fire: false };
+    }
+    if (g.grabTimer <= 0) {
+      const v = moveTo(g, at, cfg.walkSpeed, world, cfg);
+      if (v) {
+        faceMovement(g, v, g.type.turnSpeed, dt);
+        return { velocity: v, fire: false };
+      }
+      if (dist(g.char.pos, at) > cfg.rearm.reach) {
+        handsUp(g); // no way to it
+        return { velocity: STILL, fire: false };
+      }
+      g.grabTimer = cfg.rearm.grabTime;
+    }
+    // Stooped over it, picking it up.
+    g.grabTimer -= dt;
+    if (g.grabTimer > 0) return { velocity: STILL, fire: false };
+    g.char.armed = true;
+    g.weaponAt = null;
+    g.rearmed = true;
+    fightOn(g);
+  }
   return { velocity: STILL, fire: false };
 }
 
@@ -797,6 +873,7 @@ export function updateGuard(
 
     case 'flee':
     case 'surrender':
+    case 'rearm':
     case 'tied':
       return updateBroken(g, target, false, world, cfg, dt);
 

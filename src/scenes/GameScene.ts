@@ -128,7 +128,7 @@ import { preloadUi, uiBox } from '../ui/uiKit';
 const HUD_DEPTH = 986;
 import { chooseEscape } from '../logic/escape';
 import { frighten, makeCivilian, updateCivilian, type Civilian, type CivilianWorld } from '../logic/civilian';
-import { applyShift, noConduct, scaleShift, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
+import { applyShift, noConduct, scaleShift, secondThoughts, shakeMorale, startingMorale, type Conduct } from '../logic/morale';
 
 export type Palette = { chest: number; stomach: number; arm: number; leg: number; head: number };
 
@@ -189,7 +189,15 @@ const STATE_COLOR: Record<GuardState, number> = {
   alert: 0xff4040,
   flee: 0xff9f43,
   surrender: 0xffffff,
+  rearm: 0xff6b6b,
   tied: 0x888888,
+};
+/** Over the head of a guard who is out of the fight: what he is doing, and in what colour. */
+const OUT_MARK: Partial<Record<GuardState, [string, string]>> = {
+  flee: ['RUNNING', '#ff9f43'],
+  surrender: ['HANDS UP', '#ffffff'],
+  rearm: ['FOR HIS GUN', '#ff6b6b'],
+  tied: ['TIED', '#ffffff'],
 };
 
 /** A guard (or the assassination target) plus its Phaser objects. */
@@ -251,7 +259,8 @@ interface DroppedWeapon {
   angle: number;
   shape: string;
   pos: Vec2;
-  own: PlayerGun | null; // yours can be picked up again; enemy guns just lie there
+  own: PlayerGun | null; // yours can be picked up again; enemy guns just lie there (till he comes back for it)
+  owner?: Character; // an enemy gun: whose
   view: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image;
 }
 
@@ -3121,6 +3130,15 @@ export class GameScene extends Phaser.Scene {
       const base = e.baseSight;
       g.type.sightRange = Math.max(base * CONFIG.modifiers.blackout.sightMul, lit ? CONFIG.modifiers.blackout.flashlightSpot * CONFIG.tileSize : 0);
     }
+    // Given up but not out of it (hands up and not tied, or backing off and not yet running): with
+    // nobody watching him, he may think better of it.
+    const thought = secondThoughts(g, () => this.watched(g.char), dt, this.reputation, CONFIG.morale, CONFIG.ai.flee.backOff, this.rng);
+    if (thought) {
+      const above = { x: g.char.pos.x, y: g.char.pos.y - 16 };
+      if (thought === 'rearm') this.floatText(above, 'GOES FOR HIS GUN', '#ff6b6b');
+      else if (thought === 'fight') this.floatText(above, 'FIGHTS ON', '#ff6b6b');
+      else this.floatText(above, 'HANDS UP', '#ffffff'); // caught going for it
+    }
     const target = this.guardTarget(g);
     const out = updateGuard(g, target, this.world, CONFIG.ai, dt, speedMul);
     out.velocity = { x: out.velocity.x * this.worldScale, y: out.velocity.y * this.worldScale };
@@ -3141,6 +3159,17 @@ export class GameScene extends Phaser.Scene {
       this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 16 }, 'CORNERED', '#ffffff');
       this.dropWeapon(g.char);
     }
+    if (g.rearmed) {
+      // He went back for his gun and has it: off the floor and into his hands.
+      g.rearmed = false;
+      const i = this.drops.findIndex((d) => d.owner === g.char);
+      if (i >= 0) {
+        this.drops[i].view.destroy();
+        this.drops.splice(i, 1);
+      }
+      this.floatText({ x: g.char.pos.x, y: g.char.pos.y - 16 }, 'ARMED AGAIN', '#ff6b6b');
+      this.redraw(g.char, e.gfx, e.palette);
+    }
     const sway = aimSway(this.elapsed, e.stats.sway, g.char.wounds, CONFIG.wounds, g.char.swayPhase);
     if (g.type.melee) {
       // A dog hunting you barks, and the guards come to see what it has found.
@@ -3159,6 +3188,14 @@ export class GameScene extends Phaser.Scene {
     }
     e.view.setPosition(g.char.pos.x, g.char.pos.y);
     e.view.setRotation(g.char.facing + sway);
+  }
+
+  /** Does a player on their feet have eyes on `c` (what they see on screen: their sight cone, or close by)? */
+  protected watched(c: Character): boolean {
+    return this.standing().some((p) => {
+      const cfg = this.as(p, () => this.visionCfg());
+      return canSee(p.char.pos, p.char.facing, c.pos, c.hitRadius, cfg, this.blockers);
+    });
   }
 
   /**
@@ -4286,12 +4323,15 @@ export class GameScene extends Phaser.Scene {
   protected dropWeapon(owner: Character): void {
     let own: PlayerGun | null = null;
     const slot = this.slotOf(owner);
+    const guard = slot ? undefined : this.enemies.find((x) => x.guard.char === owner)?.guard;
     if (slot) {
       own = slot.guns[slot.hand] ?? null;
       delete slot.guns[slot.hand];
       owner.armed = false;
-    } else if (!this.enemies.some((x) => x.guard.char === owner) || owner.zones) {
+    } else if (!guard || owner.zones) {
       return; // the hostage (or a dog) has nothing to drop
+    } else if (this.drops.some((d) => d.owner === owner)) {
+      return; // his gun is on the floor already
     }
     const a = this.rng.range(-Math.PI, Math.PI);
     const d = this.rng.range(18, 30);
@@ -4301,7 +4341,8 @@ export class GameScene extends Phaser.Scene {
     const kind = own?.stats.shape ?? this.enemies.find((x) => x.guard.char === owner)?.stats.shape ?? 'pistol';
     const angle = this.rng.range(0, Math.PI);
     const view = this.dropView(pos, angle, kind);
-    this.drops.push({ id: this.dropSeq++, angle, shape: kind, pos, own, view });
+    this.drops.push({ id: this.dropSeq++, angle, shape: kind, pos, own, view, owner: guard ? owner : undefined });
+    if (guard) guard.weaponAt = { ...pos }; // for second thoughts: he knows where it went
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
     this.afterHit(owner);
   }
@@ -5834,8 +5875,9 @@ export class GameScene extends Phaser.Scene {
       }
       if (!gd.char.alive || !e.view.visible) continue;
       if (isBroken(gd) || gd.char.downFor > 0) {
-        const text = gd.char.downFor > 0 && gd.state !== 'tied' ? (gd.char.downFor > CONFIG.gadgets.taser.down ? 'ASLEEP' : 'DOWN') : gd.state === 'flee' ? 'RUNNING' : gd.state === 'surrender' ? 'HANDS UP' : 'TIED';
-        e.marker.setText(text).setColor(gd.state === 'flee' ? '#ff9f43' : '#ffffff').setFontSize(11);
+        const [word, color] = OUT_MARK[gd.state] ?? OUT_MARK.tied!;
+        const text = gd.char.downFor > 0 && gd.state !== 'tied' ? (gd.char.downFor > CONFIG.gadgets.taser.down ? 'ASLEEP' : 'DOWN') : word;
+        e.marker.setText(text).setColor(color).setFontSize(11);
         continue;
       }
       const mark = gd.state === 'alert' ? '!' : gd.state === 'suspicious' || gd.state === 'search' ? '?' : '';

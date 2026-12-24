@@ -3,8 +3,9 @@
 // Each enemy has a morale value. Seeing allies die, getting hurt or disarmed, or being left alone
 // against you lowers it. Below the breaking point an enemy gives up: with a Fear reputation they
 // are more likely to run (shouting the alarm), with a Mercy reputation more likely to
-// surrender. A stronger reputation either way makes them break sooner.
-import { breakGuard, isBroken, type AiWorld, type Guard } from './ai';
+// surrender. A stronger reputation either way makes them break sooner. One who has given up but is
+// not yet out of it may think better of it while nobody is watching him (secondThoughts).
+import { breakGuard, fightOn, goForGun, handsUp, isBroken, type AiWorld, type Guard } from './ai';
 import type { Rng } from './rng';
 
 export interface MoraleConfig {
@@ -22,6 +23,15 @@ export interface MoraleConfig {
   surrenderPerScale: number; // added per point of scale (Mercy positive)
   minChance: number;
   maxChance: number;
+  rally: RallyConfig;
+}
+
+/** Second thoughts (secondThoughts). */
+export interface RallyConfig {
+  after: number; // s with nobody watching before someone with his hands up thinks about his gun
+  perSecond: number; // then, the chance each second that he goes for it
+  fleeChance: number; // the chance that someone backing off, with nobody watching, fights on instead of running
+  margin: number; // he comes back this far above his breaking point: it takes a fresh shock to break him
 }
 
 /**
@@ -58,6 +68,54 @@ export function shakeMorale(
   const how = rng.next() < surrenderChance(scale, cfg) * (g.type.nerve?.surrenderMul ?? 1) ? 'surrender' : 'flee';
   breakGuard(g, how, world);
   return how;
+}
+
+/**
+ * Second thoughts. Someone who has given up but is not yet out of it may change his mind while no
+ * player has eyes on him (`watched`, asked only when it matters):
+ * - hands up but not tied: after `rally.after` s unwatched, each second a `rally.perSecond` chance
+ *   that he goes back for the gun he dropped ('rearm'). Seen before he has it, his hands go back up
+ *   ('caught').
+ * - backing off and not yet turned to run (`backOff` s, CONFIG.ai.flee): as he would turn, a
+ *   `rally.fleeChance` chance that he stands his ground and fights on ('fight'), or goes back for
+ *   his gun first if it is not in his hands ('rearm').
+ * Call once a frame per guard, before updateGuard.
+ */
+export function secondThoughts(
+  g: Guard,
+  watched: () => boolean,
+  dt: number,
+  scale: number,
+  cfg: MoraleConfig,
+  backOff: number,
+  rng: Rng,
+): 'rearm' | 'fight' | 'caught' | null {
+  if (!g.char.alive || g.char.downFor > 0) return null;
+  const r = cfg.rally;
+  const steady = () => (g.morale = Math.max(g.morale, Math.min(100, breakingPoint(scale, cfg, g.type.nerve) + r.margin)));
+  if (g.state === 'surrender') {
+    g.unwatched = watched() ? 0 : g.unwatched + dt;
+    if (g.unwatched < r.after || !g.weaponAt || rng.next() >= r.perSecond * dt) return null;
+    steady();
+    goForGun(g);
+    return 'rearm';
+  }
+  if (g.state === 'rearm') {
+    if (!watched()) return null;
+    handsUp(g);
+    return 'caught';
+  }
+  // The moment a guard backing off would turn his back and run (not a dog: it never backs off).
+  if (g.state !== 'flee' || g.type.melee || !g.lastKnown || g.stateTime >= backOff || g.stateTime + dt < backOff) return null;
+  if (!g.char.armed && !g.weaponAt) return null; // nothing to fight with
+  if (watched() || rng.next() >= r.fleeChance) return null;
+  steady();
+  if (g.char.armed) {
+    fightOn(g);
+    return 'fight';
+  }
+  goForGun(g);
+  return 'rearm';
 }
 
 // ---------------------------------------------------------------- the scale
