@@ -106,7 +106,8 @@ import { ROLES } from '../data/specialists';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
-import { ART_KEYS, ART_RES } from '../art3d';
+import { ART_KEYS, ART_RES, thingFrame } from '../art3d';
+import type { ThingName } from '../art3d/things';
 import { GUN_SPRITES } from '../art3d/world';
 import { CIVILIAN_LOOKS, LOOK_ROW, LOOKS } from '../data/looks';
 import { DogFigure, HumanFigure, type Act, type AnyFigure, type FigurePose, type Hold } from '../render3d/figure';
@@ -116,6 +117,7 @@ import { Door3D, follow3D } from '../render3d/things';
 import { droppedGunGeom } from '../render3d/items';
 import { applyGrade, artReady, fillFan, levelColor, LightMap, prepareArt, type GradeSettings, type LiveLights, type StaticLight } from '../ui/look';
 import { hideFromCameras, hudCamera, RES } from '../ui/resolution';
+import { drop, footShadow, muzzleStar, pool, scorch } from '../ui/marks';
 import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
 import { ARMOR_ZONES } from '../data/armor';
@@ -176,7 +178,7 @@ interface Grenade {
   kind: 'frag' | 'flash' | 'breach';
   pos: Vec2; // where it lands
   fuse: number; // s left
-  view: Phaser.GameObjects.Arc;
+  view: Phaser.GameObjects.Arc | Phaser.GameObjects.Image;
   thrower: Character;
   door?: DoorView; // a door charge: the door it is set on
   side?: number; // and which side of it (+1 or -1 along the door's normal) it was set from
@@ -249,7 +251,7 @@ interface HostageView {
 /** Destroy missions: the equipment, then a planted charge counting down. */
 interface EquipmentView {
   pos: Vec2;
-  view: Phaser.GameObjects.Rectangle;
+  view: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image;
   fuse: number | null; // s left once planted
   fuseText: Phaser.GameObjects.Text;
 }
@@ -287,6 +289,7 @@ interface DoorView {
   blown: boolean; // blown off its hinges by a door charge: open for good
   lockHp?: number; // what is left of a padlock that has been shot (CONFIG.doors.lock.hp when fresh)
   told?: boolean; // a security door has said once that bullets will not open it
+  lockView?: Phaser.GameObjects.Image; // its padlock or keypad, while it has one
 }
 
 /** Doors draw with the walls: above the fog, so a closed door reads as a door and not fogged floor. */
@@ -371,7 +374,7 @@ export class GameScene extends Phaser.Scene {
   protected netLooks = new Map<Character, string>(); // guest: how each body was last drawn
   protected netGuns = new Map<PlayerSlot, Partial<Record<WeaponSlot, PlayerGun>>>(); // guest: guns as made
   protected netDrops = new Map<number, DroppedWeapon>(); // guest
-  protected netGrenades = new Map<number, Phaser.GameObjects.Arc>(); // guest
+  protected netGrenades = new Map<number, Grenade['view']>(); // guest
   protected netHold = new Map<PlayerSlot, number>(); // guest: each player's hold-to-use time
   protected dropSeq = 0;
   protected grenadeSeq = 0;
@@ -763,7 +766,7 @@ export class GameScene extends Phaser.Scene {
   protected laserGfx!: Phaser.GameObjects.Graphics; // marksmen's lasers, over the fog
   protected camGfx!: Phaser.GameObjects.Graphics; // security cameras and their cones
   protected cams: SecurityCamera[] = [];
-  protected consoleView: Phaser.GameObjects.Container | null = null;
+  protected consoleView: Phaser.GameObjects.Container | Phaser.GameObjects.Image | null = null;
   protected keycard = false; // the team has the keycard to the security door
   protected keycardCarrier: EnemyView | null = null;
   protected keycardBadge: Phaser.GameObjects.Rectangle | null = null;
@@ -1327,7 +1330,7 @@ export class GameScene extends Phaser.Scene {
       case 'intel': {
         const item = type.item!;
         const glint = this.add.circle(0, 0, 12, 0xffffff, 0).setStrokeStyle(1, 0xffffff, 0.6);
-        const thing = this.add.rectangle(0, 0, 12, 9, item.color).setStrokeStyle(1, 0x000000, 0.8);
+        const thing = this.thing(item.art, 0, 0, 0) ?? this.add.rectangle(0, 0, 12, 9, item.color).setStrokeStyle(1, 0x000000, 0.8);
         this.intelView = this.add.container(at.x, at.y, [glint, thing]).setDepth(3);
         this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1200 });
         break;
@@ -1339,10 +1342,12 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'destroy': {
-        const view = this.add
-          .rectangle(at.x, at.y, 22, 22, CONFIG.colors.equipment)
-          .setStrokeStyle(2, 0x0b2e2f)
-          .setDepth(3);
+        const view =
+          this.thing('machine', at.x, at.y, 3) ??
+          this.add
+            .rectangle(at.x, at.y, 22, 22, CONFIG.colors.equipment)
+            .setStrokeStyle(2, 0x0b2e2f)
+            .setDepth(3);
         const fuseText = this.add
           .text(at.x, at.y - 22, '', { fontFamily: 'monospace', fontSize: '14px', color: '#ff5555', stroke: '#000000', strokeThickness: 4 })
           .setOrigin(0.5)
@@ -1368,6 +1373,20 @@ export class GameScene extends Phaser.Scene {
         break;
       }
     }
+  }
+
+  /** One of the modelled mission things (art3d/things.ts) as an image, or null without the art. */
+  protected thing(name: ThingName, x: number, y: number, depth: number, rot = 0): Phaser.GameObjects.Image | null {
+    if (!this.textures.exists(ART_KEYS.things)) return null;
+    return this.add.image(x, y, ART_KEYS.things, thingFrame(name)).setScale(1 / ART_RES).setRotation(rot).setDepth(depth);
+  }
+
+  /** The turn that puts the back of something at `p` (built facing down the screen) to the wall beside it. */
+  protected backToWall(p: Vec2): number {
+    const ts = CONFIG.tileSize;
+    const wall = (dx: number, dy: number) => this.room.walls.some((w) => p.x + dx * ts >= w.x && p.x + dx * ts < w.x + w.w && p.y + dy * ts >= w.y && p.y + dy * ts < w.y + w.h);
+    for (const [dx, dy, a] of [[0, -1, 0], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, Math.PI]]) if (wall(dx, dy)) return a;
+    return 0;
   }
 
   protected updateBlockers(): void {
@@ -1628,6 +1647,8 @@ export class GameScene extends Phaser.Scene {
     this.cams = this.room.cameras.map((c, i) => makeCamera(`cam${i}`, c.pos, c.facing, phase.range(0, cc.period)));
     const at = this.room.console;
     if (!at || !this.cams.length) return;
+    this.consoleView = this.thing('camera-desk', at.x, at.y, 4.5, this.backToWall(at));
+    if (this.consoleView) return;
     const ts = CONFIG.tileSize;
     const desk = this.add.rectangle(0, 0, ts * 0.8, ts * 0.5, CONFIG.colors.cameraConsole).setStrokeStyle(1, 0x000000, 0.8);
     const screens = [-1, 1].map((s) => this.add.rectangle(s * ts * 0.18, -1, ts * 0.28, ts * 0.2, 0x9fe0ff).setStrokeStyle(1, 0x000000, 0.6));
@@ -1690,21 +1711,34 @@ export class GameScene extends Phaser.Scene {
         g.fillStyle(alarm || cam.awareness > 0 ? CONFIG.colors.cameraAlarm : CONFIG.colors.cameraCone, alarm ? 0.25 : 0.14 + cam.awareness * 0.12);
         g.fillPoints(poly, true);
       }
-      const { x, y } = cam.pos;
-      g.lineStyle(5, levelColor(CONFIG.colors.camera), 1);
-      g.lineBetween(x, y, x + Math.cos(cam.facing) * 8, y + Math.sin(cam.facing) * 8);
-      g.fillStyle(levelColor(CONFIG.colors.camera), 1);
-      g.lineStyle(1, 0x000000, 0.8);
-      g.fillCircle(x, y, 5);
-      g.strokeCircle(x, y, 5);
-      if (cam.state === 'dead') {
-        g.lineStyle(1.5, 0x9a9a9a, 1);
-        g.lineBetween(x - 3, y - 3, x + 3, y + 3);
-        g.lineBetween(x - 3, y + 3, x + 3, y - 3);
-      } else {
-        g.fillStyle(cam.state === 'looped' ? 0x5dff7a : 0xff3030, 1);
-        g.fillCircle(x, y, 1.8);
-      }
+      this.drawCameraBody(g, cam);
+    }
+  }
+
+  /** The camera itself: a bracket to the wall, a box body with a hood, the lens, its status light. */
+  protected drawCameraBody(g: Phaser.GameObjects.Graphics, cam: SecurityCamera): void {
+    const { x, y } = cam.pos;
+    const c = Math.cos(cam.facing);
+    const s = Math.sin(cam.facing);
+    /** A box from x0 to x1 along where it looks, `half` to each side. */
+    const box = (x0: number, x1: number, half: number, color: number) => {
+      const pts = [[x0, -half], [x1, -half], [x1, half], [x0, half]].map(([u, v]) => ({ x: x + u * c - v * s, y: y + u * s + v * c }));
+      g.fillStyle(color, 1).fillPoints(pts, true);
+      g.lineStyle(1.2, 0x0b0b0b, 1).strokePoints(pts, true);
+    };
+    g.fillStyle(0x0b0b0b, 1).fillCircle(x, y, 5.2);
+    g.fillStyle(levelColor(CONFIG.colors.camera), 1).fillCircle(x, y, 4);
+    box(-4.5, 7, 3.2, 0x8c8c8c);
+    box(7, 9.5, 2.3, 0x1c1c1c);
+    const lx = x - 1.5 * c;
+    const ly = y - 1.5 * s;
+    if (cam.state === 'dead') {
+      // Shot through: cracked across.
+      g.lineStyle(1.5, 0x0b0b0b, 1);
+      g.lineBetween(lx - 3, ly - 3, lx + 3, ly + 3);
+      g.lineBetween(lx - 3, ly + 3, lx + 3, ly - 3);
+    } else {
+      g.fillStyle(cam.state === 'looped' ? 0x5dff7a : 0xff3030, 1).fillCircle(lx, ly, 1.8);
     }
   }
 
@@ -1777,7 +1811,7 @@ export class GameScene extends Phaser.Scene {
 
   /** A dropped keycard: drawn over the fog so you can find it. */
   protected keycardView(pos: Vec2): Phaser.GameObjects.Container {
-    const card = this.add.rectangle(0, 0, 9, 6, CONFIG.colors.keycard).setStrokeStyle(1, 0x000000, 0.9);
+    const card = this.thing('keycard', 0, 0, 0) ?? this.add.rectangle(0, 0, 9, 6, CONFIG.colors.keycard).setStrokeStyle(1, 0x000000, 0.9);
     const glint = this.add.circle(0, 0, 9, 0xffffff, 0).setStrokeStyle(1, CONFIG.colors.keycard, 0.7);
     this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1100 });
     return this.add.container(pos.x, pos.y, [glint, card]).setDepth(7.7);
@@ -1805,7 +1839,9 @@ export class GameScene extends Phaser.Scene {
     const n = door.door.inVerticalWall ? { x: 1, y: 0 } : { x: 0, y: 1 };
     const side = Math.sign((o.x - c.x) * n.x + (o.y - c.y) * n.y) || 1;
     const at = { x: c.x + n.x * side * 5, y: c.y + n.y * side * 5 };
-    const view = this.add.circle(at.x, at.y, 4, 0xd04040).setStrokeStyle(1, 0x000000).setDepth(DOOR_DEPTH + 0.05);
+    const view =
+      this.thing('charge', at.x, at.y, DOOR_DEPTH + 0.05, door.door.inVerticalWall ? Math.PI / 2 : 0) ??
+      this.add.circle(at.x, at.y, 4, 0xd04040).setStrokeStyle(1, 0x000000).setDepth(DOOR_DEPTH + 0.05);
     this.tweens.add({ targets: view, alpha: 0.35, yoyo: true, repeat: -1, duration: 180 });
     this.grenades.push({ id: this.grenadeSeq++, from: at, kind: 'breach', pos: at, fuse: CONFIG.gadgets.breach.fuse, view, thrower: this.player, door, side });
     this.gadgetLeft--;
@@ -1851,9 +1887,13 @@ export class GameScene extends Phaser.Scene {
 
   /** A padlock on a locked door; a red plate and a keypad on a security door. */
   protected drawLock(d: DoorView): void {
-    if (d.open || d.lock === 'none') return;
+    d.lockView?.destroy();
+    d.lockView = undefined;
+    if (d.open || d.blown || d.lock === 'none') return;
     const g = d.gfx;
     const { x, y } = d.door.centre;
+    d.lockView = this.thing(d.lock === 'security' ? 'keypad' : 'padlock', x, y, DOOR_DEPTH + 0.01)?.setMask(this.wallMask);
+    if (d.lockView) return;
     g.lineStyle(1, 0x000000, 0.9);
     if (d.lock === 'security') {
       g.fillStyle(CONFIG.colors.securityDoor, 1);
@@ -3524,14 +3564,21 @@ export class GameScene extends Phaser.Scene {
     const at = { x: o.x + Math.cos(a) * reach, y: o.y + Math.sin(a) * reach };
     const fig = this.figures.get(this.player)?.fig;
     if (fig instanceof HumanFigure) fig.throw();
-    const view = this.add
-      .circle(o.x, o.y, 4, levelColor(kind === 'frag' ? 0x556b2f : 0xe0e0e0))
-      .setStrokeStyle(1, 0x000000)
-      .setDepth(6);
-    this.tweens.add({ targets: view, x: at.x, y: at.y, duration: (reach / (c.throwSpeed * ts)) * 1000, ease: 'Quad.easeOut' });
+    const view = this.grenadeView(kind, o, at);
     this.grenades.push({ id: this.grenadeSeq++, from: { ...o }, kind, pos: at, fuse: c[kind].fuse, view, thrower: this.player });
     this.gadgetLeft--;
     this.gadgetUsed++;
+  }
+
+  /** A grenade on its way from `from` to `to`, tumbling as it goes. */
+  protected grenadeView(kind: Grenade['kind'], from: Vec2, to: Vec2): Grenade['view'] {
+    const view =
+      this.thing(kind === 'breach' ? 'charge' : kind, from.x, from.y, 6) ??
+      this.add.circle(from.x, from.y, 4, levelColor(kind === 'frag' ? 0x556b2f : 0xe0e0e0)).setStrokeStyle(1, 0x000000).setDepth(6);
+    const reach = Math.hypot(to.x - from.x, to.y - from.y);
+    const duration = (reach / (CONFIG.gadgets.throwSpeed * CONFIG.tileSize)) * 1000;
+    this.tweens.add({ targets: view, x: to.x, y: to.y, rotation: kind === 'breach' ? 0 : (reach / CONFIG.tileSize) * 2.2, duration, ease: 'Quad.easeOut' });
+    return view;
   }
 
   /** A grenade goes off. Walls (and closed doors) shield whoever is behind them. */
@@ -3815,6 +3862,10 @@ export class GameScene extends Phaser.Scene {
 
   /** Closets: dark boxes against the wall where a body can be stashed. */
   protected drawHideSpots(): void {
+    if (this.textures.exists(ART_KEYS.things)) {
+      for (const s of this.hideSpots) this.thing('closet', s.x, s.y, 3, this.backToWall(s));
+      return;
+    }
     const g = this.add.graphics().setDepth(3);
     for (const s of this.hideSpots) {
       g.fillStyle(levelColor(0x2b2118), 0.95).fillRect(s.x - 9, s.y - 9, 18, 18);
@@ -5303,9 +5354,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const [id, kind, fx, fy, tx, ty] of s.grenades) {
       if (this.netGrenades.has(id)) continue;
-      const v = this.add.circle(fx, fy, 4, levelColor(kind === 'frag' ? 0x556b2f : 0xe0e0e0)).setStrokeStyle(1, 0x000000).setDepth(6);
-      const reach = Math.hypot(tx - fx, ty - fy);
-      this.tweens.add({ targets: v, x: tx, y: ty, duration: (reach / (CONFIG.gadgets.throwSpeed * CONFIG.tileSize)) * 1000, ease: 'Quad.easeOut' });
+      const v = this.grenadeView(kind as Grenade['kind'], { x: fx, y: fy }, { x: tx, y: ty });
       this.netGrenades.set(id, v);
     }
     const m = this.mission;
@@ -5514,8 +5563,10 @@ export class GameScene extends Phaser.Scene {
     this.drawFadeCircle(x, y, r, color, alpha, scale, ms);
   }
   protected drawFadeCircle(x: number, y: number, r: number, color: number, alpha: number, scale: number, ms: number): void {
-    const o = this.add.circle(x, y, r, color, alpha).setDepth(7);
-    this.tweens.add({ targets: o, alpha: 0, scale, duration: ms, onComplete: () => o.destroy() });
+    const parts = [this.add.circle(x, y, r, color, alpha).setDepth(7)];
+    // A blast is hotter in the middle, and its heart dies first.
+    if (r >= CONFIG.tileSize * 0.75) parts.push(this.add.circle(x, y, r * 0.6, 0xffffff, alpha * 0.45).setDepth(7));
+    parts.forEach((o, i) => this.tweens.add({ targets: o, alpha: 0, scale, duration: i ? ms * 0.6 : ms, onComplete: () => o.destroy() }));
   }
 
   protected muzzleFlash(x: number, y: number, size: number): void {
@@ -5523,7 +5574,8 @@ export class GameScene extends Phaser.Scene {
     this.drawMuzzle(x, y, size);
   }
   protected drawMuzzle(x: number, y: number, size: number): void {
-    const flash = this.add.circle(x, y, size, 0xfff1a8, 0.9).setDepth(7);
+    const flash = this.add.graphics().setDepth(7);
+    muzzleStar(flash, x, y, size);
     this.time.delayedCall(CONFIG.feedback.muzzleFlashMs, () => flash.destroy());
   }
 
@@ -5540,8 +5592,7 @@ export class GameScene extends Phaser.Scene {
     this.drawStain(x, y, r, color, alpha);
   }
   protected drawStain(x: number, y: number, r: number, color: number, alpha: number): void {
-    this.stainGfx.fillStyle(color, alpha);
-    this.stainGfx.fillCircle(x, y, r);
+    scorch(this.stainGfx, x, y, r, color, alpha);
   }
 
   protected taserWire(a: Vec2, b: Vec2): void {
@@ -5565,19 +5616,21 @@ export class GameScene extends Phaser.Scene {
     switch (name) {
       case 'plant':
         if (!eq) return;
+        if (eq.view instanceof Phaser.GameObjects.Image) return void eq.view.setFrame(thingFrame('machine-armed'));
         eq.view.setStrokeStyle(3, 0xff3333);
         this.add.circle(eq.pos.x + 7, eq.pos.y - 7, 4, 0xff3333).setDepth(4);
         return;
       case 'detonate':
         if (!eq) return;
-        eq.view.setFillStyle(0x222222).setStrokeStyle(2, 0x000000);
         eq.fuseText.setText('');
+        if (eq.view instanceof Phaser.GameObjects.Image) return void eq.view.setFrame(thingFrame('machine-burnt'));
+        eq.view.setFillStyle(0x222222).setStrokeStyle(2, 0x000000);
         return;
       case 'bug':
-        this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(3);
+        if (!this.thing('bug', at.x, at.y, 3)) this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(3);
         return;
       case 'decoy': {
-        const dot = this.add.circle(at.x, at.y, 4, 0xffd34d).setDepth(4);
+        const dot = this.thing('decoy', at.x, at.y, 4) ?? this.add.circle(at.x, at.y, 4, 0xffd34d).setDepth(4);
         this.time.delayedCall(CONFIG.upgrades.decoy.delay * 1000, () => dot.destroy());
         return;
       }
@@ -5608,8 +5661,7 @@ export class GameScene extends Phaser.Scene {
     if (this.figureFor(c, g, palette)) return this.redrawFigure(c, g);
     const sorted = [...(c.zones?.defs ?? ZONES)].sort((a, b) => a.layer - b.layer);
     const dead = !c.alive;
-    g.fillStyle(0x000000, 0.3); // a soft shadow under everyone
-    g.fillCircle(1, 1, 14);
+    footShadow(g); // under everyone
     if (c.shield && !(c.shield.up && !dead)) this.drawShield(g, c.shield.arc, false); // let go of: on the floor beside them
     for (const z of sorted) {
       if (z.kind === 'head' && !dead && !c.zones && (c.armed || this.slotOf(c)?.meleeOut)) this.drawGun(g, c);
@@ -5631,8 +5683,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (c.shield && c.shield.up && !dead) this.drawShield(g, c.shield.arc, true);
     if (dead) {
-      this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
-      this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
+      pool(this.stainGfx, c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16, CONFIG.colors.blood, 0.6);
     }
   }
 
@@ -5760,13 +5811,9 @@ export class GameScene extends Phaser.Scene {
    */
   protected redrawFigure(c: Character, g: Phaser.GameObjects.Graphics): void {
     const dead = !c.alive;
-    if (!dead) {
-      g.fillStyle(0x000000, 0.3);
-      g.fillCircle(1, 1, 14);
-    }
+    if (!dead) footShadow(g);
     if (dead) {
-      this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
-      this.stainGfx.fillCircle(c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16);
+      pool(this.stainGfx, c.pos.x + this.rng.range(-3, 3), c.pos.y + this.rng.range(-3, 3), 16, CONFIG.colors.blood, 0.6);
     }
   }
 
@@ -5804,8 +5851,7 @@ export class GameScene extends Phaser.Scene {
     for (const c of this.allCharacters()) {
       if (!c.alive || c.wounds.bleed <= 0) continue;
       if (this.rng.next() < Math.min(1, c.wounds.bleed * 0.8 * dt)) {
-        this.stainGfx.fillStyle(CONFIG.colors.blood, 0.6);
-        this.stainGfx.fillCircle(c.pos.x + this.rng.range(-5, 5), c.pos.y + this.rng.range(-5, 5), this.rng.range(1, 2.5));
+        pool(this.stainGfx, c.pos.x + this.rng.range(-5, 5), c.pos.y + this.rng.range(-5, 5), this.rng.range(1, 2.5), CONFIG.colors.blood, 0.6);
       }
     }
   }
@@ -5902,9 +5948,8 @@ export class GameScene extends Phaser.Scene {
 
   protected splatter(p: Vec2, amount: number): void {
     this.rec(['sp', r1(p.x), r1(p.y), amount]);
-    this.stainGfx.fillStyle(CONFIG.colors.blood, 0.7);
     for (let i = 0; i < 3 * amount; i++) {
-      this.stainGfx.fillCircle(p.x + this.rng.range(-8, 8), p.y + this.rng.range(-8, 8), this.rng.range(1, 3));
+      drop(this.stainGfx, p.x, p.y, p.x + this.rng.range(-8, 8), p.y + this.rng.range(-8, 8), this.rng.range(1, 3), CONFIG.colors.blood, 0.7);
     }
   }
 

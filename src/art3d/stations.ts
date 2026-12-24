@@ -202,10 +202,11 @@ function hatch(m: Model, x0: number, y0: number, x1: number, y1: number, z: numb
 const pawn: Build = (m, w, h) => {
   const top = 60;
   const back = 13; // how far the wall comes in
-  m.box(-w / 2 + back / 2 - 2, 0, 0, back + 4, h + 8, top, 0.17);
-  hatch(m, -w / 2 - 2, -(h + 8) / 2, -w / 2 + back + 2, (h + 8) / 2, top + 0.05);
+  m.box(-w / 2 + back / 2, 0, 0, back, h, top, 0.17);
+  hatch(m, -w / 2, -h / 2, -w / 2 + back, h / 2, top + 0.05);
   m.part();
-  m.slab(-w / 2 + back - 1.1, 0, top + 0.1, 2.2, h + 8, 0.5); // the cap along its face
+  m.slab(-w / 2 + back - 1.7, 0, top + 0.1, 2.2, h, 0.5); // the cap along its face
+  m.slab(-w / 2 + 1.7, 0, top + 0.1, 2.2, h, 0.5); // and along the outside, like the wall it is in
   // The phone, on the wall at hand height.
   const px = -w / 2 + back + 3;
   m.part();
@@ -225,7 +226,7 @@ const door: Build = (m, w, h) => {
   const jamb = 5;
   for (const s of [-1, 1]) {
     m.part();
-    m.box(s * (w / 2 - jamb / 2), 0, 0, jamb, h + 8, top, 0.17);
+    m.box(s * (w / 2 - jamb / 2), 0, 0, jamb, h, top, 0.17);
   }
   m.part();
   m.box(0, 4, 0, w - jamb * 2, 5, 56, tint(0.5, HUE.timber));

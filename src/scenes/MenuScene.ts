@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { applyGrade } from '../ui/look';
 import { fitScreen, SOFTWARE_GL } from '../ui/resolution';
 import { CONFIG } from '../config';
+import { hash } from '../ui/worldArt';
 import { formatSeed, parseSeedString, randomSeedInfo } from '../logic/seed';
 import { openSeedPrompt } from '../ui/seedPrompt';
 import { abandonMission } from '../logic/run';
@@ -169,8 +170,8 @@ export class MenuScene extends Phaser.Scene {
     this.rows = this.items.map((item, i) => {
       const y = 164 + i * step;
       const box = uiBox(this, 'button', W / 2, y, 380, 44, CONFIG.look.ui.button).setInteractive({ useHandCursor: true });
-      const text = this.add.text(W / 2, y - 10, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
-      const detail = this.add.text(W / 2, y + 11, item.detail, { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
+      const text = this.add.text(W / 2, y - 11, item.label, { fontFamily: 'monospace', fontSize: '20px', color: '#d8dde6' }).setOrigin(0.5);
+      const detail = this.add.text(W / 2, y + 6, item.detail, { fontFamily: 'monospace', fontSize: '11px', color: '#7c8491' }).setOrigin(0.5);
       // Only real mouse movement selects, so a resting cursor does not fight the arrow keys.
       box.on('pointermove', () => this.selected !== i && this.select(i));
       box.on('pointerdown', () => {
@@ -512,20 +513,42 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /** A faint floor grid and a few wall blocks, so the title is not on a blank screen. */
+  /** The flat at night: bare floorboards, and street light falling through the blinds of two windows. */
   private drawBackdrop(): void {
     const { width: W, height: H } = CONFIG.view;
-    const ts = CONFIG.tileSize;
     const g = this.add.graphics();
-    g.fillStyle(CONFIG.colors.floor, 1);
-    g.fillRect(0, 0, W, H);
-    g.lineStyle(1, 0xffffff, 0.03);
-    for (let x = 0; x <= W; x += ts) g.lineBetween(x, 0, x, H);
-    for (let y = 0; y <= H; y += ts) g.lineBetween(0, y, W, y);
-    g.fillStyle(CONFIG.colors.wall, 0.25);
-    for (const [x, y, w, h] of [[0, 0, 30, 1], [0, 16, 30, 1], [0, 0, 1, 17], [29, 0, 1, 17], [8, 1, 1, 4], [21, 12, 1, 4]]) {
-      g.fillRect(x * ts, y * ts, w * ts, h * ts);
+    g.fillStyle(0x14161a, 1).fillRect(0, 0, W, H);
+    // Boards, each a shade of its own, with staggered joints.
+    const board = 30;
+    for (let r = 0; r * board < H; r++) {
+      const y = r * board;
+      g.fillStyle(0xffffff, 0.006 + hash('menu-board', r) * 0.02).fillRect(0, y, W, board);
+      g.fillStyle(0x000000, 0.4).fillRect(0, y, W, 1);
+      for (let x = hash('menu-joint', r) * 260; x < W; x += 210 + hash('menu-joint', r, Math.round(x)) * 170) g.fillRect(Math.round(x), y, 1, board);
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle(0x000000, 0.14).fillRect(hash('menu-grain', r, i) * W, y + 5 + i * 5, 50 + hash('menu-grain', i, r) * 150, 1);
+      }
     }
-    g.fillStyle(0x000000, 0.35);
-    g.fillRect(0, 0, W, H);
+    // The light: a slanted strip for each gap between the slats, soft at the edges.
+    const slats = 11;
+    const pitch = 38;
+    for (const x0 of [-70, 500]) {
+      for (let i = 0; i < slats; i++) {
+        const y = 40 + i * pitch;
+        const x = x0 + i * 15;
+        const fade = 1 - i / (slats + 3);
+        for (const [grow, a] of [[2.5, 0.02], [0, 0.035]]) {
+          g.fillStyle(0xcfd8e6, a * fade).fillPoints(
+            [
+              { x: x - grow, y: y - grow },
+              { x: x + 330 + grow, y: y + 78 - grow },
+              { x: x + 330 + grow, y: y + 96 + grow },
+              { x: x - grow, y: y + 18 + grow },
+            ],
+            true,
+          );
+        }
+      }
+    }
   }
 }

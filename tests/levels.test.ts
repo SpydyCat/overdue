@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
+import { FLOOR, FURNITURE } from '../src/data/art';
 import { LEVELS } from '../src/data/levels';
+import { STORY_ART, storyRoom } from '../src/data/storyArt';
 import { buildingFor, storyBuilding } from '../src/buildingFor';
 import { parsePlans, roomAt } from '../src/logic/plan';
 import { parseRoom } from '../src/logic/room';
@@ -12,6 +14,28 @@ const plans = parsePlans(LEVELS_MD);
 describe('story levels', () => {
   it('has a level for every plan in LEVELS.md, and a plan for every level', () => {
     expect(plans.map((p) => p.id).sort()).toEqual(LEVELS.map((l) => l.plan).sort());
+  });
+
+  it('dresses every level, with rooms its plan has and kinds of room there is art for', () => {
+    expect(Object.keys(STORY_ART).sort()).toEqual(LEVELS.map((l) => l.plan).sort());
+    for (const p of plans) {
+      const art = STORY_ART[p.id];
+      const [w, h] = [p.rows[0].length, p.rows.length];
+      for (const [digit, kind] of Object.entries(art.rooms)) {
+        expect(p.rows.some((r) => r.includes(digit)), `${p.id} room ${digit}`).toBe(true);
+        expect(FLOOR[kind], `${p.id} ${kind}`).toBeDefined();
+      }
+      if (art.rest) expect(FLOOR[art.rest], `${p.id} rest`).toBeDefined();
+      for (const [x, y, aw, ah, kind] of [...(art.areas ?? []), ...(art.pieces ?? [])]) {
+        expect(FURNITURE[kind], `${p.id} ${kind}`).toBeDefined();
+        expect(x >= 0 && y >= 0 && x + aw <= w && y + ah <= h, `${p.id} ${kind} at ${x},${y}`).toBe(true);
+      }
+      for (const [, , , , kind] of art.areas ?? []) expect(FLOOR[kind], `${p.id} ${kind}`).toBeDefined();
+      // Every odd piece is laid over furniture on the plan.
+      for (const [x, y, aw, ah, kind] of art.pieces ?? []) expect(p.rows.slice(y, y + ah).some((r) => r.slice(x, x + aw).includes('=')), `${p.id} ${kind} at ${x},${y}`).toBe(true);
+    }
+    expect(storyRoom(STORY_ART.job4, '3', 30, 11)).toBe('restroom');
+    expect(storyRoom(STORY_ART.job4, '3', 35, 16)).toBe('motel-room');
   });
 
   for (const spec of LEVELS) {

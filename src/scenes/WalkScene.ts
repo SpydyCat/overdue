@@ -15,7 +15,8 @@ import { parsePlace, stationInReach, type PlaceMap, type Station, type StationDe
 import { artReady, prepareArt } from '../ui/look';
 import { preloadUi } from '../ui/uiKit';
 import { hudCamera, RES } from '../ui/resolution';
-import { hash, tileGid, worldLayer, worldTilemap } from '../ui/worldArt';
+import { footShadow } from '../ui/marks';
+import { hash, pieceTurn, tileGid, wallCorners, wallSides, worldLayer, worldTilemap } from '../ui/worldArt';
 import { LOOKS } from '../data/looks';
 import { HumanFigure, STILL } from '../render3d/figure';
 import { Stage3D, stageAvailable } from '../render3d/stage';
@@ -120,6 +121,7 @@ export abstract class WalkScene extends Phaser.Scene {
       return { s, frame, prop, model, label };
     });
     world?.finish();
+    world?.shadows(mw, mh, 1, CONFIG.look.shadow.alpha);
 
     // You.
     const at = spawn ?? map.spawn;
@@ -133,7 +135,7 @@ export abstract class WalkScene extends Phaser.Scene {
     drawPerson(g, CONFIG.colors.player);
     this.you = this.add.container(at.x, at.y, [g]).setDepth(6);
     this.youFigure = this.stage ? new HumanFigure(this.stage, LOOKS[0]) : null;
-    if (this.youFigure) g.clear().fillStyle(0x000000, 0.3).fillCircle(1, 1, 14); // just the shadow under the model
+    if (this.youFigure) footShadow(g.clear()); // just the shadow under the model
 
     // Camera: the map in the middle, below the status bar; follows you if the map is wider than the screen.
     const { width: W, height: H } = CONFIG.view;
@@ -266,8 +268,9 @@ export abstract class WalkScene extends Phaser.Scene {
     const top = worldLayer(tm, 'top', tileset).setDepth(2);
     const pick = (list: TileRef[], x: number, y: number) => list[Math.floor(hash(id, x, y) * list.length) % list.length];
     const isWall = (x: number, y: number) => x >= 0 && y >= 0 && x < map.cols && y < map.rows && map.kind(x, y) === 'wall';
-    const shadows = this.add.graphics().setDepth(1);
-    shadows.fillStyle(0x000000, 0.35);
+    const isOpen = (x: number, y: number) => x >= 0 && y >= 0 && x < map.cols && y < map.rows && map.kind(x, y) === 'floor';
+    const shadows = world ? null : this.add.graphics().setDepth(1); // the 3D view casts its own
+    shadows?.fillStyle(0x000000, 0.35);
     for (let y = 0; y < map.rows; y++) {
       for (let x = 0; x < map.cols; x++) {
         const k = map.kind(x, y);
@@ -276,16 +279,13 @@ export abstract class WalkScene extends Phaser.Scene {
         const t = floor.putTileAt(gid(pick(under, x, y)), x, y);
         if (under === look.ground && look.groundTint !== undefined) t.tint = look.groundTint;
         const ref = k === 'wall' ? (look.wall.length ? pick(look.wall, x, y) : null) : k === 'furniture' ? (look.furniture ? pick(look.furniture, x, y) : null) : k === 'scenery' && look.scenery ? pick(look.scenery, x, y) : null;
-        const n = isWall(x, y - 1);
-        const e = isWall(x + 1, y);
-        const s = isWall(x, y + 1);
-        const w = isWall(x - 1, y);
+        const sides = wallSides(isWall, x, y);
         if (world) {
-          if (ref) world.tile(ref, x, y);
-          else if (k === 'wall') world.wall(x, y, (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0));
+          if (ref) world.tile(ref, x, y, pieceTurn(ref, x, y, hash(id, 50021, x, y), isOpen));
+          else if (k === 'wall') world.wall(x, y, sides, wallCorners(isWall, x, y));
         } else if (ref) top.putTileAt(gid(ref), x, y);
-        else if (k === 'wall') top.putTileAt(gid(wallTile(n, e, s, w)), x, y);
-        if (k === 'wall' || k === 'furniture' || k === 'scenery' || k === 'station') shadows.fillRect(x * ts + 5, y * ts + 7, ts, ts);
+        else if (k === 'wall') top.putTileAt(gid(wallTile(!!(sides & 1), !!(sides & 2), !!(sides & 4), !!(sides & 8))), x, y);
+        if (k === 'wall' || k === 'furniture' || k === 'scenery' || k === 'station') shadows?.fillRect(x * ts + 5, y * ts + 7, ts, ts);
       }
     }
   }
@@ -294,7 +294,7 @@ export abstract class WalkScene extends Phaser.Scene {
 /** A person seen from above, facing +x, from the body zones (the same shapes as in a mission). */
 export function drawPerson(g: Phaser.GameObjects.Graphics, palette: { chest: number; stomach: number; arm: number; leg: number; head: number }): void {
   g.clear();
-  g.fillStyle(0x000000, 0.3).fillCircle(1, 1, 14);
+  footShadow(g);
   for (const z of [...ZONES].sort((a, b) => a.layer - b.layer)) {
     g.fillStyle(palette[z.kind as keyof typeof palette] ?? 0x888888, 1);
     g.lineStyle(1, 0x000000, 0.5);

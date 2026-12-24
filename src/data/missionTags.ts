@@ -17,7 +17,7 @@ export interface MissionTypeData {
   name: string;
   kind: MissionKind;
   /** Intel missions: what the player has been sent to find. */
-  item?: { name: string; color: number };
+  item?: { name: string; art: 'documents' | 'hard-drive' | 'laptop'; color: number }; // art: its model (art3d/things.ts); color: without the art
 }
 
 /**
@@ -26,9 +26,9 @@ export interface MissionTypeData {
  */
 export const MISSION_TYPES = {
   RSCU: { name: 'Rescue', kind: 'rescue' },
-  NTLA: { name: 'Intel: hard drive', kind: 'intel', item: { name: 'Hard drive', color: 0x9aa5b1 } },
-  NTLB: { name: 'Intel: documents', kind: 'intel', item: { name: 'Documents', color: 0xf5f0e1 } },
-  NTLC: { name: 'Intel: laptop', kind: 'intel', item: { name: 'Laptop', color: 0x4a5568 } },
+  NTLA: { name: 'Intel: hard drive', kind: 'intel', item: { name: 'Hard drive', art: 'hard-drive', color: 0x9aa5b1 } },
+  NTLB: { name: 'Intel: documents', kind: 'intel', item: { name: 'Documents', art: 'documents', color: 0xf5f0e1 } },
+  NTLC: { name: 'Intel: laptop', kind: 'intel', item: { name: 'Laptop', art: 'laptop', color: 0x4a5568 } },
   SSNT: { name: 'Assassinate', kind: 'assassinate' },
   DSTYR: { name: 'Destroy', kind: 'destroy' },
   WPOT: { name: 'Wipe out', kind: 'wipeout' },

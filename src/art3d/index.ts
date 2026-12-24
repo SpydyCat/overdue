@@ -3,14 +3,17 @@
 import Phaser from 'phaser';
 import { stationCell } from './stations';
 import { ToonRenderer } from './toon';
+import { THINGS, thingCells, type ThingName } from './things';
+import { stageAvailable } from '../render3d/stage';
 import { RES } from '../ui/resolution';
-import { CAR_SPRITES, GUN_SPRITES, TILE, WORLD_TILES, carCells, doorCell, gunCells, worldCells } from './world';
+import { CAR_SPRITES, FLAT_TILES, GUN_SPRITES, TILE, WORLD_TILES, carCells, doorCell, gunCells, worldCells } from './world';
 
 export const ART_KEYS = {
   world: 'toon-world',
   cars: 'toon-cars',
   door: 'toon-door',
   guns: 'toon-guns',
+  things: 'toon-things',
 } as const;
 /** Tiles across the world sheet. */
 export const WORLD_COLS = 16;
@@ -23,29 +26,39 @@ interface Sheet {
   frameH: number;
 }
 
-let sheets: Record<keyof typeof ART_KEYS, Sheet> | null = null;
+type Sheets = Partial<Record<keyof typeof ART_KEYS, Sheet>>;
+let sheets: Sheets | null = null;
+
+/** A thing's frame on the things sheet. */
+export const thingFrame = (name: ThingName): number => THINGS.indexOf(name);
 
 /** Render every sheet (once per page). */
-export function makeArt(): Record<keyof typeof ART_KEYS, Sheet> {
+export function makeArt(): Sheets {
   if (sheets) return sheets;
   const t0 = performance.now();
   const r = new ToonRenderer();
   try {
-    // People are only ever live 3D models (render3d). These sheets are the floors, plus the walls,
-    // furniture, cars, doors and dropped guns for when the live view cannot run.
+    // People are only ever live 3D models (render3d), and so are the walls, furniture, cars, doors and
+    // dropped guns, so all that is needed of those sheets is the flat tiles. Where the live view cannot
+    // run (no WebGL2) the rest is made too.
     // At the screen's resolution: ART_RES pixels per game px (images from them are scaled down by it).
     const res = ART_RES;
     const px = (n: number) => Math.round(n * res);
+    const all = !stageAvailable();
+    const cells = worldCells();
     sheets = {
-      world: { canvas: r.sheet(worldCells(), TILE, TILE, WORLD_COLS, res), frameW: px(TILE), frameH: px(TILE) },
-      cars: { canvas: r.sheet(carCells(), TILE, TILE * 2, CAR_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE * 2) },
-      door: { canvas: r.sheet([doorCell()], 8, TILE, 1, res), frameW: px(8), frameH: px(TILE) },
-      guns: { canvas: r.sheet(gunCells(), TILE, TILE, GUN_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE) },
+      world: { canvas: r.sheet(all ? cells : cells.slice(0, FLAT_TILES), TILE, TILE, WORLD_COLS, res), frameW: px(TILE), frameH: px(TILE) },
+      things: { canvas: r.sheet(thingCells(), TILE, TILE, THINGS.length, res), frameW: px(TILE), frameH: px(TILE) },
     };
+    if (all) {
+      sheets.cars = { canvas: r.sheet(carCells(), TILE, TILE * 2, CAR_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE * 2) };
+      sheets.door = { canvas: r.sheet([doorCell()], 8, TILE, 1, res), frameW: px(8), frameH: px(TILE) };
+      sheets.guns = { canvas: r.sheet(gunCells(), TILE, TILE, GUN_SPRITES.length, res), frameW: px(TILE), frameH: px(TILE) };
+    }
   } finally {
     r.dispose();
   }
-  console.info(`art: ${Math.round(performance.now() - t0)} ms, ${WORLD_TILES.length} world tiles`);
+  console.info(`art: ${Math.round(performance.now() - t0)} ms, ${stageAvailable() ? FLAT_TILES : WORLD_TILES.length} world tiles`);
   return sheets;
 }
 

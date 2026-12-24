@@ -91,20 +91,20 @@ Dogs use their own layout (`dogZones` in `src/config.ts`), nose to the right, in
 
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Security camera | Room corners, Easy and up | A dark circle with a stub for the lens, a red light (green when looped, a grey X when shot out), drawn by `GameScene.drawCameras` | A small wall-mounted dome or box camera seen from above, about 12 px, with three states: working (red light), looped (green light), broken (cracked, sparking) |
+| Security camera | Room corners, Easy and up | **In.** Modelled in `src/art3d/things.ts`: a small box camera on its bracket; the light still shows working, looped and shot out | A small wall-mounted dome or box camera seen from above, about 12 px, with three states: working (red light), looped (green light), broken (cracked, sparking) |
 | Camera cone | In front of each working camera | A pale blue triangle, red while it notices you | Fine as it is |
-| Camera console | Against a wall in a security room | A blue desk with two light blue screens | A top-down desk with two or three monitors showing camera feeds, about 26 x 16 px |
+| Camera console | Against a wall in a security room | **In.** Modelled in `src/art3d/things.ts`, back to the wall beside it | A top-down desk with two or three monitors showing camera feeds, about 26 x 16 px |
 
 ## Breaching (U4)
 
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Padlock on a locked door | The middle of a locked door | A small yellow padlock shape, drawn by `GameScene.drawLock` | A tiny padlock or a lock plate seen from above, about 8 px, readable over the door plank |
+| Padlock on a locked door | The middle of a locked door | **In.** Modelled in `src/art3d/things.ts` | A tiny padlock or a lock plate seen from above, about 8 px, readable over the door plank |
 | A padlock shot off | On the floor by the door, once a lock is shot off | Nothing: the padlock just disappears, with sparks and "LOCK SHOT OFF" | A broken padlock lying on the floor beside the door, about 6 px, and a small spark burst for each hit |
-| Security door | Every door into the objective room, on some jobs | The normal door plank tinted red, with a red plate and a cyan keypad stripe | A heavy steel door plank (32 x 6 px closed, lying along the wall when open) with a card reader |
-| Keycard | On its carrier (a badge) and on the floor once dropped | A cyan rectangle, with a pulsing ring on the floor | A small access card, about 9 x 6 px, with a clip; a soft glint for the floor version |
-| Door charge | Stuck to a door until it blows | A blinking red dot | A small rectangular charge with a blinking LED, about 8 x 5 px |
-| Blown door | The doorway after a charge | A scorch mark and four brown splinters | Splintered door fragments and a scorch decal for a 32 px doorway |
+| Security door | Every door into the objective room, on some jobs | The door plank tinted red, with a modelled keypad on it | A heavy steel door plank (32 x 6 px closed, lying along the wall when open) with a card reader |
+| Keycard | On its carrier (a badge) and on the floor once dropped | **In.** Modelled in `src/art3d/things.ts`, with the pulsing ring on the floor | A small access card, about 9 x 6 px, with a clip; a soft glint for the floor version |
+| Door charge | Stuck to a door until it blows | **In.** Modelled in `src/art3d/things.ts` | A small rectangular charge with a blinking LED, about 8 x 5 px |
+| Blown door | The doorway after a charge | A soft-edged scorch mark (`src/ui/marks.ts`) and four brown splinters | Splintered door fragments and a scorch decal for a 32 px doorway |
 | Door charge icon | Gadget lists in the workbench and the HUD | Text only, like every gadget (see Gadget icons under U8) | Part of one gadget icon set |
 
 ## New maps (U5)
@@ -113,25 +113,25 @@ The hospital, casino and docks reuse the office and warehouse tile sheet. The fl
 
 | What | Rooms | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Hospital beds | Ward | Office desk pairs (`d:229`/`d:230`) | A top-down hospital bed, 32 x 64 px (two tiles), white sheets, a rail, optionally a patient shape |
-| Operating table and machines | Operating theatre | Filing cabinets (`d:223`/`d:224`) | An operating table under a lamp (3 x 3 tiles), trolleys and monitor stands, one tile each |
-| Pharmacy shelves and counter | Pharmacy | The office shelf tiles | Medicine shelves with boxes and bottles, and a long pharmacy counter |
-| Morgue drawers and slabs | Morgue | A filing cabinet | A wall of steel cold-storage drawers (one tile per drawer face) and a steel autopsy slab |
-| Waiting room chairs | Waiting room | Office chairs | Rows of joined plastic waiting chairs, a small table with magazines |
-| Nurses' station | Nurses' station | Office desks | A curved reception counter with a computer and files |
-| Gurneys | Hospital corridor | A filing cabinet and a chair | A gurney or wheelchair parked against the wall |
-| Hospital floors | All hospital rooms | The bathroom tile and the steel plate | Pale vinyl or linoleum for wards and corridors, green or white tile for the theatre and morgue |
-| Gaming tables | Gaming floor | Office desk pairs | Green felt card tables (blackjack, poker) and a roulette or craps table, 32 x 64 px each |
-| Slot machines | Slots | Filing cabinets | A slot machine seen from above with a lit screen, one tile, in two or three colours so rows don't look cloned |
-| Cashier cage | Cashier cage | Office desks on wood | A counter with a barred window and stacks of chips; a cage-mesh wall tile would help |
-| Vault strongboxes | Vault | The office shelf tiles on steel plate | Deposit-box walls, cash pallets, a vault door decal |
-| Monitor wall | Camera room | Office desks | A desk with a bank of CCTV monitors |
-| Casino carpet | Gaming floor, slots, camera room | The office carpet | A loud patterned casino carpet (red or purple with gold) |
-| Shipping containers | Container yard | Warehouse crates | Shipping containers seen from above, 2 x 1 or 3 x 1 tiles, in three or four faded colours with corrugated roofs |
-| Boats | Boat shed | Warehouse crates on wood | A small boat on a trailer or on blocks, 2 x 1 tiles, plus rope coils and fuel drums |
-| Nets and buoys | Net store | Warehouse crates | Piles of fishing nets, buoys, lobster pots |
-| Customs fencing | Customs cage | Warehouse crates | Chain-link cage panels and inspection tables with open cases |
-| Dock floors | Container yard, net store, customs cage | Plain concrete | Weathered tarmac with painted bay lines; wet wooden planks for the boat shed |
+| Hospital beds | Ward | **In.** Modelled in `src/art3d/world.ts` | A top-down hospital bed, 32 x 64 px (two tiles), white sheets, a rail, optionally a patient shape |
+| Operating table and machines | Operating theatre | **In.** Modelled in `src/art3d/world.ts`: table, trolley, vitals monitor | An operating table under a lamp (3 x 3 tiles), trolleys and monitor stands, one tile each |
+| Pharmacy shelves and counter | Pharmacy | **In.** The shelves are modelled in `src/art3d/world.ts`; there is no long counter yet | Medicine shelves with boxes and bottles, and a long pharmacy counter |
+| Morgue drawers and slabs | Morgue | **In.** Modelled in `src/art3d/world.ts` | A wall of steel cold-storage drawers (one tile per drawer face) and a steel autopsy slab |
+| Waiting room chairs | Waiting room | **In.** Modelled in `src/art3d/world.ts` | Rows of joined plastic waiting chairs, a small table with magazines |
+| Nurses' station | Nurses' station | Office desks, terminals and cabinets | A curved reception counter with a computer and files |
+| Gurneys | Hospital corridor | **In.** Modelled in `src/art3d/world.ts` | A gurney or wheelchair parked against the wall |
+| Hospital floors | All hospital rooms | **In.** Pale vinyl in the wards and corridors, tile in the theatre and morgue | Pale vinyl or linoleum for wards and corridors, green or white tile for the theatre and morgue |
+| Gaming tables | Gaming floor | **In.** Modelled in `src/art3d/world.ts`: card tables and roulette | Green felt card tables (blackjack, poker) and a roulette or craps table, 32 x 64 px each |
+| Slot machines | Slots | **In.** Modelled in `src/art3d/world.ts`, three kinds | A slot machine seen from above with a lit screen, one tile, in two or three colours so rows don't look cloned |
+| Cashier cage | Cashier cage | **In.** Tills on wood, modelled in `src/art3d/world.ts`; there is no barred window yet | A counter with a barred window and stacks of chips; a cage-mesh wall tile would help |
+| Vault strongboxes | Vault | **In.** Modelled in `src/art3d/world.ts`: deposit boxes, safes, cash pallets | Deposit-box walls, cash pallets, a vault door decal |
+| Monitor wall | Camera room | **In.** Modelled in `src/art3d/world.ts` | A desk with a bank of CCTV monitors |
+| Casino carpet | Gaming floor, slots, camera room | **In.** A patterned lozenge carpet, grey like every floor | A loud patterned casino carpet (red or purple with gold) |
+| Shipping containers | Container yard | **In.** Modelled in `src/art3d/world.ts`, two kinds, also in the story's rail yard and Pier 4 | Shipping containers seen from above, 2 x 1 or 3 x 1 tiles, in three or four faded colours with corrugated roofs |
+| Boats | Boat shed | **In.** Modelled in `src/art3d/world.ts` | A small boat on a trailer or on blocks, 2 x 1 tiles, plus rope coils and fuel drums |
+| Nets and buoys | Net store | **In.** Modelled in `src/art3d/world.ts` | Piles of fishing nets, buoys, lobster pots |
+| Customs fencing | Customs cage | Inspection tables and crates; there are no cage panels yet | Chain-link cage panels and inspection tables with open cases |
+| Dock floors | Container yard, net store, customs cage | **In.** Tarmac in the yard, planks in the boat shed and net store | Weathered tarmac with painted bay lines; wet wooden planks for the boat shed |
 | Harbour office | Harbour office | Office desks on wood | Desks with charts and radios; fine to keep the office desks if the rest is replaced |
 
 ## Rivals (U6)
@@ -167,14 +167,14 @@ Because the layers are separate, one set of walk frames, arm sets and poses can 
 
 | What | Where it shows | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Intel | Intel jobs: the item to take | A 12 x 9 px rectangle with a glint ring | A folder, a laptop or a hard drive seen from above |
-| Equipment to destroy | Destroy jobs | A teal 22 x 22 px square, with the fuse as text | A server rack, a generator or a crate of product, about one tile, with a burnt version after |
+| Intel | Intel jobs: the item to take | **In.** Modelled in `src/art3d/things.ts`: documents, a hard drive or a laptop | A folder, a laptop or a hard drive seen from above |
+| Equipment to destroy | Destroy jobs | **In.** Modelled in `src/art3d/things.ts`: a machine, the same with a charge on it, and burnt out | A server rack, a generator or a crate of product, about one tile, with a burnt version after |
 | Plant spot | Plant jobs | A blue ring on the floor | A small marker decal, and the planted bug or package |
 | Exit pad | Every mission | A green rectangle with the word "EXTRACT" | A painted floor marking or a van's back doors at the yard's edge |
 | Start square | Every mission | A faint blue square | Fine as it is, or the same van |
-| Closets (hide spots) | Inside buildings | An 18 x 18 px dark brown square with an outline | A top-down wardrobe or locker with its doors shut |
-| Grenades in flight | Frag and flashbang throws | 4 px circles: olive (frag), white (flash) | Small grenade sprites, 6 px |
-| Muzzle flash, blood, stains | Combat | Plain circles | A short muzzle-flash sheet (3 frames), blood spray and pooled stain decals |
+| Closets (hide spots) | Inside buildings | **In.** Modelled in `src/art3d/things.ts`, back to the wall beside it | A top-down wardrobe or locker with its doors shut |
+| Grenades in flight | Frag and flashbang throws | **In.** Modelled in `src/art3d/things.ts`: frag and flashbang | Small grenade sprites, 6 px |
+| Muzzle flash, blood, stains | Combat | **In.** Drawn in code (`src/ui/marks.ts`): a star-shaped flash, drops, pools and scorch marks | A short muzzle-flash sheet (3 frames), blood spray and pooled stain decals |
 | Taser wire | Taser hits | A straight line | Fine as it is |
 
 ### Furniture in the older buildings
@@ -183,11 +183,11 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 
 | What | Rooms | Placeholder today | What to look for |
 | --- | --- | --- | --- |
-| Beds and mattresses | Bedroom, motel room and suite, flophouse, squat | Office desk pairs (`d:229`/`d:230`) | A top-down bed (32 x 64 px), a bare mattress for the squat and flophouse |
-| Cell bunks | Cells | A filing cabinet (`d:223`) | A steel bunk and a steel toilet |
-| Toilet stalls and sinks | Restroom | A filing cabinet | Stall walls, toilets, a row of sinks |
-| Kennels | Kennels | Warehouse crates | Dog crates and chain-link runs |
-| Speakers and stage | Dance floor, DJ booth, rally hall | Filing cabinets, pillars and chairs | Speaker stacks, a DJ desk, a stage edge and a lectern |
+| Beds and mattresses | Bedroom, motel room and suite, flophouse, squat | **In.** Modelled in `src/art3d/world.ts` | A top-down bed (32 x 64 px), a bare mattress for the squat and flophouse |
+| Cell bunks | Cells | **In.** Modelled in `src/art3d/world.ts` | A steel bunk and a steel toilet |
+| Toilet stalls and sinks | Restroom | **In.** Modelled in `src/art3d/world.ts` | Stall walls, toilets, a row of sinks |
+| Kennels | Kennels | **In.** Dog crates, modelled in `src/art3d/world.ts`; there are no chain-link runs yet | Dog crates and chain-link runs |
+| Speakers and stage | Dance floor, DJ booth, rally hall | **In.** Speakers, a DJ desk and a lectern, modelled in `src/art3d/world.ts`; there is no stage edge yet | Speaker stacks, a DJ desk, a stage edge and a lectern |
 
 ### Your flat (the hub)
 
@@ -206,7 +206,7 @@ Same problem as the new maps, smaller scale. Entries are in `FURNITURE` in `src/
 | Melee swing | In front of whoever swings | A pale arc that fades in 0.16 s (white for blades, blue for blunt) | A 3-frame swipe smear, one for a slash and one for a blunt swing |
 | Campaign messages | The story panel in the flat (letters, calls, chapter cards) | Text on the plain panel, with the speaker's name in their colour (`SPEAKERS` in `data/campaign.ts`) | A phone icon for calls. The Final Notice portraits (Ruth Okafor, Marlow, Mara Voss, the Dentist, Ivy Tran, Teo Alvarez, Felix Hart) and Meridian's letterhead are no longer needed: the new story replaces that cast (see Story: Hoshea) |
 | Campaign endings | The ending screen after the finale | Text only | Replaced by the new story's two endings (see Story: Hoshea). Final Notice's three stills are no longer needed |
-| Menu backdrop | Main menu | A grid drawn in code with a few wall blocks | A still of a building at night from above, or a dim city street |
+| Menu backdrop | Main menu | **In.** Floorboards with light falling through blinds, drawn in code (`MenuScene`) | A still of a building at night from above, or a dim city street |
 | Game over screen | After death or eviction | Text only | An eviction notice or a toe tag card, with the days survived written on it |
 | Logo | Main menu | The word "OVERDUE" in the UI font | A logo: a stamped "OVERDUE" like on a final rent demand |
 
@@ -289,6 +289,8 @@ All of these use the standard person kit (see How to draw people): new torso, ar
 | The contract board's last states | The two endings | An empty cork board with pin holes; the same board with one handwritten index card |
 
 ### Levels
+
+Every room is dressed by its name on the plan, with the furniture and floors the other buildings use (`src/data/storyArt.ts`); the outdoor cover is parked cars, containers or hedges where the plan says so. What is listed here is what would make each place its own.
 
 | Job | What | What to look for |
 | --- | --- | --- |

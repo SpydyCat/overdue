@@ -97,6 +97,7 @@ export const CONFIG = {
       softwareSS: 1, // ... when the browser draws without the graphics card
       liveSamples: 10e6, // ...fewer if a layer would take more samples than this (very big screens)
       liveDetail: 1, // how finely round shapes are cut in the live view (1 = as on the art sheets)
+      softwareDetail: 0.5, // ... for the building and furniture, when the browser draws without the graphics card
       line: 0.9, // outline width, game px
       lineMin: 1.25, // ...but at least this many screen pixels (the shared camera zoomed out)
       zRange: 128, // px of height the ink pass can tell apart
@@ -106,6 +107,12 @@ export const CONFIG = {
       step: 2.5, // px: a surface this much above its neighbour gets a line round it
       seam: 0.62, // seams between parts at the same height: the surface darkened this much
     },
+    /**
+     * The shadows walls and furniture cast (render3d/shadow.ts): px across and down for each px of
+     * height, up to `height`; how dark; and the most pixels the picture of them may be across
+     * (fewer when the browser draws without the graphics card).
+     */
+    shadow: { x: 0.17, y: 0.24, height: 38, alpha: 0.4, maxSize: 2048, softwareMaxSize: 1024 },
     /**
      * Levels are drawn in grey: every surface, person and thing, the art sheets and the lighting. Only
      * effects and accents keep their colour: blood, the light in the players' eyes, screens and LEDs,
@@ -799,7 +806,7 @@ export const CONFIG = {
     hudBottom: 34, // px below it for the key hints
     /** Your flat: world tiles by name (src/art3d/world.ts); no wall tiles means walls join up. */
     flat: {
-      floor: ['wood', 'wood-b'] as string[],
+      floor: ['wood', 'wood', 'wood', 'wood-b', 'wood-c', 'wood-d', 'wood-e'] as string[],
       wall: [] as string[],
       furniture: ['chair', 'table', 'plant'] as string[],
     },

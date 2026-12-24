@@ -193,7 +193,8 @@ function humanParts(look: Look) {
       }
       if (look.pack !== undefined) {
         m.part();
-        m.box(-7.8, 0, 0.5, 4.2, 10.4, 12.5, look.pack, { r: 1.4, top: [0.9, 0.95] });
+        // Against the back plate of a vest, or straight against their back.
+        m.box(look.vest !== undefined ? -7.8 : -5.9, 0, 0.5, 4.2, 10.4, 12.5, look.pack, { r: 1.4, top: [0.9, 0.95] });
       }
       if (look.collar !== undefined) {
         m.part();
@@ -563,8 +564,8 @@ export class HumanFigure extends Figure {
     a[P.pelZ] = HIP_Z;
     // Empty-handed and still: arms hang straight down beside the hips, under the shoulders, so from
     // above they are hidden by them (hands out past the shoulders read as thin sticks: spindly).
-    set3(a, P.hL, 1.5, -11.6, 23.5);
-    set3(a, P.hR, 1.5, 11.6, 23.5);
+    set3(a, P.hL, 1.5, -11.6, 22);
+    set3(a, P.hR, 1.5, 11.6, 22);
     set3(a, P.eL, -1, -0.1, 0);
     set3(a, P.eR, -1, 0.1, 0);
     set3(a, P.fL, 0.5, -4.8, ANKLE_Z);

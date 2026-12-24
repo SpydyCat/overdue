@@ -2,12 +2,15 @@
 // models as the art sheets (art3d/world.ts), baked into a few large meshes per patch of the map so
 // that drawing them stays cheap and patches off screen are skipped. Floors, roads, water and oil
 // stay flat tiles under them. Rendering only.
+import type Phaser from 'phaser';
 import * as THREE from 'three';
 import type { Model } from '../art3d/toon';
 import { carPiece, wallPiece, worldPiece } from '../art3d/world';
 import { CONFIG } from '../config';
 import { at, bake, placed } from './bake';
 import { toonMaterial } from './materials';
+import { SOFTWARE_GL } from '../ui/resolution';
+import { castShadows } from './shadow';
 import type { Stage3D } from './stage';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -16,7 +19,7 @@ const CHUNK = 8 * 32;
 
 const cache = new Map<string, THREE.BufferGeometry | null>();
 function piece(key: string, build: (m: Model) => void): THREE.BufferGeometry | null {
-  if (!cache.has(key)) cache.set(key, bake(build));
+  if (!cache.has(key)) cache.set(key, bake(build, { detail: SOFTWARE_GL ? CONFIG.look.toon.softwareDetail : CONFIG.look.toon.liveDetail }));
   return cache.get(key)!;
 }
 
@@ -30,6 +33,8 @@ export interface WorldLayers {
   props: number;
   walls: number;
 }
+
+let serial = 0;
 
 /** Collects the static world, then stands it on the stage with finish(). */
 export class World3D {
@@ -66,10 +71,13 @@ export class World3D {
     this.put('props', piece(name, p.build), x, y, rot, this.nextPart());
   }
 
-  /** A building wall tile, joined on the sides in `mask` (1 north, 2 east, 4 south, 8 west). */
-  wall(tx: number, ty: number, mask: number): void {
+  /**
+   * A building wall tile, joined on the sides in `mask` (1 north, 2 east, 4 south, 8 west), with an
+   * inside corner at each diagonal in `corners` (1 north east, 2 south east, 4 south west, 8 north west).
+   */
+  wall(tx: number, ty: number, mask: number, corners = 0): void {
     const ts = CONFIG.tileSize;
-    this.put('walls', piece(`wall-${mask}`, wallPiece(mask)), (tx + 0.5) * ts, (ty + 0.5) * ts, 0, 0);
+    this.put('walls', piece(`wall-${mask}-${corners}`, wallPiece(mask, corners)), (tx + 0.5) * ts, (ty + 0.5) * ts, 0, 0);
   }
 
   /** A parked car (CAR_SPRITES index) centred at (x, y), its nose pointing `heading`. */
@@ -93,8 +101,28 @@ export class World3D {
     const mesh = new THREE.Mesh(g, mat);
     mesh.position.set(x, -y, 0);
     this.stage.add(mesh, this.layers.props);
+    this.standing.push(this.stage.own(placed(g, at(x, y))));
     const tones = (mat.uniforms.uTones.value as THREE.Vector3).clone();
     return { mesh, dim: (k) => (mat.uniforms.uTones.value as THREE.Vector3).copy(tones).multiplyScalar(k) };
+  }
+
+  private readonly standing: THREE.BufferGeometry[] = [];
+
+  /**
+   * The shadow of everything stood up so far (after finish()), a map w x h game px across: an image
+   * at depth `depth`, or null if it could not be drawn.
+   */
+  shadows(w: number, h: number, depth: number, alpha: number): Phaser.GameObjects.Image | null {
+    const canvas = castShadows(this.standing, w, h);
+    if (!canvas) return null;
+    const scene = this.stage.scene;
+    const key = `cast-shadows-${serial++}`;
+    scene.textures.addCanvas(key, canvas);
+    // Made for this map only: gone with the scene (once its images are).
+    const drop = () => scene.textures.exists(key) && scene.textures.remove(key);
+    scene.events.once('shutdown', drop);
+    scene.events.once('destroy', drop);
+    return scene.add.image(0, 0, key).setOrigin(0).setDisplaySize(w, h).setDepth(depth).setAlpha(alpha);
   }
 
   /** Bake each patch into one mesh and put them on the stage. */
@@ -110,6 +138,7 @@ export class World3D {
       if (!g) continue;
       g.computeBoundingSphere();
       this.stage.own(g);
+      this.standing.push(g);
       this.stage.add(new THREE.Mesh(g, mats[c.kind]), this.layers[c.kind]);
     }
     this.chunks.clear();

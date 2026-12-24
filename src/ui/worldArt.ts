@@ -6,7 +6,8 @@ import Phaser from 'phaser';
 import { ART_KEYS, ART_RES, EXTRUDE } from '../art3d';
 import { CAR_SPRITES, WORLD_TILES } from '../art3d/world';
 import { CONFIG } from '../config';
-import { BAY, COVER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND, OIL, PUMP_TILES, SITE_ART, WATER, wallTile, type TileRef } from '../data/art';
+import { BAY, COVER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND, OIL, PUMP_TILES, SITE_ART, TURNS, WATER, wallTile, type FurnitureArt, type TileRef } from '../data/art';
+import { storyHedge, storyPiece, storyRoom, STORY_ART } from '../data/storyArt';
 import { roadIndex, type Building } from '../logic/building';
 import type { Rect } from '../logic/room';
 import { visionPolygon } from '../logic/vision';
@@ -61,6 +62,32 @@ export function hash(s: string, ...n: number[]): number {
 }
 const pick = <T>(list: readonly T[], r: number) => list[Math.floor(r * list.length) % list.length];
 
+/** Which sides of a wall tile join more wall (1 north, 2 east, 4 south, 8 west). */
+export const wallSides = (isWall: (x: number, y: number) => boolean, x: number, y: number): number =>
+  (isWall(x, y - 1) ? 1 : 0) | (isWall(x + 1, y) ? 2 : 0) | (isWall(x, y + 1) ? 4 : 0) | (isWall(x - 1, y) ? 8 : 0);
+
+/**
+ * Where a wall tile turns an inside corner: the diagonals that are open between two joined sides (1
+ * north east, 2 south east, 4 south west, 8 north west).
+ */
+export function wallCorners(isWall: (x: number, y: number) => boolean, x: number, y: number): number {
+  const m = wallSides(isWall, x, y);
+  const open = (sides: number, dx: number, dy: number) => (m & sides) === sides && !isWall(x + dx, y + dy);
+  return (open(3, 1, -1) ? 1 : 0) | (open(6, 1, 1) ? 2 : 0) | (open(12, -1, 1) ? 4 : 0) | (open(9, -1, -1) ? 8 : 0);
+}
+
+/**
+ * How far a one-tile piece at (x, y) is turned (radians), see TURNS in data/art.ts: at random, or with
+ * its front (down the screen as built) towards open floor. `r` picks (0..1), so it is always the same.
+ */
+export function pieceTurn(ref: TileRef, x: number, y: number, r: number, isOpen: (x: number, y: number) => boolean): number {
+  const how = TURNS[ref];
+  if (how === 'any') return Math.floor(r * 4) * (Math.PI / 2);
+  // Down the screen first: seen from above, that is the way a piece reads best.
+  if (how === 'out') for (const [dx, dy, a] of [[0, 1, 0], [-1, 0, Math.PI / 2], [1, 0, -Math.PI / 2], [0, -1, Math.PI]]) if (isOpen(x + dx, y + dy)) return a;
+  return 0;
+}
+
 /** The building's top-left wall tile. */
 export const originOf = (b: Building): [number, number] => b.origin ?? [CONFIG.building.outdoorMargin, CONFIG.building.outdoorMargin];
 
@@ -84,7 +111,7 @@ export interface WorldArt {
   walls: Phaser.Tilemaps.TilemapLayer; // building walls: drawn over fog and light so rooms always read
   props: Phaser.Tilemaps.TilemapLayer; // furniture and cover: lit like the floor
   sprites: Phaser.GameObjects.Image[]; // cars, which do not fit the tile grid
-  shadows: Phaser.GameObjects.Graphics;
+  shadows: Phaser.GameObjects.Graphics | Phaser.GameObjects.Image;
   /** Glass, fences and bars on hand-built maps (see-through, so not wall tiles). */
   glass: Phaser.GameObjects.Graphics;
 }
@@ -136,9 +163,35 @@ export function buildWorldArt(
   const ch = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H ? rows[y][x] : ',');
   const outdoor = (c: string) => c === ',' || c === '%' || c === 'P' || c === 'X' || c === '_' || c === '~' || c === ':';
   // Hand-built maps: paving, water, glass and fences, and furniture marked apart from walls.
+  const story = b.story;
+  const dress = story ? STORY_ART[story.level] : undefined;
+  /** The floor a thing on a hand-built map stands on: the nearest each way along the grid, paving before ground. */
+  const standsOn = (x: number, y: number): [string, number, number] => {
+    const near: [string, number, number, number][] = [];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (let i = 1; i <= 8; i++) {
+        const c = ch(x + dx * i, y + dy * i);
+        if (c === '#' || c === 'D') break;
+        if (c !== '.' && c !== ',' && c !== '_') continue;
+        near.push([c, x + dx * i, y + dy * i, i]);
+        break;
+      }
+    }
+    const votes = (c: string) => near.filter((n) => n[0] === c).length;
+    const order = ['.', '_', ','].sort((p, q) => votes(q) - votes(p));
+    const best = near.filter((n) => n[0] === order[0]).sort((p, q) => p[3] - q[3])[0];
+    return best ? [best[0], best[1], best[2]] : [ch(x, y), x, y];
+  };
+  /** What a hand-built map's tile is drawn as: the floor there, and indoors the kind of room. */
+  const storyFloor = (x: number, y: number): { c: string; kind?: string } => {
+    const own = ch(x, y);
+    const [c, fx, fy] = '=%PX:;'.includes(own) ? standsOn(x, y) : [own, x, y];
+    return { c, kind: dress && c === '.' ? storyRoom(dress, story!.roomGrid[fy * W + fx], x, y) : undefined };
+  };
   const glass = scene.add.graphics().setDepth(4).setMask(mask);
   const doneCover = new Set<number>();
-  const pairedLeft = new Set<number>();
+  /** Left halves of two-tile furniture, and the piece each began. */
+  const pairedLeft = new Map<number, [TileRef, TileRef]>();
 
   // ---- the site: setting, road, paved ground, water
   const site = b.site;
@@ -161,6 +214,25 @@ export function buildWorldArt(
   /** A building wall (not furniture, not the water round a highway). */
   const isWall = (x: number, y: number) => ch(x, y) === '#' && !prefabAt(x, y) && !(site?.water && !inBuilding(x, y));
 
+  /** Floor you can stand on (what a chair faces). */
+  const isOpen = (x: number, y: number) => {
+    const c = ch(x, y);
+    return c !== '#' && c !== '=' && c !== '%' && c !== '~' && c !== ':' && c !== ';' && x >= 0 && y >= 0 && x < W && y < H;
+  };
+  /** Furniture at (x, y): the right half of the piece begun beside it, a new two-tile piece, or a single. */
+  const furnish = (art: FurnitureArt, x: number, y: number, r: number, more: boolean) => {
+    const k = y * W + x;
+    const begun = pairedLeft.get(k - 1);
+    if (begun) return putProp(begun[1], x, y);
+    if (art.pairs?.length && more) {
+      const piece = pick(art.pairs, r);
+      pairedLeft.set(k, piece);
+      return putProp(piece[0], x, y);
+    }
+    const ref = pick(art.single, r);
+    putProp(ref, x, y, pieceTurn(ref, x, y, hash(code, 50021, x, y), isOpen));
+  };
+
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const c = ch(x, y);
@@ -168,14 +240,20 @@ export function buildWorldArt(
       const prefab = prefabAt(x, y);
       // Floor under everything (furniture and cover are drawn over it with transparency).
       const ground = siteArt ? (paved(x, y) ? siteArt.asphalt : siteArt.ground) : (opts.ground ?? GROUND);
-      const floorRefs = c === '_' ? SITE_ART.lot.asphalt : outdoor(c) ? ground : prefab ? (FLOOR[prefab] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
-      floor.putTileAt(gid(pick(floorRefs, r)), x, y);
+      const on = story ? storyFloor(x, y) : null;
+      const under = on?.c ?? c;
+      const kind = on ? on.kind : prefab;
+      const floorRefs = under === '_' ? SITE_ART.lot.asphalt : outdoor(under) ? ground : kind ? (FLOOR[kind] ?? FLOOR_DEFAULT) : FLOOR_DEFAULT;
+      const floorRef = pick(floorRefs, r);
+      const laid = floor.putTileAt(gid(floorRef), x, y);
+      // The few crack shapes also lie the other way round.
+      if (floorRef.includes('crack')) laid.flipX = hash(code, 6151, x, y) < 0.5;
       const ri = road ? roadIndex(road, W, H, x, y) : -1;
       if (ri >= 0 && c !== '#') putRoad(decals, ri, x, y);
       if (siteArt && outdoor(c) && c !== '%' && (ri >= 0 || paved(x, y)) && hash(code, 31337, x, y) < 0.012) pl.putTileAt(gid(OIL), x, y);
 
       if (c === '~') {
-        wl.putTileAt(gid(WATER), x, y);
+        wl.putTileAt(gid(pick(WATER, r)), x, y);
         continue;
       }
       if (c === ':' || c === ';') {
@@ -187,42 +265,26 @@ export function buildWorldArt(
         continue;
       }
       if (c === '=') {
-        const k = y * W + x;
-        if (pairedLeft.has(k - 1)) putProp(FURNITURE_DEFAULT.pair![1], x, y);
-        else if (FURNITURE_DEFAULT.pair && ch(x + 1, y) === '=') {
-          putProp(FURNITURE_DEFAULT.pair[0], x, y);
-          pairedLeft.add(k);
-        } else putProp(pick(FURNITURE_DEFAULT.single, r), x, y);
+        const what = (dress && storyPiece(dress, x, y)) ?? kind;
+        furnish((what ? FURNITURE[what] : undefined) ?? FURNITURE_DEFAULT, x, y, r, ch(x + 1, y) === '=');
         continue;
       }
       if (c === '#') {
         if (site?.water && !inBuilding(x, y)) {
           // Water round a highway site; the bridge's edge where the highway is.
           if (ri >= 0) putRoad(wl, ri, x, y);
-          else wl.putTileAt(gid(WATER), x, y);
+          else wl.putTileAt(gid(pick(WATER, r)), x, y);
           continue;
         }
         if (!prefab) {
           // A building wall, drawn to join the walls beside it.
-          const n = isWall(x, y - 1);
-          const e = isWall(x + 1, y);
-          const s = isWall(x, y + 1);
-          const w = isWall(x - 1, y);
-          if (w3) w3.wall(x, y, (n ? 1 : 0) | (e ? 2 : 0) | (s ? 4 : 0) | (w ? 8 : 0));
-          else wl.putTileAt(gid(wallTile(n, e, s, w)), x, y);
+          const sides = wallSides(isWall, x, y);
+          if (w3) w3.wall(x, y, sides, wallCorners(isWall, x, y));
+          else wl.putTileAt(gid(wallTile(!!(sides & 1), !!(sides & 2), !!(sides & 4), !!(sides & 8))), x, y);
           continue;
         }
         // Furniture: two-wide pieces where a run allows, singles elsewhere.
-        const art = FURNITURE[prefab] ?? FURNITURE_DEFAULT;
-        const k = y * W + x;
-        if (pairedLeft.has(k - 1)) {
-          putProp(art.pair![1], x, y);
-        } else if (art.pair && ch(x + 1, y) === '#' && prefabAt(x + 1, y) === prefab) {
-          putProp(art.pair[0], x, y);
-          pairedLeft.add(k);
-        } else {
-          putProp(pick(art.single, r), x, y);
-        }
+        furnish(FURNITURE[prefab] ?? FURNITURE_DEFAULT, x, y, r, ch(x + 1, y) === '#' && prefabAt(x + 1, y) === prefab);
       } else if (c === '%' && siteArt && pieceAt.has(y * W + x)) {
         const pc = pieceAt.get(y * W + x)!;
         if (pc.x !== x || pc.y !== y) continue; // drawn from its top-left tile
@@ -232,7 +294,20 @@ export function buildWorldArt(
         const w2 = ch(x + 1, y) === '%' && !doneCover.has(y * W + x + 1);
         const h2 = ch(x, y + 1) === '%';
         const mark = (dx: number, dy: number) => doneCover.add((y + dy) * W + x + dx);
-        if (w2 && h2 && ch(x + 1, y + 1) === '%') {
+        if (dress && storyHedge(dress, x, y)) {
+          putProp(COVER.hedge, x, y, pieceTurn(COVER.hedge, x, y, hash(code, 50021, x, y), isOpen));
+          mark(0, 0);
+        } else if (w2 && h2 && ch(x + 1, y + 1) === '%' && dress?.blocks) {
+          // Parked cars or shipping containers, one to each row.
+          const lying = dress.blocks === 'car' ? COVER.car : COVER.container;
+          for (const j of [0, 1]) {
+            const piece = pick(lying, hash(code, x, y + j));
+            piece.forEach((ref, i) => {
+              putProp(ref, x + i, y + j);
+              mark(i, j);
+            });
+          }
+        } else if (w2 && h2 && ch(x + 1, y + 1) === '%') {
           COVER.block.forEach((ref, i) => {
             putProp(ref, x + (i % 2), y + (i >> 1));
             mark(i % 2, i >> 1);
@@ -251,7 +326,8 @@ export function buildWorldArt(
           mark(0, 0);
           mark(0, 1);
         } else {
-          putProp(pick(COVER.single, r), x, y);
+          const ref = pick(COVER.single, r);
+          putProp(ref, x, y, pieceTurn(ref, x, y, hash(code, 50021, x, y), isOpen));
           mark(0, 0);
         }
       }
@@ -294,19 +370,32 @@ export function buildWorldArt(
       COVER.block.forEach((ref, i) => putProp(ref, pc.x + (i % 2), pc.y + (i >> 1)));
       return;
     }
-    for (let j = 0; j < pc.h; j++) for (let i = 0; i < pc.w; i++) putProp(pick(siteArt!.scenery, hash(code, pc.x + i, pc.y + j)), pc.x + i, pc.y + j);
+    for (let j = 0; j < pc.h; j++) {
+      for (let i = 0; i < pc.w; i++) {
+        const [x, y] = [pc.x + i, pc.y + j];
+        const ref = pick(siteArt!.scenery, hash(code, x, y));
+        putProp(ref, x, y, pieceTurn(ref, x, y, hash(code, 50021, x, y), isOpen));
+      }
+    }
   }
 
-  // Drop shadows: walls and furniture cast a short dark band down and to the right (water does not).
-  const shadows = scene.add.graphics().setDepth(0.5).setMask(mask);
-  shadows.fillStyle(0x000000, 0.4);
-  const isWater = (w: Rect) => {
-    const tx = Math.floor(w.x / ts);
-    const ty = Math.floor(w.y / ts);
-    return !!site?.water && ch(tx, ty) === '#' && !inBuilding(tx, ty);
-  };
-  for (const w of walls) if (!isWater(w)) shadows.fillRect(w.x + 5, w.y + 7, w.w, w.h);
+  // Shadows fall down and to the right: cast by the models themselves, or without the 3D view a band
+  // beside each wall and piece of furniture (water casts none).
   w3?.finish();
+  const S = CONFIG.look.shadow;
+  const shadows: WorldArt['shadows'] = w3?.shadows(W * ts, H * ts, 0.5, S.alpha) ?? bandShadows();
+  shadows.setMask(mask);
+  function bandShadows(): Phaser.GameObjects.Graphics {
+    const g = scene.add.graphics().setDepth(0.5);
+    g.fillStyle(0x000000, S.alpha);
+    const isWater = (w: Rect) => {
+      const tx = Math.floor(w.x / ts);
+      const ty = Math.floor(w.y / ts);
+      return !!site?.water && ch(tx, ty) === '#' && !inBuilding(tx, ty);
+    };
+    for (const w of walls) if (!isWater(w)) g.fillRect(w.x + 5, w.y + 7, w.w, w.h);
+    return g;
+  }
   return { floor, decals, walls: wl, props: pl, sprites, shadows, glass };
 }
 

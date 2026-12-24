@@ -28,7 +28,7 @@ let shared: Shared | null = null;
 let failed = false;
 
 /** The page's one three.js renderer, made on first use; null where WebGL2 is missing. */
-function sharedRenderer(): Shared | null {
+export function sharedRenderer(): Shared | null {
   if (shared || failed) return shared;
   try {
     THREE.ColorManagement.enabled = false;

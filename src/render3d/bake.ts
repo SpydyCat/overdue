@@ -58,10 +58,10 @@ function pieces(m: Model, matrix: THREE.Matrix4 | undefined, partBase: number, z
 }
 
 /** One geometry for everything `build` makes (null if it makes nothing). */
-export function bake(build: (m: Model) => void, o: { matrix?: THREE.Matrix4; partBase?: number; zone?: ZoneOf } = {}): THREE.BufferGeometry | null {
+export function bake(build: (m: Model) => void, o: { matrix?: THREE.Matrix4; partBase?: number; zone?: ZoneOf; detail?: number } = {}): THREE.BufferGeometry | null {
   const m = new Model();
   const detail = Model.detail;
-  Model.detail = CONFIG.look.toon.liveDetail; // drawn every frame: rounds cut more coarsely
+  Model.detail = o.detail ?? CONFIG.look.toon.liveDetail; // drawn every frame: rounds cut more coarsely
   try {
     build(m);
   } finally {
