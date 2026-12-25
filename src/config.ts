@@ -160,6 +160,29 @@ export const CONFIG = {
       samples: 9e6, // most samples in a frame: fewer per pixel on a big screen
       softwarePixels: 5e5, // most pixels when the browser draws without the graphics card
     },
+    /** Guns in people's hands and on the floor, in the game (render3d/gunHold.ts, heldGun.ts). Angles are radians. */
+    held: {
+      pxPerIn: 1.05, // game px per inch of gun (people are about 0.8, so guns are drawn a little large)
+      shortPxPerIn: 1.35, // ... for a handgun, which would be lost in the hands otherwise
+      thick: 1.5, // how much stouter than on the workbench: true to scale, a gun from above is a line
+      // Without a graphics card, or zoomed far out, there are few samples to a game px, and what is not one
+      // sample wide comes and goes along its length: a barrel falls to pieces. There guns are drawn stouter
+      // still, so that the thinnest barrel (px wide) is always `samples` of them wide.
+      thinnest: 0.8,
+      samples: 1.2,
+      // Never held level: it leans over with its top toward their left, so its right side shows from
+      // above, and the muzzle dips. Less when they aim, but never none.
+      lean: { ready: 0.52, aim: 0.34, sprint: 0.62 },
+      dip: { ready: 0.2, aim: 0.05, sprint: 0.38 },
+      habit: 0.07, // each person's own way of holding it: up to this much more or less
+      sway: 0.03, // breathing: it is never quite still
+      reloadLean: 1.05, // over the other way for a reload, the magazine toward the free hand
+      // Black metal in a black outline is a black stick at this size, most of all in the dark: guns are
+      // drawn lighter than on the workbench, and their sides much darker than their tops (as toon.bands, tones).
+      lighter: 2.2, // 1 = the workbench's colours
+      bands: [0.8, 0.2],
+      tones: [1, 0.56, 0.32],
+    },
     /** Tints for the UI pieces (data/art.ts UI_PIECES): multiplied over their light grey. */
     ui: {
       button: 0x3a3e48, // menu buttons and panels at rest

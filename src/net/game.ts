@@ -9,6 +9,7 @@ import { ACTIONS, type ActionId } from '../logic/bindings';
 import type { GunState, } from '../logic/firearm';
 import type { Wounds } from '../logic/wounds';
 import type { Vec2 } from '../logic/movement';
+import type { GunShape, WeaponSlot } from '../logic/weapons';
 
 /** Actions a guest sends. Back, mute and the map stay on the guest's own machine. */
 export const NET_ACTIONS: readonly ActionId[] = ACTIONS.map((a) => a.id).filter((id) => id !== 'back' && id !== 'mute' && id !== 'map');
@@ -26,6 +27,17 @@ export function unpackActions(mask: number, into = new Set<ActionId>()): Set<Act
     if (mask & (1 << i)) into.add(a);
   });
   return into;
+}
+
+/**
+ * Which gun a dropped one is, in a word: how it is held, whose it was, and (a player's) which of their
+ * two. A guest has everybody's gun already, so that is enough to draw the right one.
+ */
+export const dropTag = (shape: GunShape, owner: string, kind?: WeaponSlot): string => [shape, owner, kind ?? ''].join('|');
+
+export function readDropTag(tag: string): { shape: GunShape; owner: string; kind: WeaponSlot } {
+  const [shape, owner = '', kind] = tag.split('|');
+  return { shape: shape === 'rifle' ? 'rifle' : 'pistol', owner, kind: kind === 'secondary' ? 'secondary' : 'primary' };
 }
 
 // ---- messages -------------------------------------------------------------------------------------
@@ -174,7 +186,7 @@ export interface SnapMsg {
   kc?: number[]; // the keycard: [0] carried by a guard, [1, x, y] dropped there, [2] the team has it
   cams?: [number, number, number][]; // security cameras: facing, state (CAM_STATES index), awareness
   bullets: [number, number, number, number, number, 0 | 1][]; // x, y, vx, vy, traveled, a player's
-  drops: [number, number, number, number, string][]; // id, x, y, angle, shape
+  drops: [number, number, number, number, string][]; // id, x, y, angle, which gun (dropTag)
   grenades: [number, string, number, number, number, number][]; // id, kind, from x, y, to x, y
   mission: { step: number; status: string; fail: string | null; alarm: 0 | 1 };
   fuse: number | null; // a planted charge

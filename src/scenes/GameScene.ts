@@ -53,7 +53,9 @@ import {
   gameKind,
   lerpAngle,
   lerpPos,
+  dropTag,
   packActions,
+  readDropTag,
   packLook,
   r1,
   r2,
@@ -118,7 +120,7 @@ import { DogFigure, HumanFigure, type Act, type AnyFigure, type FigurePose, type
 import { Stage3D, stageAvailable } from '../render3d/stage';
 import { World3D } from '../render3d/world';
 import { Door3D, follow3D } from '../render3d/things';
-import { droppedGunGeom } from '../render3d/items';
+import { heldGun, lyingGun } from '../render3d/heldGun';
 import { applyGrade, artReady, fillFan, levelColor, LightMap, prepareArt, type GradeSettings, type LiveLights, type StaticLight } from '../ui/look';
 import { coverScene, hideFromCameras, hudCamera, RES } from '../ui/resolution';
 import { drop, footShadow, muzzleStar, pool, scorch } from '../ui/marks';
@@ -207,6 +209,13 @@ const OUT_MARK: Partial<Record<GuardState, [string, string]>> = {
   tied: ['TIED', '#ffffff'],
 };
 
+/** What a guard is given to fight with: `build` is the gun he holds (null: teeth, or nothing). */
+interface GuardWeapon {
+  name: string;
+  build: Build | null;
+  stats: WeaponStats;
+}
+
 /** A guard (or the assassination target) plus its Phaser objects. */
 export interface EnemyView {
   guard: Guard;
@@ -218,6 +227,7 @@ export interface EnemyView {
   palette: Palette;
   isTarget: boolean;
   weaponName: string;
+  build: Build | null; // his gun, as it is drawn
   stats: WeaponStats;
   baseSight: number; // sight range before a blackout cuts it
   barkIn?: number; // a guard dog: s until it barks again while hunting you
@@ -264,7 +274,7 @@ interface EquipmentView {
 interface DroppedWeapon {
   id: number;
   angle: number;
-  shape: string;
+  tag: string; // which gun it is, for the online guests (net/game.ts dropTag)
   pos: Vec2;
   own: PlayerGun | null; // yours can be picked up again; enemy guns just lie there (till he comes back for it)
   owner?: Character; // whose it was
@@ -1686,6 +1696,7 @@ export class GameScene extends Phaser.Scene {
         if (stats.perRoundReload !== null) stats.perRoundReload *= q;
       }
       if (this.upgrades.includes('steady')) stats.woundSway *= CONFIG.upgrades.steadyMul;
+      if (this.stage) heldGun(build); // modelled now, not when you first draw it
       const rounds = this.mode === 'range' ? CONFIG.range.rounds : this.kit ? carried[kind] : CONFIG.firearms.singleMapRounds;
       this.guns[kind] = { kind, build, stats, gun: newGun(stats, rounds), startRounds: rounds, supShots: 0 };
     }
@@ -1852,8 +1863,9 @@ export class GameScene extends Phaser.Scene {
       const far = { x: o.x + Math.cos(a) * reach, y: o.y + Math.sin(a) * reach };
       const t = segmentWallsT(o, far, this.blockers) ?? 1;
       const end = { x: o.x + (far.x - o.x) * t, y: o.y + (far.y - o.y) * t };
+      const from = this.laserFrom(c, end, o);
       g.lineStyle(1, CONFIG.colors.laser, e.guard.state === 'alert' ? 0.8 : 0.45);
-      g.lineBetween(o.x, o.y, end.x, end.y);
+      g.lineBetween(from.x, from.y, end.x, end.y);
       g.fillStyle(CONFIG.colors.laser, 0.9);
       g.fillCircle(end.x, end.y, 1.6);
     }
@@ -2016,7 +2028,7 @@ export class GameScene extends Phaser.Scene {
     walls: Phaser.Physics.Arcade.StaticGroup,
     doorBlocks: Phaser.Physics.Arcade.StaticGroup,
   ): EnemyView {
-    const teeth = { name: 'teeth', stats: computeStats(starterBuild('pistol')) };
+    const teeth: GuardWeapon = { name: 'teeth', build: null, stats: computeStats(starterBuild('pistol')) };
     const palette = CONFIG.colors.enemyTiers.dog ?? CONFIG.colors.enemy;
     const e = this.spawnEnemy(spawn, { ...ENEMY_TYPES.dog }, `Guard dog ${n}`, palette, false, walls, doorBlocks, { armor: {}, weapon: teeth }, DOG_BODY);
     e.guard.char.stomachHits = CONFIG.dogs.stomachHits;
@@ -2049,9 +2061,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** A weapon from the difficulty's enemy kit (or a tier's own list), built from the same parts as yours. */
-  protected enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): { name: string; stats: WeaponStats } {
+  protected enemyWeapon(weapons: [string, number][] = ENEMY_KITS[this.seed.difficulty].weapons): GuardWeapon {
     const preset = ENEMY_WEAPONS[this.rng.weighted(weapons, ([, w]) => w)[0]];
-    return { name: preset.name, stats: computeStats(recipeBuild(preset)) };
+    const build = recipeBuild(preset);
+    return { name: preset.name, build, stats: computeStats(build) };
   }
 
   protected spawnEnemy(
@@ -2062,7 +2075,7 @@ export class GameScene extends Phaser.Scene {
     isTarget: boolean,
     walls: Phaser.Physics.Arcade.StaticGroup,
     doorBlocks: Phaser.Physics.Arcade.StaticGroup,
-    loadout?: { armor: ArmorSet; weapon: { name: string; stats: WeaponStats } },
+    loadout?: { armor: ArmorSet; weapon: GuardWeapon },
     zones?: Character['zones'],
   ): EnemyView {
     const e = CONFIG.enemy;
@@ -2100,7 +2113,8 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(8);
     this.redraw(char, gfx, palette);
-    const ev: EnemyView = { guard, view, gfx, body, proxy, marker, palette, isTarget, weaponName: weapon.name, stats: weapon.stats, baseSight: type.sightRange };
+    if (this.stage && weapon.build) heldGun(weapon.build); // made now, not when he is first seen
+    const ev: EnemyView = { guard, view, gfx, body, proxy, marker, palette, isTarget, weaponName: weapon.name, build: weapon.build, stats: weapon.stats, baseSight: type.sightRange };
     this.enemies.push(ev);
     return ev;
   }
@@ -2110,7 +2124,7 @@ export class GameScene extends Phaser.Scene {
   /** Unarmed dummies at set distances, wearing the range's chosen armor tier. */
   protected createTargets(walls: Phaser.Physics.Arcade.StaticGroup, doorBlocks: Phaser.Physics.Arcade.StaticGroup): void {
     const ts = CONFIG.tileSize;
-    const unarmed = { name: 'none', stats: computeStats(starterBuild('pistol')) };
+    const unarmed: GuardWeapon = { name: 'none', build: null, stats: computeStats(starterBuild('pistol')) };
     targetTiles().forEach(([c, r], i) => {
       const data = RANGE_TARGETS[i];
       const pos = { x: (c + 0.5) * ts, y: (r + 0.5) * ts };
@@ -2826,8 +2840,13 @@ export class GameScene extends Phaser.Scene {
     if (this.isGuest) return this.guestUpdate(deltaMs);
     if (this.sceneOpen) return; // Baal is talking
     if (!this.benchOpen) this.handleActions();
-    if (this.resultShown || this.benchOpen) return; // world frozen on the result screen and at the range bench
     const dt = Math.min(deltaMs, 100) / 1000;
+    if (this.resultShown || this.benchOpen) {
+      // The world is frozen on the result screen and at the range bench. On the first, everyone still
+      // takes their pose: it shows guards you never saw, and whoever just died has yet to fall.
+      if (this.resultShown) this.animateFigures(dt);
+      return;
+    }
     this.elapsed += dt;
 
     this.forEachPlayer((p) => {
@@ -4329,7 +4348,8 @@ export class GameScene extends Phaser.Scene {
     // Muzzle flash scales with the flash stat (suppressors and flash hiders all but hide it).
     const m = toWorld({ x: CONFIG.bullets.muzzleOffset, y: 0 }, angle);
     const size = 2 + Math.min(1, s.flash / 12) * 5;
-    this.muzzleFlash(shooter.pos.x + m.x, shooter.pos.y + m.y, size);
+    const end = this.muzzleOf(shooter) ?? { x: shooter.pos.x + m.x, y: shooter.pos.y + m.y };
+    this.muzzleFlash(end.x, end.y, size);
     const ml = CONFIG.look.lighting.muzzle;
     this.flashLight({ x: shooter.pos.x + m.x, y: shooter.pos.y + m.y }, ml.radius * ts * Math.max(0.15, Math.min(1.2, s.flash / 10)), ml.alpha, ml.ms);
     this.emitNoise({ pos: { ...shooter.pos }, radius: s.noise * ts, source: byPlayer ? 'player' : 'guard' });
@@ -4347,6 +4367,25 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Where the muzzle of the gun in `c`'s hands is drawn (its laser's lens, for a beam); null: no gun to be
+   * seen. Pressed against a wall the gun pokes into it, and this is where it goes in.
+   */
+  protected muzzleOf(c: Character, what: 'muzzle' | 'laser' = 'muzzle'): Vec2 | null {
+    const f = this.figures.get(c);
+    if (!(f?.fig instanceof HumanFigure)) return null;
+    const p = f.fig.gunPoint(what, c.pos, f.view.rotation) ?? f.fig.gunPoint('muzzle', c.pos, f.view.rotation);
+    if (!p) return null;
+    const t = segmentWallsT(c.pos, p, this.blockers) ?? 1;
+    return { x: c.pos.x + (p.x - c.pos.x) * t, y: c.pos.y + (p.y - c.pos.y) * t };
+  }
+
+  /** Where `c`'s laser starts on its way to `dot`: at the gun, or at `from` if there is no gun to be seen. */
+  protected laserFrom(c: Character, dot: Vec2, from: Vec2): Vec2 {
+    const p = this.muzzleOf(c, 'laser');
+    if (!p) return from;
+    return Math.hypot(dot.x - c.pos.x, dot.y - c.pos.y) > Math.hypot(p.x - c.pos.x, p.y - c.pos.y) ? p : dot;
+  }
 
   protected emitNoise(n: Noise): void {
     this.noises.push({ ...n, age: 0 });
@@ -4511,7 +4550,8 @@ export class GameScene extends Phaser.Scene {
   protected dropWeapon(owner: Character): void {
     let own: PlayerGun | null = null;
     const slot = this.slotOf(owner);
-    const guard = slot ? undefined : this.enemies.find((x) => x.guard.char === owner)?.guard;
+    const enemy = slot ? undefined : this.enemies.find((x) => x.guard.char === owner);
+    const guard = enemy?.guard;
     if (slot) {
       own = slot.guns[slot.hand] ?? null;
       delete slot.guns[slot.hand];
@@ -4527,10 +4567,10 @@ export class GameScene extends Phaser.Scene {
     let pos = { x: owner.pos.x + Math.cos(a) * d, y: owner.pos.y + Math.sin(a) * d };
     const ts = CONFIG.tileSize;
     if (this.room.isWall(Math.floor(pos.x / ts), Math.floor(pos.y / ts))) pos = { ...owner.pos };
-    const kind = own?.stats.shape ?? this.enemies.find((x) => x.guard.char === owner)?.stats.shape ?? 'pistol';
+    const shape = own?.stats.shape ?? enemy?.stats.shape ?? 'pistol';
     const angle = this.rng.range(0, Math.PI);
-    const view = this.dropView(pos, angle, kind);
-    this.drops.push({ id: this.dropSeq++, angle, shape: kind, pos, own, view, owner });
+    const view = this.dropView(pos, angle, shape, own?.build ?? enemy?.build ?? null);
+    this.drops.push({ id: this.dropSeq++, angle, tag: dropTag(shape, owner.id, own?.kind), pos, own, view, owner });
     if (guard) guard.weaponAt = { ...pos }; // for second thoughts: he knows where it went
     this.floatText({ x: owner.pos.x, y: owner.pos.y - 14 }, 'DROPPED', '#bbbbbb');
     this.afterHit(owner);
@@ -4713,8 +4753,7 @@ export class GameScene extends Phaser.Scene {
     this.words?.clear();
     this.words = null;
     this.resultShown = true;
-    this.revealAll = true;
-    this.updateVision();
+    this.revealEveryone();
     this.physics.pause();
     this.holdGfx.clear();
     const m = this.mission;
@@ -5248,7 +5287,7 @@ export class GameScene extends Phaser.Scene {
       kc: this.keycard ? [2] : this.keycardDrop ? [1, r1(this.keycardDrop.pos.x), r1(this.keycardDrop.pos.y)] : [0],
       cams: this.cams.map((c) => [r2(c.facing), CAM_STATES.indexOf(c.state), r2(c.awareness)]),
       bullets: this.bullets.map((b) => [r1(b.pos.x), r1(b.pos.y), r1(b.vel.x), r1(b.vel.y), r1(b.traveled), this.slotById(b.ownerId) ? 1 : 0]),
-      drops: this.drops.map((d) => [d.id, r1(d.pos.x), r1(d.pos.y), r2(d.angle), d.shape]),
+      drops: this.drops.map((d) => [d.id, r1(d.pos.x), r1(d.pos.y), r2(d.angle), d.tag]),
       grenades: this.grenades.map((g) => [g.id, g.kind, r1(g.from.x), r1(g.from.y), r1(g.pos.x), r1(g.pos.y)]),
       mission: { step: m.step, status: m.status, fail: m.failReason, alarm: m.alarmRaised ? 1 : 0 },
       fuse: this.equipment?.fuse != null ? r2(this.equipment.fuse) : null,
@@ -5305,8 +5344,7 @@ export class GameScene extends Phaser.Scene {
     this.words?.clear();
     this.words = null;
     this.resultShown = true;
-    this.revealAll = true;
-    this.updateVision();
+    this.revealEveryone();
     this.holdGfx.clear();
     setLoop('heart', null);
     this.banner
@@ -5363,7 +5401,7 @@ export class GameScene extends Phaser.Scene {
       this.online!.session.relay(msg, undefined, !msg.pressed); // a press is never dropped
       this.pendingPressed = 0;
     }
-    if (this.resultShown) return;
+    if (this.resultShown) return this.animateFigures(dt); // as in update()
 
     const now = performance.now();
     const at = this.snaps.renderTime(now);
@@ -5492,10 +5530,13 @@ export class GameScene extends Phaser.Scene {
       d.view.destroy();
       this.netDrops.delete(id);
     }
-    for (const [id, x, y, angle, shape] of s.drops) {
+    for (const [id, x, y, angle, tag] of s.drops) {
       if (this.netDrops.has(id)) continue;
       const pos = { x, y };
-      this.netDrops.set(id, { id, angle, shape: shape as WeaponStats['shape'], pos, own: null, view: this.dropView(pos, angle, shape as WeaponStats['shape']) });
+      const { shape, owner, kind } = readDropTag(tag);
+      const slot = this.slotById(owner);
+      const build = (slot ? this.netGuns.get(slot)?.[kind]?.build : this.enemies.find((e) => e.guard.char.id === owner)?.build) ?? null;
+      this.netDrops.set(id, { id, angle, tag, pos, own: null, view: this.dropView(pos, angle, shape, build) });
     }
     const nadeIds = new Set(s.grenades.map((g) => g[0]));
     for (const [id, v] of this.netGrenades) {
@@ -5791,12 +5832,12 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** A gun lying on the floor. */
-  protected dropView(pos: Vec2, angle: number, shape: WeaponStats['shape']): Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image {
+  /** A gun lying on the floor (`build` null: which one is not known, so a plain one of its shape). */
+  protected dropView(pos: Vec2, angle: number, shape: WeaponStats['shape'], build: Build | null): Phaser.GameObjects.Rectangle | Phaser.GameObjects.Image {
     if (this.stage) {
       // Only its place: the 3D gun lying there follows it.
       const spot = this.add.rectangle(pos.x, pos.y, 12, 4, 0, 0).setRotation(angle).setDepth(3);
-      follow3D(this.stage, spot, droppedGunGeom(shape), 0);
+      follow3D(this.stage, spot, lyingGun(build ?? starterBuild(shape)), 0, true);
       return spot;
     }
     return this.textures.exists(ART_KEYS.guns) && GUN_SPRITES.includes(shape)
@@ -5918,9 +5959,8 @@ export class GameScene extends Phaser.Scene {
   /** What `c` is doing, as their 3D model shows it. */
   protected actOf(c: Character): Act {
     const slot = this.slotOf(c);
-    const length = (s: WeaponStats) => (s.shape === 'rifle' ? 8 + s.oal * 0.45 : 9);
     let hold: Hold = 'none';
-    let gunLength = 0;
+    let build: Build | null = null;
     let aim = 0;
     let reload: ReloadLook | null = null;
     if (slot) {
@@ -5928,7 +5968,7 @@ export class GameScene extends Phaser.Scene {
       if (slot.meleeOut && slot.melee) hold = slot.melee.lethal ? 'knife' : 'blunt';
       else if (c.armed && held) {
         hold = held.stats.shape;
-        gunLength = length(held.stats);
+        build = held.build;
         reload = reloadLook(held.gun, held.stats);
         aim = slot.aimT;
       }
@@ -5936,7 +5976,7 @@ export class GameScene extends Phaser.Scene {
       const e = this.enemies.find((x) => x.guard.char === c);
       if (e && !e.guard.type.melee) {
         hold = e.stats.shape;
-        gunLength = length(e.stats);
+        build = e.build;
         const gun = e.guard.gun;
         if (gun && gun.reloading > 0) reload = reloadLook({ ...GUARD_GUN, reloading: gun.reloading, reloadOf: gun.time }, e.stats);
         const s = e.guard.state;
@@ -5946,7 +5986,7 @@ export class GameScene extends Phaser.Scene {
     return {
       pose: this.poseOf(c),
       hold,
-      gunLength,
+      gun: build,
       aim,
       sneak: !!slot?.sneaking,
       sprint: !!slot?.sprinting,
@@ -5961,6 +6001,13 @@ export class GameScene extends Phaser.Scene {
   protected animateFigures(dt: number): void {
     for (const [c, f] of this.figures) f.fig.update(dt, f.view, this.actOf(c));
     for (const d of this.doors) d.fig?.update(dt);
+  }
+
+  /** The end: the result screen shows everyone, also those you never saw (so they take their pose now). */
+  protected revealEveryone(): void {
+    this.revealAll = true;
+    this.updateVision();
+    this.animateFigures(0);
   }
 
   /**
@@ -6053,8 +6100,9 @@ export class GameScene extends Phaser.Scene {
       const end = { x: o.x + Math.cos(a) * 900, y: o.y + Math.sin(a) * 900 };
       const t = segmentWallsT(o, end, this.blockers) ?? 1;
       const dot = { x: o.x + (end.x - o.x) * t, y: o.y + (end.y - o.y) * t };
+      const from = this.laserFrom(this.player, dot, o);
       g.lineStyle(1, 0xff2a2a, 0.35);
-      g.lineBetween(o.x, o.y, dot.x, dot.y);
+      g.lineBetween(from.x, from.y, dot.x, dot.y);
       g.fillStyle(0xff2a2a, 0.9);
       g.fillCircle(dot.x, dot.y, 2.5);
       // Guards who can see the dot close by come to check where it comes from.

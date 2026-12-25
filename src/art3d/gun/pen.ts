@@ -1,8 +1,8 @@
-// The modelling tool for gun parts on the workbench: machined shapes (profiles cut from the side,
-// turned tubes, pins, springs) gathered into one geometry per piece, with what each surface is made
-// of on its vertices, so finishes and furniture are only settings of the material
-// (render3d/gunMaterials.ts). Inches: x toward the muzzle, y up, z out of the gun's right side.
-// Rendering only.
+// The modelling tool for gun parts: machined shapes (profiles cut from the side, turned tubes, pins,
+// springs) gathered into one geometry per piece, with what each surface is made of on its vertices,
+// so finishes and furniture are only settings of the material (render3d/gunMaterials.ts, on the
+// workbench) or colours put on afterwards (render3d/heldGun.ts, in the game). Inches: x toward the
+// muzzle, y up, z out of the gun's right side. Rendering only.
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -41,11 +41,38 @@ export const WARM_GLOW = paint(0xfff0b8, 0, true);
 type P2 = readonly [number, number];
 type P3 = readonly [number, number, number];
 
+/** Seen from the side at game size (GunPen.small) this would be under a pixel or so. */
+function tooSmall(g: THREE.BufferGeometry): boolean {
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox!;
+  const long = max.x - min.x;
+  const tall = max.y - min.y;
+  return long * tall < 0.45 || Math.min(long, tall) < 0.12;
+}
+
+/** A turned profile without its small steps, for game size. */
+function plainer(prof: readonly P2[]): readonly P2[] {
+  const step = Math.min(0.15, 0.4 * Math.max(...prof.map(([, r]) => r)));
+  const out: P2[] = [prof[0]];
+  for (const p of prof.slice(1, -1)) {
+    const [x, r] = out[out.length - 1];
+    if (Math.abs(p[0] - x) > step || Math.abs(p[1] - r) > step) out.push(p);
+  }
+  out.push(prof[prof.length - 1]);
+  return out;
+}
+
 export class GunPen {
   /** Set when the browser draws without the graphics card: rounds cut more coarsely. */
   static coarse = false;
+  /**
+   * Set while a gun is modelled for somebody's hands in the game (render3d/heldGun.ts), where all of
+   * it is a few dozen pixels long: no bevels, rounds with few sides, and nothing too small to see.
+   */
+  static small = false;
   private readonly out: THREE.BufferGeometry[] = [];
   private partNo = 1;
+  private must = false;
 
   /** Later shapes are a new component: a seam is drawn where it meets the one before. */
   part(): this {
@@ -53,14 +80,27 @@ export class GunPen {
     return this;
   }
 
+  /** The next shape is drawn at any size: small, but it is what you know the gun by (a bolt handle). */
+  keep(): this {
+    this.must = true;
+    return this;
+  }
+
   private seg(n: number): number {
+    if (GunPen.small) return Math.max(6, Math.round(n * 0.34));
     return Math.max(5, Math.round(GunPen.coarse ? n * 0.6 : n));
   }
 
   /** Add a geometry; a flat-sided one is shaded smooth across edges gentler than `crease` radians. */
   add(g: THREE.BufferGeometry, surf: Surf, crease = 0): void {
+    const must = this.must;
+    this.must = false;
+    if (GunPen.small && !must && tooSmall(g)) {
+      g.dispose();
+      return;
+    }
     let q = g.index ? g.toNonIndexed() : g;
-    if (crease) q = toCreasedNormals(q, crease);
+    if (crease && !GunPen.small) q = toCreasedNormals(q, crease);
     for (const name of Object.keys(q.attributes)) if (name !== 'position' && name !== 'normal') q.deleteAttribute(name);
     const n = q.attributes.position.count;
     const tone = new Float32Array(n * 3);
@@ -76,7 +116,7 @@ export class GunPen {
 
   /** A profile seen from the side (x, y), `w` thick across the gun with its edges bevelled by `b`; `holes` cut through it. */
   side(pts: readonly P2[], w: number, surf: Surf, o: { b?: number; z?: number; holes?: readonly (readonly P2[])[]; round?: boolean } = {}): this {
-    const b = Math.min(o.b ?? 0.045, w * 0.45);
+    const b = GunPen.small ? 0 : Math.min(o.b ?? 0.045, w * 0.45);
     const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
     for (const h of o.holes ?? []) shape.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
     const g = new THREE.ExtrudeGeometry(shape, { depth: w - 2 * b, bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: o.round && !GunPen.coarse ? 3 : 1, steps: 1 });
@@ -87,7 +127,7 @@ export class GunPen {
 
   /** A cross-section seen from the front (z, y), drawn out from x0 to x1. */
   bar(pts: readonly P2[], x0: number, x1: number, surf: Surf, o: { b?: number; holes?: readonly (readonly P2[])[] } = {}): this {
-    const b = Math.min(o.b ?? 0.04, (x1 - x0) * 0.45);
+    const b = GunPen.small ? 0 : Math.min(o.b ?? 0.04, (x1 - x0) * 0.45);
     const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y)));
     for (const h of o.holes ?? []) shape.holes.push(new THREE.Path(h.map(([z, y]) => new THREE.Vector2(-z, y))));
     const g = new THREE.ExtrudeGeometry(shape, { depth: x1 - x0 - 2 * b, bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 1, steps: 1 });
@@ -107,7 +147,8 @@ export class GunPen {
    * `n` sides (`flat` shades each side flat: an octagon), first side turned by `phase`.
    */
   tube(prof: readonly P2[], surf: Surf, o: { y?: number; z?: number; n?: number; flat?: boolean; phase?: number } = {}): this {
-    const n = o.flat ? (o.n ?? 8) : this.seg(o.n ?? 22);
+    if (GunPen.small) prof = plainer(prof);
+    const n = o.flat ? Math.min(o.n ?? 8, GunPen.small ? 8 : 64) : this.seg(o.n ?? 22);
     const cy = o.y ?? 0;
     const cz = o.z ?? 0;
     const pos: number[] = [];
@@ -164,6 +205,7 @@ export class GunPen {
 
   /** A screw head, pin or button on the right side (and its twin on the left): centre (x, y), sticking out to |z|. */
   pin(x: number, y: number, r: number, z: number, surf: Surf, o: { n?: number; one?: boolean } = {}): this {
+    if (GunPen.small) return this;
     if (o.one) return this.rod([x, y, 0], [x, y, z], r, surf, { n: o.n ?? 12 });
     return this.rod([x, y, -z], [x, y, z], r, surf, { n: o.n ?? 12 });
   }
@@ -175,6 +217,7 @@ export class GunPen {
 
   /** A wire bent through `pts` (a trigger guard, a pull loop, a cord). */
   wire(pts: readonly P3[], r: number, surf: Surf, o: { closed?: boolean; n?: number; seg?: number } = {}): this {
+    if (GunPen.small) return this;
     const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), o.closed ?? false, 'catmullrom', 0.5);
     this.add(new THREE.TubeGeometry(curve, this.seg(o.seg ?? pts.length * 5), r, this.seg(o.n ?? 7), o.closed ?? false), surf);
     return this;
@@ -182,6 +225,7 @@ export class GunPen {
 
   /** A coil spring round a line along x. */
   spring(x0: number, x1: number, r: number, wire: number, turns: number, surf: Surf, o: { y?: number; z?: number } = {}): this {
+    if (GunPen.small) return this;
     const pts: THREE.Vector3[] = [];
     const per = GunPen.coarse ? 7 : 12;
     const n = Math.round(turns * per);
@@ -197,6 +241,7 @@ export class GunPen {
   teeth(x0: number, x1: number, y: number, w: number, surf: Surf, o: { down?: boolean; h?: number } = {}): this {
     const h = o.h ?? 0.17;
     const dir = o.down ? -1 : 1;
+    if (GunPen.small) return this.box(x0, x1, Math.min(y, y + dir * h), Math.max(y, y + dir * h), w * 0.9, surf);
     const lo = Math.min(y, y + dir * h * 0.5);
     this.box(x0, x1, lo, lo + h * 0.5, w * 0.8, surf, { b: 0.015 });
     const pitch = 0.39;
@@ -213,6 +258,7 @@ export class GunPen {
 
   /** Grooves (serrations, vents, flutes) on both sides: `n` dark cuts leaning by `lean`. */
   cuts(x0: number, step: number, n: number, y0: number, y1: number, z: number, w: number, o: { lean?: number; surf?: Surf } = {}): this {
+    if (GunPen.small) return this;
     const lean = o.lean ?? 0;
     for (let i = 0; i < n; i++) {
       const x = x0 + i * step;
@@ -226,6 +272,7 @@ export class GunPen {
    * middle, facing `a` (radians: 0 up, π/2 toward the right side); the tube's middle is at height `y`.
    */
   slot(x0: number, x1: number, w: number, r: number, a: number, surf: Surf, y = 0): this {
+    if (GunPen.small) return this;
     const e = Math.min(w, x1 - x0) / 2;
     const s = new THREE.Shape();
     s.moveTo(x0 + e, -e);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NET_ACTIONS, packActions, readInput, SnapBuffer, unpackActions, lerpAngle } from '../src/net/game';
+import { dropTag, NET_ACTIONS, packActions, readDropTag, readInput, SnapBuffer, unpackActions, lerpAngle } from '../src/net/game';
 
 describe('input packing', () => {
   it('round-trips any set of actions', () => {
@@ -8,6 +8,17 @@ describe('input packing', () => {
     expect([...unpackActions(mask)].sort()).toEqual([...want].sort());
     expect(NET_ACTIONS).not.toContain('back');
     expect(NET_ACTIONS.length).toBeLessThanOrEqual(31);
+  });
+});
+
+describe('a dropped gun, in a word', () => {
+  it('says how it is held, whose it was and which of their two', () => {
+    expect(readDropTag(dropTag('rifle', 'enemy12'))).toEqual({ shape: 'rifle', owner: 'enemy12', kind: 'primary' });
+    expect(readDropTag(dropTag('pistol', 'p1', 'secondary'))).toEqual({ shape: 'pistol', owner: 'p1', kind: 'secondary' });
+  });
+  it('reads one that only says how it is held', () => {
+    expect(readDropTag('rifle')).toMatchObject({ shape: 'rifle', owner: '' });
+    expect(readDropTag('')).toMatchObject({ shape: 'pistol', owner: '' });
   });
 });
 

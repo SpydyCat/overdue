@@ -8,7 +8,7 @@
 import Phaser from 'phaser';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { inkMaterial, setGrey } from './materials';
+import { inkMaterial, setGrey, setSampling } from './materials';
 import { hideFromCameras, SOFTWARE_GL } from '../ui/resolution';
 
 /** Screen px drawn past each edge of the view: the Phaser camera moves a little after we draw. */
@@ -18,11 +18,17 @@ const CAM_Z = 300;
 const NEAR = 1;
 const FAR = 700;
 
+/** Thin things in a view at most (Stage3D.thin): the rest have their outline inside, like other things. */
+const MAX_THIN = 96;
+
 interface Shared {
   r: THREE.WebGLRenderer;
   ink: THREE.ShaderMaterial;
   quad: THREE.Scene;
   quadCam: THREE.Camera;
+  /** The ink of thin things: the same settings, on a rectangle over each of them. */
+  thin: THREE.Scene;
+  rects: THREE.BufferGeometry;
 }
 let shared: Shared | null = null;
 let failed = false;
@@ -41,7 +47,15 @@ export function sharedRenderer(): Shared | null {
     const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ink);
     tri.frustumCulled = false;
     quad.add(tri);
-    shared = { r, ink, quad, quadCam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+    const thinInk = inkMaterial(true);
+    thinInk.uniforms = ink.uniforms;
+    const rects = new THREE.BufferGeometry();
+    rects.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_THIN * 18), 3).setUsage(THREE.DynamicDrawUsage));
+    const thin = new THREE.Scene();
+    const boxes = new THREE.Mesh(rects, thinInk);
+    boxes.frustumCulled = false;
+    thin.add(boxes);
+    shared = { r, ink, quad, quadCam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), thin, rects };
   } catch (e) {
     console.warn('3D view unavailable, falling back to flat shapes', e);
     failed = true;
@@ -83,6 +97,12 @@ export interface Orbit {
 
 /** How far the turned camera stands from its target, game px (it sees this far either side). */
 const ORBIT_D = 900;
+
+/** Drawn at all: neither it nor anything it is in is hidden. */
+function shownInScene(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
 
 let serial = 0;
 
@@ -200,6 +220,13 @@ export class Stage3D {
     obj.traverse((o) => o.layers.set(layer + 1));
   }
 
+  /**
+   * The thin things in the world (guns, blades: meshes with a `thin` toonMaterial). The ink that puts
+   * their outline round the outside is drawn only on a rectangle about each, so they must all be in
+   * here. Take one out again when it is gone.
+   */
+  readonly thin = new Set<THREE.Mesh>();
+
   /** Called just before each draw (things that follow Phaser objects take their place then). */
   readonly beforeRender = new Set<() => void>();
   /** Called just after each draw, when toScene() knows where things were drawn (the eyes' glow). */
@@ -307,6 +334,7 @@ export class Stage3D {
     const cam = this.cam;
     const scale = this.aim(x0, y0, ww, wh, zoom);
     setGrey(this.grey);
+    setSampling(zoom * this.unit * this.ss);
 
     const n = this.layers.length;
     r.setRenderTarget(null);
@@ -333,6 +361,7 @@ export class Stage3D {
       r.setScissorTest(true);
       ink.uOrigin.value.set(0, y);
       r.render(s.quad, s.quadCam);
+      if (this.thinRects(i, s.rects, ink.uLine.value / this.ss + 2)) r.render(s.thin, s.quadCam);
       r.setScissorTest(false);
       v.images[i].setPosition(x0, y0).setDisplaySize(ww, wh);
     }
@@ -341,10 +370,41 @@ export class Stage3D {
     for (const f of this.afterRender) f();
   }
 
+  /** Rectangles over the thin things drawn on layer `i`, `pad` screen px wider all round. False if there are none. */
+  private thinRects(i: number, rects: THREE.BufferGeometry, pad: number): boolean {
+    let n = 0;
+    const pos = rects.attributes.position as THREE.BufferAttribute;
+    const px = (pad * 2) / this.w;
+    const py = (pad * 2) / this.h;
+    const p = this._p;
+    for (const m of this.thin) {
+      if (!m.layers.isEnabled(i + 1) || !shownInScene(m)) continue;
+      const box = m.geometry.boundingBox;
+      if (!box) continue;
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let k = 0; k < 8; k++) {
+        p.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).applyMatrix4(m.matrixWorld).project(this.cam);
+        x0 = Math.min(x0, p.x);
+        x1 = Math.max(x1, p.x);
+        y0 = Math.min(y0, p.y);
+        y1 = Math.max(y1, p.y);
+      }
+      if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) continue;
+      [x0, y0, x1, y1] = [x0 - px, y0 - py, x1 + px, y1 + py];
+      pos.array.set([x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0], n * 18);
+      if (++n === MAX_THIN) break;
+    }
+    if (!n) return false;
+    pos.needsUpdate = true;
+    rects.setDrawRange(0, n * 6);
+    return true;
+  }
+
   destroy(): void {
     if (this.dead) return;
     this.dead = true;
     this.unhook();
+    this.thin.clear();
     this.beforeRender.clear();
     this.afterRender.clear();
     for (const t of this.owned) t.dispose();

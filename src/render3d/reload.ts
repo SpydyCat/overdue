@@ -17,8 +17,10 @@ export interface ReloadPose {
   u: number;
   /** The magazine: in the gun, in the hand, or nowhere (dropped, the new one still in its pouch). */
   mag: 'gun' | 'hand' | 'none';
-  /** 0..1: a clamped pair turned over in the hand. */
+  /** 0..1: a clamped pair turned round in the hand. */
   flip: number;
+  /** 0..1: a cylinder swung open. */
+  open: number;
   /** 0..1: the gun jerked by the magazine going home or the bolt coming back. */
   jolt: number;
 }
@@ -59,9 +61,12 @@ const SWAP: Key[] = [
   { t: 1, at: 'grip', mag: 'gun' },
 ];
 
+/** When a cylinder is open, in shares of its reload. */
+const OPEN = [0.12, 0.9] as const;
+
 /** A cylinder: open it, a trip to the belt for each round, snap it shut. */
 function cylinder(rounds: number): Key[] {
-  const [a, b] = [0.12, 0.9];
+  const [a, b] = OPEN;
   const each = (b - a) / rounds;
   const keys: Key[] = [
     { t: 0, at: 'grip', mag: 'gun' },
@@ -77,6 +82,7 @@ function cylinder(rounds: number): Key[] {
 /** How long a knock shows, in shares of the reload. */
 const JOLT = 0.06;
 const ease = (u: number) => u * u * (3 - 2 * u);
+const share = (v: number) => Math.max(0, Math.min(1, v));
 
 export function reloadPose({ t, kind, rounds }: ReloadLook): ReloadPose {
   const keys = kind === 'swap' ? SWAP : kind === 'rounds' ? cylinder(Math.max(1, rounds)) : MAG;
@@ -91,7 +97,8 @@ export function reloadPose({ t, kind, rounds }: ReloadLook): ReloadPose {
     to: next.at,
     u: ease(Math.max(0, Math.min(1, (at - k.t) / (next.t - k.t)))),
     mag: at >= 1 ? 'gun' : k.mag,
-    flip: kind === 'swap' ? ease(Math.max(0, Math.min(1, (at - 0.38) / 0.24))) : 0,
+    flip: kind === 'swap' ? ease(share((at - 0.38) / 0.24)) : 0,
+    open: kind === 'rounds' ? ease(share((at - OPEN[0] + 0.04) / 0.05) * share((OPEN[1] + 0.03 - at) / 0.04)) : 0,
     jolt,
   };
 }

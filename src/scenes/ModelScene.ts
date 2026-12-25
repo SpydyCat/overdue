@@ -8,7 +8,11 @@ import * as THREE from 'three';
 import { HUE, tint } from '../art3d/tone';
 import { CONFIG } from '../config';
 import { UI_CURSOR, UI_FONT } from '../data/art';
+import { ENEMY_WEAPONS } from '../data/enemyLoadouts';
 import { LOOKS, type Look } from '../data/looks';
+import { RIFLE_PARTS, type GunRecipe } from '../data/weaponParts';
+import { SANTA_GUNS } from '../logic/santaRun';
+import { computeStats, recipeBuild, starterBuild, type Build } from '../logic/weapons';
 import { bake } from '../render3d/bake';
 import type { ReloadLook } from '../logic/firearm';
 import { DogFigure, HumanFigure, type Act, type FigurePose, type Follow, type Hold } from '../render3d/figure';
@@ -57,15 +61,32 @@ const POSES: [FigurePose, string][] = [
   ['down', 'knocked down'],
   ['dead', 'dead'],
 ];
-const HOLDS: [Hold, string][] = [
-  ['none', 'nothing'],
-  ['pistol', 'pistol'],
-  ['rifle', 'rifle'],
-  ['knife', 'knife'],
-  ['blunt', 'baton'],
+/** What they can hold: nothing, a gun of each kind there is (the starters, the enemies', some odd ones), a blade, a club. */
+const IN_HAND: { name: string; hold: Hold; gun: Build | null }[] = [
+  { name: 'nothing', hold: 'none', gun: null },
+  aGun('pistol', starterBuild('pistol')),
+  aGun('rifle', starterBuild('rifle')),
+  ...Object.entries({
+    PDW: ENEMY_WEAPONS.merc_pdw,
+    'pump shotgun': ENEMY_WEAPONS.riot,
+    'operator carbine': ENEMY_WEAPONS.operator,
+    'cut-down carbine': ENEMY_WEAPONS.sawnoff,
+    'hunting rifle': ENEMY_WEAPONS.old_rifle,
+    'marksman rifle': ENEMY_WEAPONS.mayor_rifle,
+    'belt-fed gun': ENEMY_WEAPONS.heavy_mg,
+    'suppressed rifle': ENEMY_WEAPONS.warlord_named,
+    revolver: { parts: { chambering: 'ch_44', magazine: 'mag_cyl' }, barrelIn: 6 },
+    bullpup: { parts: { ...RIFLE_PARTS, optic: 'op_dot' }, barrelIn: 16, layout: 'bullpup' },
+    'top magazine': { parts: { action: 'act_rapid', stock: 'stk_folding', magazine: 'mag_50' }, barrelIn: 8, layout: 'top' },
+    'clamped pair': { parts: { ...RIFLE_PARTS, action: 'act_auto', magazine: 'mag_dual', muzzle: 'mz_bayonet' }, barrelIn: 16 },
+    "Santa's launcher": SANTA_GUNS.secondary,
+  } satisfies Record<string, GunRecipe>).map(([name, r]) => aGun(name, recipeBuild(r))),
+  { name: 'knife', hold: 'knife', gun: null },
+  { name: 'baton', hold: 'blunt', gun: null },
 ];
-/** How far a gun reaches past the hand (GameScene.actOf: a pistol 9, a rifle 8 + 0.45 x its length in inches). */
-const GUN_LENGTH: Partial<Record<Hold, number>> = { pistol: 9, rifle: 8 + 35 * 0.45 };
+function aGun(name: string, gun: Build): { name: string; hold: Hold; gun: Build } {
+  return { name, hold: computeStats(gun).shape, gun };
+}
 /** The reloads there are (logic/firearm.ts), each over and over, and s one takes. */
 const RELOAD_KINDS: { name: string; kind: ReloadLook['kind']; time: number }[] = [
   { name: 'no', kind: 'mag', time: 1 },
@@ -271,13 +292,13 @@ export class ModelScene extends Phaser.Scene {
   }
 
   private act(): Act {
-    const hold = HOLDS[this.hold][0];
+    const { hold, gun } = IN_HAND[this.hold];
     const shield = SHIELDS[this.shield];
     const mv = MOVES[this.move];
     return {
       pose: POSES[this.pose][0],
       hold,
-      gunLength: GUN_LENGTH[hold] ?? 0,
+      gun,
       aim: this.aim ? 1 : 0,
       sneak: !!mv.sneak,
       sprint: !!mv.sprint,
@@ -377,7 +398,7 @@ export class ModelScene extends Phaser.Scene {
     const rows: (Row | string)[] = [
       { keys: 'Q E', label: 'Model', value: () => MODELS[this.model].name, step: (d) => this.pickModel(d) },
       { keys: 'P', label: 'Pose', value: () => POSES[this.pose][1], step: cycle(() => this.pose, (i) => (this.pose = i), POSES.length) },
-      { keys: 'G', label: 'In hand', value: () => HOLDS[this.hold][1], step: cycle(() => this.hold, (i) => (this.hold = i), HOLDS.length) },
+      { keys: 'G', label: 'In hand', value: () => IN_HAND[this.hold].name, step: cycle(() => this.hold, (i) => (this.hold = i), IN_HAND.length) },
       { keys: 'B', label: 'Shield', value: () => SHIELDS[this.shield], step: cycle(() => this.shield, (i) => (this.shield = i), SHIELDS.length) },
       { keys: 'A', label: 'Aiming', value: () => (this.aim ? 'yes' : 'no'), step: () => (this.aim = !this.aim) },
       { keys: 'R', label: 'Reloading', value: () => RELOAD_KINDS[this.reload].name, step: cycle(() => this.reload, (i) => ((this.reload = i), (this.reloadFor = 0)), RELOAD_KINDS.length) },

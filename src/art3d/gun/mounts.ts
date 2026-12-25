@@ -1,7 +1,7 @@
 // What goes on the outside: sights and scopes, foregrips and bipods, lasers and lights.
 // Rendering only.
 import type { GunFrame } from './frame';
-import { BLACK, BRIGHT, DARK, GLASS, GREEN_GLOW, RED_GLOW, RUBBER, STEEL, WARM_GLOW, furniture, grey, type GunPen, type Surf } from './pen';
+import { BLACK, BRIGHT, DARK, GLASS, GREEN_GLOW, GunPen, RED_GLOW, RUBBER, STEEL, WARM_GLOW, furniture, grey, type Surf } from './pen';
 import type { Piece } from './piece';
 
 const FUR = furniture(1);
@@ -169,11 +169,12 @@ function under(p: GunPen, id: string): void {
       for (let i = 0; i < 4; i++) p.side([[-1.1 + i * 0.36, -0.52 - i * 0.12], [-1.0 + i * 0.36, -0.55 - i * 0.12], [-0.9 + i * 0.36, -0.36 - i * 0.1], [-1.0 + i * 0.36, -0.33 - i * 0.1]], 0.9, furniture(0.78), { b: 0.02 });
       break;
     case 'ub_bipod':
+      // At game size its legs are stouter, or its feet float.
       p.box(-0.62, 0.62, -0.34, 0.06, 1.0, DARK, { b: 0.06 });
       p.part().rodX(-0.5, 0.5, 0.2, STEEL, { y: -0.44 });
       for (const s of [-1, 1]) {
-        p.part().rod([0.1, -0.5, s * 0.3], [0.45, -2.5, s * 1.15], 0.17, STEEL);
-        p.part().rod([0.42, -2.35, s * 1.09], [0.72, -4.0, s * 1.82], 0.1, BRIGHT);
+        p.part().rod([0.1, -0.5, s * 0.3], [0.45, -2.5, s * 1.15], GunPen.small ? 0.27 : 0.17, STEEL);
+        p.part().rod([0.42, -2.35, s * 1.09], [0.72, -4.0, s * 1.82], GunPen.small ? 0.27 : 0.1, BRIGHT);
         p.part().rod([0.4, -2.2, s * 1.02], [0.47, -2.62, s * 1.2], 0.22, DARK);
         p.part().ball(0.74, -4.08, s * 1.85, 0.21, RUBBER);
       }

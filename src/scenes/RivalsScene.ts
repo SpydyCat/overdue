@@ -316,8 +316,7 @@ export class RivalsScene extends GameScene {
         : `R rematch  |  ${kbName(this.binds.kb.back)} ${this.online ? 'lobby (everyone)' : 'menu'}${this.pad.connected || this.coop ? '\npad: A rematch  |  B back' : ''}`
       : `Next round in ${Math.round(CONFIG.rivals.roundPauseMs / 1000)}s`;
     this.resultShown = true;
-    this.revealAll = true;
-    this.updateVision();
+    this.revealEveryone();
     this.physics.pause();
     this.holdGfx.clear();
     setLoop('heart', null);

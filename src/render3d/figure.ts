@@ -2,9 +2,10 @@
 // character's Phaser container: the game still moves, turns, hides and stacks that, and the hit zones
 // stay the flat shapes of logic/body.ts, an invisible layer the model is drawn under. The model is
 // posed every frame from what the character is doing: arms down at the sides standing empty-handed,
-// a walk or run that steps the way they are going, a crouch when sneaking, a gun held ready or up to
-// the eye, recoil, a melee swing, a throw, a reload, hands up, cowering, tied up sitting, a fall when
-// they die. Wounded zones turn blood red. Rendering only.
+// a walk or run that steps the way they are going, a crouch when sneaking, the gun they really carry
+// (heldGun.ts) held ready or up to the eye and never quite level, recoil, a melee swing, a throw, a
+// reload, hands up, cowering, tied up sitting, a fall when they die. Wounded zones turn blood red.
+// Rendering only.
 //
 // Built in game axes (x where they face, y to their right, z up, 1 unit = 1 game px), then turned
 // into three's (y up the screen) by bake.ts. Inside this file vectors are in three's axes; G() makes
@@ -15,12 +16,17 @@ import type { Model } from '../art3d/toon';
 import { shade, type Tone } from '../art3d/tone';
 import { DOG_LOOK, type Look } from '../data/looks';
 import { bake, type ZoneOf } from './bake';
-import { badgeGeom, bluntGeom, knifeGeom, magazineGeom, PISTOL_POINTS, pistolGeom, rifleGeom, riflePoints, ropeGeom, shieldFlatGeom, shieldGeom, type GunPoints } from './items';
+import { badgeGeom, bluntGeom, knifeGeom, ropeGeom, shieldFlatGeom, shieldGeom } from './items';
 import { EyeGlow } from './eyes';
+import { gunLean, type V3 } from './gunHold';
+import { heldGun, lyingGun, type HeldGun } from './heldGun';
 import type { ReloadLook } from '../logic/firearm';
+import type { Build } from '../logic/weapons';
 import { reloadPose, type HandAt } from './reload';
 import { setHurt, toonMaterial } from './materials';
 import { Stage3D } from './stage';
+import { thinMaterial } from './things';
+import { CONFIG } from '../config';
 import { hiddenFromCameras } from '../ui/resolution';
 
 export type FigurePose = 'stand' | 'dead' | 'down' | 'tied' | 'surrender' | 'cower';
@@ -30,8 +36,8 @@ export type Hold = 'none' | 'pistol' | 'rifle' | 'knife' | 'blunt';
 export interface Act {
   pose: FigurePose;
   hold: Hold;
-  /** How far the gun reaches ahead of the hand, game px. */
-  gunLength: number;
+  /** The gun they hold (hold 'pistol' or 'rifle'), or that lies by them when they are down. */
+  gun: Build | null;
   /** 0..1: the gun brought up to the eye. */
   aim: number;
   sneak: boolean;
@@ -45,7 +51,7 @@ export interface Act {
   badge: number | null;
 }
 
-export const STILL: Act = { pose: 'stand', hold: 'none', gunLength: 0, aim: 0, sneak: false, sprint: false, reload: null, hurt: [], shield: null, badge: null };
+export const STILL: Act = { pose: 'stand', hold: 'none', gun: null, aim: 0, sneak: false, sprint: false, reload: null, hurt: [], shield: null, badge: null };
 
 /** The Phaser object a figure stands in for (a Container): where it is, which way it faces, whether it shows. */
 export interface Follow {
@@ -68,6 +74,7 @@ const FLOOR_DEPTH = 4;
 const G = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, -y, z);
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
+const Z = new THREE.Vector3(0, 0, 1);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const smooth = (t: number) => {
   const u = clamp(t, 0, 1);
@@ -282,6 +289,18 @@ function ik(a: THREE.Vector3, t: THREE.Vector3, l1: number, l2: number, pole: TH
   joint.copy(a).addScaledVector(_d, x).addScaledVector(_p, h);
 }
 
+/** How far a hand gets from the shoulder, holding on to something. */
+const REACH = UPPER + FORE - 0.8;
+
+/** Bring `p`, a hand's hold on a gun that runs along `axis`, back along the gun until the arm reaches it. */
+function withinReach(p: THREE.Vector3, shoulder: THREE.Vector3, axis: THREE.Vector3): void {
+  _d.subVectors(p, shoulder);
+  const over = _d.lengthSq() - REACH * REACH;
+  if (over <= 0) return;
+  const along = _d.dot(axis);
+  p.addScaledVector(axis, Math.sqrt(Math.max(0, along * along - over)) - along);
+}
+
 /** Lay a bone mesh (built along +x from its origin) from `a` to `b`. */
 function bone(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3): void {
   mesh.position.copy(a);
@@ -467,6 +486,8 @@ export class HumanFigure extends Figure {
   private readonly tgt = new Float32Array(N);
   private readonly fin = new Float32Array(N);
   private started = false;
+  /** Each their own way of holding a gun, -1 to 1. */
+  private readonly habit: number;
   private phase = 0;
   private gait = 0;
   private kickT = 0;
@@ -482,10 +503,11 @@ export class HumanFigure extends Figure {
   private emptyFall = 0;
   private aim = 0;
   private hat = true;
-  private itemKey = '';
-  private holding = false;
-  private looseMag = false;
-  private points: GunPoints = PISTOL_POINTS;
+  private itemKind: Hold = 'none';
+  /** The gun in hand (null: none, or something else is). */
+  private gun: HeldGun | null = null;
+  /** Their gun on the floor beside them, when they are down. */
+  private readonly laid: THREE.Mesh;
   private shieldArc = 0;
   private badgeColor: number | null = null;
   /** Which way they fall and fling their arms (a coin per person). */
@@ -498,6 +520,7 @@ export class HumanFigure extends Figure {
   constructor(stage: Stage3D, look: Look, seed = 0) {
     super(stage, HUMAN);
     this.flip = seed % 2 ? -1 : 1;
+    this.habit = Math.sin(seed * 12.9898);
     const p = (this.parts = humanParts(look));
     this.pelvis = this.mesh(p.pelvis);
     this.torso = this.mesh(p.torso);
@@ -514,11 +537,17 @@ export class HumanFigure extends Figure {
     this.badge = this.mesh(new THREE.BufferGeometry(), this.torso);
     this.badge.position.copy(G(2.6, -4.2, 14.4));
     this.rope = this.mesh(ropeGeom());
-    this.magazine = this.mesh(magazineGeom('rifle'));
-    this.emptyMag = new THREE.Mesh(magazineGeom('rifle'), this.mat);
-    this.emptyMag.visible = false;
+    this.magazine = this.mesh(new THREE.BufferGeometry());
+    this.laid = this.mesh(new THREE.BufferGeometry(), this.root);
+    this.laid.position.copy(G(6, 21, 0));
+    this.laid.rotation.z = 0.5 + 0.5 * this.habit;
+    this.emptyMag = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.stage.add(this.emptyMag, LAYER_FLOOR);
-    for (const m of [this.magazine, this.item, this.shieldUp, this.shieldFlat, this.badge, this.rope]) m.visible = false;
+    for (const m of [this.magazine, this.laid, this.emptyMag, this.item, this.shieldUp, this.shieldFlat, this.badge, this.rope]) m.visible = false;
+    for (const m of this.thin()) {
+      m.material = thinMaterial(stage);
+      stage.thin.add(m);
+    }
     this.show();
     if (look.eyes !== undefined) {
       this.eyes = new EyeGlow(stage, look.eyes);
@@ -550,11 +579,30 @@ export class HumanFigure extends Figure {
     );
   }
 
+  /** The guns and blades of it, which are drawn as thin things (materials.ts ToonOptions). */
+  private thin(): THREE.Mesh[] {
+    return [this.item, this.magazine, this.laid, this.emptyMag];
+  }
+
   override destroy(): void {
+    for (const m of this.thin()) this.stage.thin.delete(m);
     this.stage.afterRender.delete(this.drawEyes);
     this.eyes?.destroy();
     this.emptyMag.removeFromParent();
     super.destroy();
+  }
+
+  /**
+   * Where the muzzle of the gun in their hands is as last drawn, or what its laser comes out of, if
+   * they stood at `at` facing `facing` (game px). Null without a gun in hand (or a laser on it).
+   */
+  gunPoint(what: 'muzzle' | 'laser', at: { x: number; y: number }, facing: number): { x: number; y: number } | null {
+    const p = this.item.visible ? this.gun?.points[what] : null;
+    if (!p) return null;
+    const q = new THREE.Vector3(...p).applyQuaternion(this.item.quaternion).add(this.item.position).applyMatrix4(this.body.matrix);
+    const c = Math.cos(facing);
+    const s = Math.sin(facing);
+    return { x: at.x + q.x * c + q.y * s, y: at.y + q.x * s - q.y * c };
   }
 
   /** A shot: the gun kicks. */
@@ -563,7 +611,7 @@ export class HumanFigure extends Figure {
   }
 
   /** A melee blow: a swing across the front, or a thrust with the gun in hand (a bayonet, a gun butt). */
-  swing(kind: 'cut' | 'stab' = /^(pistol|rifle)/.test(this.itemKey) ? 'stab' : 'cut'): void {
+  swing(kind: 'cut' | 'stab' = this.gun ? 'stab' : 'cut'): void {
     this.swingT = 0;
     this.swingKind = kind;
   }
@@ -669,6 +717,11 @@ export class HumanFigure extends Figure {
       a[P.hPitch] = -0.15;
     }
     const aim = this.aim;
+    if (act.gun && (act.hold === 'pistol' || act.hold === 'rifle')) {
+      const { lean, dip } = gunLean(aim, act.sprint, this.habit, this.time);
+      a[P.iRoll] = -lean;
+      a[P.iPitch] = -dip;
+    }
     if (act.shield?.up) {
       set3(a, P.hL, 12.5, -3.5, 30);
       set3(a, P.hR, 12, 4.5, 30);
@@ -682,29 +735,26 @@ export class HumanFigure extends Figure {
       a[P.sup] = 1;
       if (act.sprint) {
         set3(a, P.hR, 9, 6, 30);
-        a[P.iPitch] = -0.7;
+        a[P.iPitch] -= 0.3;
         a[P.sup] = 0.4;
-      } else {
-        set3(a, P.hR, 12 + 4 * aim, 2.5 - 1.3 * aim, 36 + 7 * aim);
-        a[P.iPitch] = -0.15 * (1 - aim);
-      }
+      } else set3(a, P.hR, 12 + 4 * aim, 2.5 - 1.3 * aim, 36 + 7 * aim);
       set3(a, P.hL, 11, -2, 36);
     } else if (act.hold === 'rifle') {
       a[P.swingArms] = 0;
-      a[P.tYaw] = 0.35;
-      a[P.hYaw] = -0.35;
+      a[P.tYaw] = 0.45;
+      a[P.hYaw] = -0.45;
       set3(a, P.eL, 0, -0.4, -1);
       set3(a, P.eR, -0.2, 1, -0.2);
       a[P.sup] = 1;
+      // The butt in front of the shoulder: the longer the stock, the further out the hand.
+      const out = clamp(4 + (this.gun?.points.behind ?? 7), 10, 14);
       if (act.sprint) {
-        set3(a, P.hR, 4, 5, 33);
-        a[P.iYaw] = -0.5;
-        a[P.iPitch] = -0.35;
+        set3(a, P.hR, out - 3, 5.5, 33);
+        a[P.iYaw] = -0.55;
         a[P.tYaw] = 0.2;
       } else {
-        set3(a, P.hR, 5 + 2 * aim, 3, 37 + 5 * aim);
-        a[P.iYaw] = -0.03;
-        a[P.iPitch] = -0.12 * (1 - aim);
+        set3(a, P.hR, out, 5.5 - 1.7 * aim, 36 + 6.5 * aim);
+        a[P.iYaw] = -0.1 + 0.05 * aim;
       }
       set3(a, P.hL, 12, -2, 35);
     } else if (act.hold === 'knife' || act.hold === 'blunt') {
@@ -725,10 +775,11 @@ export class HumanFigure extends Figure {
     if (act.reload && (act.hold === 'pistol' || act.hold === 'rifle') && !act.shield?.up) {
       // The gun comes in close to the chest, muzzle up, and they glance down at it.
       a[P.relo] = 1;
-      set3(a, P.hR, act.hold === 'rifle' ? 7 : 11.5, 4.5, 38);
+      set3(a, P.hR, act.hold === 'rifle' ? 9 : 11.5, 4.5, 38);
       a[P.tYaw] = act.hold === 'rifle' ? 0.2 : 0;
       a[P.iYaw] = -0.18;
       a[P.iPitch] = 0.3;
+      a[P.iRoll] = 0; // it leans the other way (solve)
       a[P.hPitch] += 0.3;
       a[P.hYaw] = -0.12;
       a[P.sup] = 1;
@@ -736,24 +787,22 @@ export class HumanFigure extends Figure {
     return [0, 0, 0, 0, 0];
   }
 
-  /** The thing in hand, made to the gun's length (null: nothing). */
+  /** The thing in hand: the gun they carry, a blade, a club or nothing. */
   private hold(act: Act): void {
-    const kind = act.pose === 'stand' && !act.shield?.up ? act.hold : 'none';
-    const len = Math.round(act.gunLength);
-    const gun = kind === 'pistol' || kind === 'rifle';
-    const loose = gun && !!act.reload && act.reload.kind !== 'rounds'; // its magazine is a mesh of its own
-    const key = gun ? `${kind}${len}${loose ? '-loose' : ''}` : kind;
-    if (key === this.itemKey) return;
-    this.itemKey = key;
-    this.holding = kind !== 'none';
-    this.looseMag = loose;
-    if (gun) this.magazine.geometry = magazineGeom(kind);
-    if (kind === 'pistol') {
-      this.item.geometry = pistolGeom(len);
-      this.points = PISTOL_POINTS;
-    } else if (kind === 'rifle') {
-      this.item.geometry = rifleGeom(len + 13, !loose);
-      this.points = riflePoints(len + 13);
+    const armed = act.hold === 'pistol' || act.hold === 'rifle';
+    const up = act.pose === 'stand' && !act.shield?.up;
+    // A gun goes down with them.
+    const down = armed && act.gun && (act.pose === 'dead' || act.pose === 'down') ? lyingGun(act.gun) : null;
+    this.laid.visible = !!down;
+    if (down) this.laid.geometry = down;
+    const gun = up && armed && act.gun ? heldGun(act.gun) : null;
+    const kind = !up || (armed && !gun) ? 'none' : act.hold;
+    if (gun === this.gun && kind === this.itemKind) return;
+    this.itemKind = kind;
+    this.gun = gun;
+    if (gun) {
+      this.item.geometry = gun.body;
+      this.magazine.geometry = gun.mag;
     } else if (kind === 'knife') this.item.geometry = knifeGeom();
     else if (kind === 'blunt') this.item.geometry = bluntGeom();
   }
@@ -849,8 +898,9 @@ export class HumanFigure extends Figure {
         a[P.hL + 2] += 0.24 * arm * Math.max(0, -s);
         a[P.hR + 2] += 0.24 * arm * Math.max(0, s);
       }
-      // A held gun bobs with the step.
+      // A held gun bobs and rocks with the step.
       a[P.hR + 2] += 0.6 * g * c * (1 - a[P.swingArms]);
+      if (this.gun) a[P.iRoll] += 0.06 * g * s;
     }
 
     // Recoil, flinching, a swing, a throw.
@@ -860,6 +910,7 @@ export class HumanFigure extends Figure {
     a[P.hR] -= 2.4 * kk;
     a[P.hR + 2] += 0.8 * kk;
     a[P.iPitch] += 0.3 * kk;
+    if (this.gun) a[P.iRoll] -= 0.16 * kk;
     a[P.tPitch] -= 0.05 * kk;
     const fl = this.flinch;
     a[P.tPitch] -= 0.18 * fl;
@@ -886,7 +937,7 @@ export class HumanFigure extends Figure {
         }
       }
     }
-    let itemShown = this.holding;
+    let itemShown = this.itemKind !== 'none';
     if (this.throwT >= 0) {
       // Wind up behind the shoulder, then the arm comes over and forward (the gun put away meanwhile).
       this.throwT += dt / 0.55;
@@ -913,7 +964,8 @@ export class HumanFigure extends Figure {
 
   /** An empty magazine let go of falls to the floor and lies there a while. */
   private dropEmpty(dt: number, f: Follow): void {
-    const now = this.looseMag && this.item.visible ? reloadPose(this.reloading).mag : 'gun';
+    // (A cylinder stays on its gun: only the rounds come out.)
+    const now = this.gun && this.item.visible && this.reloading.kind !== 'rounds' ? reloadPose(this.reloading).mag : 'gun';
     const e = this.emptyMag;
     if (this.magWas === 'hand' && now === 'none') {
       e.geometry = this.magazine.geometry;
@@ -960,38 +1012,51 @@ export class HumanFigure extends Figure {
     grip.copy(G(a[P.hR], a[P.hR + 1], a[P.hR + 2]));
     const relo = a[P.relo];
     const re = relo > 0.001 ? reloadPose(this.reloading) : null;
-    // Canted over to the left for a reload, so the magazine (and the work) shows from above.
-    quat(qi, a[P.iYaw], -(a[P.iPitch] + (re ? 0.16 * re.jolt * relo : 0)), a[P.iRoll] + 1.05 * relo);
+    // Leaned over the other way for a reload, so the magazine (and the work) shows from above.
+    quat(qi, a[P.iYaw], -(a[P.iPitch] + (re ? 0.16 * re.jolt * relo : 0)), a[P.iRoll] + CONFIG.look.held.reloadLean * relo);
     if (re) grip.add(tmp.copy(G(-1.6, 0.6, 1)).multiplyScalar(re.jolt * relo));
     this.item.position.copy(grip);
     this.item.quaternion.copy(qi);
     this.item.visible = itemShown;
     hR.copy(grip);
     hL.copy(G(a[P.hL], a[P.hL + 1], a[P.hL + 2]));
-    if (a[P.sup] > 0.001 && this.item.visible) {
-      sup.copy(this.points.support).applyQuaternion(qi).add(grip);
+    const gun = this.item.visible ? this.gun : null;
+    this.magazine.visible = !!gun;
+    if (gun) {
+      /** A place on the gun, in the body's frame. */
+      const on = (p: V3 | THREE.Vector3, to: THREE.Vector3): THREE.Vector3 => (p instanceof THREE.Vector3 ? to.copy(p) : to.set(...p)).applyQuaternion(qi).add(grip);
+      on(gun.points.support, sup);
+      withinReach(sup, shL, tmp.copy(X).applyQuaternion(qi));
       hL.lerp(sup, clamp(a[P.sup], 0, 1));
-    }
-    this.magazine.visible = false;
-    if (re && this.item.visible) {
-      const pts = this.points;
-      /** A place the free hand goes, in the body's frame. */
-      const place = (p: HandAt, out: THREE.Vector3): THREE.Vector3 => {
-        if (p === 'pouch') return out.copy(G(5.5, -10, 0.5)).applyQuaternion(qt).add(waist);
-        if (p === 'away') return out.copy(G(9, -15, 24));
-        if (p === 'grip') out.copy(pts.support);
-        else if (p === 'cylinder') out.copy(pts.cylinder);
-        else if (p === 'rack' || p === 'rackBack') out.copy(pts.rack).setX(pts.rack.x - (p === 'rackBack' ? 5 : 0));
-        else out.copy(pts.mag).setZ(pts.mag.z - (p === 'magOut' ? 7.5 : 0));
-        return out.applyQuaternion(qi).add(grip);
-      };
-      sup.copy(place(re.from, jt)).lerp(place(re.to, end), re.u);
-      hL.lerp(sup, relo);
-      if (this.looseMag && re.mag !== 'none') {
-        this.magazine.visible = true;
-        // A clamped pair goes back in the other way up.
-        this.magazine.quaternion.copy(qi).multiply(_q.setFromAxisAngle(X, Math.PI * re.flip));
-        this.magazine.position.copy(re.mag === 'hand' ? hL : place('mag', jt));
+      this.magazine.quaternion.copy(qi);
+      on(gun.magAt, this.magazine.position);
+      if (re) {
+        /** A place the free hand goes. */
+        const place = (p: HandAt, to: THREE.Vector3): THREE.Vector3 => {
+          switch (p) {
+            case 'pouch':
+              return to.copy(G(5.5, -10, 0.5)).applyQuaternion(qt).add(waist);
+            case 'away':
+              return to.copy(G(9, -15, 24));
+            case 'grip':
+              return to.copy(sup);
+            case 'magOut':
+              return on(_p.copy(gun.magAt).add(gun.magOut), to);
+            case 'mag':
+              return on(gun.magAt, to);
+            default:
+              return on(gun.points[p], to);
+          }
+        };
+        const from = place(re.from, jt);
+        hL.lerp(place(re.to, end).lerp(from, 1 - re.u), relo);
+        if (this.reloading.kind === 'rounds') on(_p.copy(gun.magAt).addScaledVector(gun.magOut, re.open * relo), this.magazine.position);
+        else {
+          this.magazine.visible = re.mag !== 'none';
+          if (re.mag === 'hand') this.magazine.position.copy(hL);
+          // A clamped pair is turned round in the hand to bring up the full one.
+          this.magazine.quaternion.multiply(_q.setFromAxisAngle(Z, 2 * Math.PI * re.flip));
+        }
       }
     }
     const onHead = a[P.onHead];

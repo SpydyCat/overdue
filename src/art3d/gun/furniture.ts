@@ -1,6 +1,6 @@
 // What you hold the gun by, and what feeds it: stocks, grips and magazines. Rendering only.
 import { GRIP_RAKE, type GunFrame } from './frame';
-import { BLACK, BRASS, BRIGHT, COPPER, DARK, RUBBER, STEEL, WRAP, finish, furniture, grey, plate, type GunPen, type Surf } from './pen';
+import { BLACK, BRASS, BRIGHT, COPPER, DARK, GunPen, RUBBER, STEEL, WRAP, finish, furniture, grey, plate, type Surf } from './pen';
 import type { Piece } from './piece';
 
 type P2 = [number, number];
@@ -229,7 +229,7 @@ const magLong = (cap: number, inGrip: boolean, pistol: boolean) => (inGrip ? 1.5
 
 /** The outline of a box magazine `L` long and `D` deep, curving forward by `c` at the bottom, between shares t0 and t1 of its length. */
 function curved(L: number, D: number, c: number, t0: number, t1: number, inset = 0): P2[] {
-  const n = c ? 8 : 1;
+  const n = c ? (GunPen.small ? 3 : 8) : 1;
   const back: P2[] = [];
   const front: P2[] = [];
   for (let i = 0; i <= n; i++) {
@@ -247,6 +247,7 @@ function curved(L: number, D: number, c: number, t0: number, t1: number, inset =
 
 /** Rounds showing at a magazine's lips: lying front to back, the top one ready to feed. */
 function lipRounds(p: GunPen, f: GunFrame, D: number, y: number): void {
+  if (GunPen.small) return;
   const r = f.size === 'shell' ? 0.38 : f.size === 'present' ? 0.62 : f.size === 'pistol' ? 0.19 : 0.2;
   const case1 = D * (f.size === 'pistol' ? 0.62 : 0.68);
   for (const [dy, z] of [[0, r * 0.35], [-r * 1.5, -r * 0.45]] as const) {
@@ -379,7 +380,7 @@ function topMag(p: GunPen, id: string, f: GunFrame, cap: number, sides: number, 
 function cylinder(p: GunPen, f: GunFrame, n: number): void {
   const { cylinder: R, cylinderLong: L } = f.s;
   const pts: P2[] = [];
-  const m = n * 10;
+  const m = n * (GunPen.small ? 2 : 10); // small: a corner at each chamber and one in each flute
   for (let i = 0; i < m; i++) {
     const a = (i / m) * Math.PI * 2;
     // Flutes between the chambers.

@@ -1,7 +1,7 @@
 // The action: a pistol's slide and frame, a receiver in two halves, or a revolver's frame and
 // hammer, each in the eight kinds of action. Rendering only.
 import type { GunFrame } from './frame';
-import { BLACK, BRIGHT, DARK, STEEL, WRAP, finish, furniture, grey, paint, type GunPen } from './pen';
+import { BLACK, BRIGHT, DARK, GunPen, STEEL, WRAP, finish, furniture, grey, paint } from './pen';
 import type { Piece } from './piece';
 
 const HI = finish(1.12, false, 0.7);
@@ -56,6 +56,12 @@ function marks(p: GunPen, act: string, x: number, y: number, z: number): void {
 
 /** A bolt handle out of the right side, bent down to a ball. */
 function boltHandle(p: GunPen, x: number, y: number, z: number): void {
+  if (GunPen.small) {
+    // Stouter in the game: it is how you tell a bolt action from above.
+    p.keep().rod([x, y, z - 0.2], [x - 0.35, y - 0.45, z + 1.05], 0.15, BRIGHT);
+    p.keep().ball(x - 0.4, y - 0.55, z + 1.2, 0.3, DARK);
+    return;
+  }
   p.part().rod([x, y, z - 0.2], [x - 0.1, y - 0.1, z + 0.55], 0.1, BRIGHT);
   p.rod([x - 0.1, y - 0.1, z + 0.52], [x - 0.35, y - 0.5, z + 1.1], 0.085, BRIGHT);
   p.part().ball(x - 0.4, y - 0.58, z + 1.2, 0.22, DARK);

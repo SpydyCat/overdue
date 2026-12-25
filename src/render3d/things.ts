@@ -17,6 +17,14 @@ function thingMaterial(stage: Stage3D): THREE.ShaderMaterial {
   return m;
 }
 
+const thinMats = new WeakMap<Stage3D, THREE.ShaderMaterial>();
+/** One material for the stage's guns and blades, in the hand and on the floor (they turn: lit from above). */
+export function thinMaterial(stage: Stage3D): THREE.ShaderMaterial {
+  let m = thinMats.get(stage);
+  if (!m) thinMats.set(stage, (m = stage.own(toonMaterial('top', { thin: true }))));
+  return m;
+}
+
 const DOOR_W = 6;
 
 /**
@@ -83,9 +91,11 @@ type Followable = Phaser.GameObjects.GameObject & { x: number; y: number; rotati
 /**
  * A rigid model standing where a Phaser object is (turned with it, shown while it is), until that
  * object is destroyed. The object itself can be invisible: it is only the model's place in the game.
+ * `thin`: a gun or a blade (materials.ts ToonOptions).
  */
-export function follow3D(stage: Stage3D, obj: Followable, geom: THREE.BufferGeometry, layer: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(geom, thingMaterial(stage));
+export function follow3D(stage: Stage3D, obj: Followable, geom: THREE.BufferGeometry, layer: number, thin = false): THREE.Mesh {
+  const mesh = new THREE.Mesh(geom, thin ? thinMaterial(stage) : thingMaterial(stage));
+  if (thin) stage.thin.add(mesh);
   const place = () => {
     // Not in a view whose camera the object is kept out of (a split screen).
     mesh.visible = obj.visible && !(obj.cameraFilter & stage.viewBit);
@@ -97,6 +107,7 @@ export function follow3D(stage: Stage3D, obj: Followable, geom: THREE.BufferGeom
   stage.beforeRender.add(place);
   obj.once(Phaser.GameObjects.Events.DESTROY, () => {
     stage.beforeRender.delete(place);
+    stage.thin.delete(mesh);
     mesh.removeFromParent();
   });
   return mesh;

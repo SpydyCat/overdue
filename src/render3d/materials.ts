@@ -4,6 +4,7 @@
 // ink of the art sheets (art3d/ink.ts). Rendering only.
 import * as THREE from 'three';
 import { CONFIG } from '../config';
+import { gunGrowth } from './gunHold';
 
 /** Straight above (things that turn: people, doors), or above and to the top left (the building). */
 export type LightMode = 'top' | 'tilt';
@@ -30,12 +31,18 @@ in float zone;
 uniform float uHurt;
 out float vHurt;
 #endif
+#ifdef THIN
+uniform float uGrow;
+#endif
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
 #ifdef HURT
   vHurt = zone > 0.5 ? mod(floor(uHurt / exp2(floor(zone + 0.5))), 2.0) : 0.0;
 #endif
   vN = normalize(mat3(modelMatrix) * normal);
+#ifdef THIN
+  w.xyz += vN * uGrow;
+#endif
   vTone = tone;
   vGlow = glow;
   vKeep = keep;
@@ -50,6 +57,7 @@ uniform vec2 uBands;
 uniform vec3 uTones;
 uniform float uHatch;
 uniform float uId;
+uniform vec2 uIds;
 uniform float uGrey;
 in vec3 vTone;
 in float vGlow;
@@ -78,7 +86,7 @@ void main() {
   if (vHurt > 0.5) c = uBlood;
 #endif
   c *= mix(t, 1.0, vGlow);
-  float id = mod(floor(vPart + uId + 0.5), 254.0) + 1.0;
+  float id = mod(floor(vPart + uId + 0.5), uIds.y) + uIds.x;
   fragOut = vec4(c, id / 255.0);
 }`;
 
@@ -89,7 +97,17 @@ export interface ToonOptions {
   id?: number;
   /** Paint wounded zones red: the geometry has a `zone` per vertex, setHurt() says which are hit. */
   hurt?: boolean;
+  /**
+   * A thin thing in the hand or on the floor (a gun, a knife). An outline inside its edges, as everything
+   * else has it, would leave nothing of it: it goes round the outside (put its mesh in Stage3D.thin), and
+   * its top and its side are told apart more strongly (CONFIG.look.held).
+   */
+  thin?: boolean;
 }
+
+/** The part ids as the ink reads them (the first, how many): ordinary things', and thin things'. */
+const IDS = new THREE.Vector2(1, 240);
+const THIN_IDS = new THREE.Vector2(241, 14);
 
 /** The blood red of wounds on a body. */
 export const BLOOD = 0xb3181c;
@@ -105,6 +123,14 @@ export function setGrey(on: boolean): void {
   GREY.value = on ? 1 : 0;
 }
 
+/** How much bigger thin things are drawn, game px all round: one uniform they all share, as GREY is. */
+const GROW = { value: 0 };
+
+/** Say how many samples the next frame has to a game px: thin things are drawn so that they hold together. */
+export function setSampling(perPx: number): void {
+  GROW.value = gunGrowth(perPx);
+}
+
 /** Which zones (bit n for zone n) a hurt-capable material paints red. */
 export function setHurt(m: THREE.ShaderMaterial, bits: number): void {
   m.uniforms.uHurt.value = bits;
@@ -112,22 +138,24 @@ export function setHurt(m: THREE.ShaderMaterial, bits: number): void {
 
 /** The toon material for baked geometry (bake.ts: tone, glow, keep and part on each vertex). */
 export function toonMaterial(light: LightMode, o: ToonOptions = {}): THREE.ShaderMaterial {
-  const T = CONFIG.look.toon;
+  const { bands, tones } = o.thin ? CONFIG.look.held : CONFIG.look.toon;
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: TOON_VERT,
     fragmentShader: TOON_FRAG,
     side: THREE.DoubleSide,
     blending: THREE.NoBlending,
-    defines: o.hurt ? { HURT: 1 } : {},
+    defines: { ...(o.hurt && { HURT: 1 }), ...(o.thin && { THIN: 1 }) },
     uniforms: {
+      uGrow: GROW,
       uHurt: { value: 0 },
       uBlood: { value: new THREE.Color(BLOOD) },
       uLight: { value: LIGHTS[light] },
-      uBands: { value: new THREE.Vector2(T.bands[0], T.bands[1]) },
-      uTones: { value: new THREE.Vector3(T.tones[0], T.tones[1], T.tones[2]) },
+      uBands: { value: new THREE.Vector2(bands[0], bands[1]) },
+      uTones: { value: new THREE.Vector3(tones[0], tones[1], tones[2]) },
       uHatch: { value: o.hatch ? 1 : 0 },
       uId: { value: o.id ?? 0 },
+      uIds: { value: o.thin ? THIN_IDS : IDS },
       uGrey: GREY,
     },
   });
@@ -143,6 +171,9 @@ void main() {
 // surface), seam where a neighbour half as far is a different part at about the same height. The
 // pixel is the average of its samples, as opaque as the share of them drawn (premultiplied), so
 // edges and lines come out smooth.
+// THIN: the same again just where there are thin things (toonMaterial's `thin`), in place of what the
+// ordinary pass drew there. Their outline goes on the empty samples round them, not on their own; and
+// where one part of a thing stands over another (a gun over its magazine) there is only a seam.
 const INK_FRAG = /* glsl */ `
 precision highp float;
 precision highp int;
@@ -157,14 +188,28 @@ uniform vec2 uOrigin;
 out vec4 fragOut;
 ivec2 hi;
 float depthAt(ivec2 q) { return texelFetch(tDepth, clamp(q, ivec2(0), hi), 0).r; }
+float idAt(ivec2 q) { return floor(texelFetch(tColor, clamp(q, ivec2(0), hi), 0).a * 255.0 + 0.5); }
 const vec2 AROUND[8] = vec2[8](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
   vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071), vec2(0.7071, -0.7071), vec2(-0.7071, -0.7071));
+#ifdef THIN
+const float THIN_ID = 240.5;
+#endif
 bool outline(ivec2 q, float d, float r) {
+#ifdef THIN
+  bool empty = d >= 1.0;
+  bool thin = !empty && idAt(q) > THIN_ID;
+#endif
   int j0 = r < 1.5 ? 2 : 1; // a line one sample wide: both distances are the same sample
   for (int k = 0; k < 8; k++) {
     for (int j = j0; j <= 2; j++) {
       ivec2 n = q + ivec2(round(AROUND[k] * max(1.0, r * float(j) * 0.5)));
       float dn = depthAt(n);
+#ifdef THIN
+      if (empty || thin) {
+        if (dn < 1.0 && (empty ? idAt(n) > THIN_ID : d - dn > uStep && idAt(n) < THIN_ID)) return true;
+        continue;
+      }
+#endif
       if (dn >= 1.0 || d - dn > uStep) return true;
     }
   }
@@ -174,8 +219,11 @@ bool seam(ivec2 q, float d, float id, int s) {
   for (int k = 0; k < 4; k++) {
     ivec2 n = q + ivec2(AROUND[k]) * s;
     float dn = depthAt(n);
+#ifdef THIN
+    if (id > THIN_ID && dn < 1.0 && idAt(n) > id) return true;
+#endif
     if (dn >= 1.0 || abs(dn - d) > uStep) continue;
-    if (floor(texelFetch(tColor, clamp(n, ivec2(0), hi), 0).a * 255.0 + 0.5) > id) return true;
+    if (idAt(n) > id) return true;
   }
   return false;
 }
@@ -192,7 +240,11 @@ void main() {
       if (sx >= uSS) break;
       ivec2 q = o * uSS + ivec2(sx, sy);
       float d = texelFetch(tDepth, q, 0).r;
+#ifdef THIN
+      if (d >= 1.0 && !outline(q, d, r)) continue;
+#else
       if (d >= 1.0) continue;
+#endif
       drawn += 1.0;
       if (outline(q, d, r)) {
         sum += uInk;
@@ -206,14 +258,15 @@ void main() {
   fragOut = vec4(sum / total, drawn / total);
 }`;
 
-/** The ink pass: a full-screen triangle pair reading a render target's colour and depth. */
-export function inkMaterial(): THREE.ShaderMaterial {
+/** The ink pass: a full-screen triangle pair reading a render target's colour and depth. `thin`: the one for over thin things. */
+export function inkMaterial(thin = false): THREE.ShaderMaterial {
   const T = CONFIG.look.toon;
   const ink = new THREE.Color(T.ink);
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader: INK_VERT,
     fragmentShader: INK_FRAG,
+    defines: thin ? { THIN: 1 } : {},
     depthTest: false,
     depthWrite: false,
     blending: THREE.NoBlending,
