@@ -22,8 +22,8 @@ Copied from the untracked `Music/` folder by `node --experimental-strip-types sc
 
 | Artist | Tracks | Used for |
 | --- | --- | --- |
-| MrGoostavo | Fire in a Vacuum, Project 1, 3, 14, 60, 74, 77, HATE | the main game: menu, flat, missions, fights, Rivals, game over, endings |
-| Raven Vector | Santa VS the IDF, official soundtrack (11 tracks) | the Santa Vs the IDF campaign |
+| MrGoostavo | Fire in a Vacuum, Project 1, 3, 14, 60, 74, 77, HATE | menu, flat, missions, fights, Rivals, game over, endings |
+| Raven Vector | Santa VS the IDF, official soundtrack (11 tracks) | the Santa Vs the IDF campaign, and the main game: menu, flat, missions, fights, blackouts, the finale, flashbangs, Rivals |
 
 ## Art
 

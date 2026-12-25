@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CREDITS } from '../src/data/credits';
-import { MUSIC, MUSIC_CUES, type MusicId } from '../src/data/music';
+import { MUSIC, MUSIC_CUES, cueTrack, type MusicId } from '../src/data/music';
 
 const files = new Set(Object.keys(import.meta.glob('../public/music/*')).map((p) => p.split('/').pop()!));
 
@@ -9,10 +9,16 @@ describe('music', () => {
     expect([...files].sort()).toEqual(Object.keys(MUSIC).map((id) => `${id}.mp3`).sort());
   });
 
-  it('every track of the main game is used, and only tracks by MrGoostavo are', () => {
+  it('every track, by both artists, plays somewhere in the main game', () => {
     const used = new Set<MusicId>(Object.values(MUSIC_CUES).flat() as MusicId[]);
-    const his = (Object.keys(MUSIC) as MusicId[]).filter((id) => MUSIC[id].artist === 'MrGoostavo');
-    expect([...used].sort()).toEqual(his.sort());
+    expect([...used].sort()).toEqual(Object.keys(MUSIC).sort());
+  });
+
+  it('a list takes turns and never runs out', () => {
+    const { fight } = MUSIC_CUES;
+    expect(Array.from({ length: fight.length }, (_, i) => cueTrack(fight, i))).toEqual([...fight]);
+    expect(cueTrack(fight, fight.length * 7 + 1)).toBe(fight[1]);
+    expect(MUSIC[cueTrack(fight, 2 ** 31 - 1)]).toBeTruthy();
   });
 
   it('the credits name both musicians and all their tracks', () => {

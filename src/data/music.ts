@@ -11,7 +11,7 @@ export interface MusicTrack {
 }
 
 export const MUSIC = {
-  // ---- the main game: MrGoostavo ----
+  // ---- MrGoostavo ----
   'fire-in-a-vacuum': { title: 'Fire in a Vacuum', artist: 'MrGoostavo', source: 'Fire in a vacuum.mp3', lufs: -22.7 },
   'project-1': { title: 'Project 1', artist: 'MrGoostavo', source: 'Project_1 (1).mp3', lufs: -18.6, once: true },
   'project-14': { title: 'Project 14', artist: 'MrGoostavo', source: 'Project_14-5.mp3', lufs: -13.1 },
@@ -20,7 +20,7 @@ export const MUSIC = {
   'project-74': { title: 'Project 74', artist: 'MrGoostavo', source: 'Project_74-2.mp3', lufs: -8.7 },
   'project-77': { title: 'Project 77', artist: 'MrGoostavo', source: 'Project_77.mp3', lufs: -14.3 },
   hate: { title: 'HATE', artist: 'MrGoostavo', source: 'hate.mp3', lufs: -17.2 },
-  // ---- Santa Vs the IDF: Raven Vector ----
+  // ---- Raven Vector: made for Santa Vs the IDF, and in the main game too ----
   'santa-menu': { title: 'Main Menu', artist: 'Raven Vector', source: '01 - Santa VS the IDF official ost - Main Menu.mp3', lufs: -9.2 },
   'santa-atnas': { title: 'NEGA-Santa (ATNAS)', artist: 'Raven Vector', source: '02 - Santa VS the IDF official ost - NEGA-Santa (ATNAS).mp3', lufs: -15.7 },
   'santa-idf-theme': { title: 'IDF Theme', artist: 'Raven Vector', source: '03 - Santa VS the IDF official ost - IDF Theme.mp3', lufs: -15.7 },
@@ -42,18 +42,29 @@ export const MUSIC = {
 
 export type MusicId = keyof typeof MUSIC;
 
-/** What plays where in the main game. A list is one track per mission, picked by the seed. */
+/** What plays where in the main game, every track somewhere. A list takes turns (cueTrack). */
 export const MUSIC_CUES = {
-  menu: 'fire-in-a-vacuum',
-  hub: 'project-77',
-  /** On a job while nobody is fighting you, and once they are. */
-  calm: ['project-3', 'project-14'],
-  fight: ['project-74', 'project-60'],
-  /** The last chapter's hold-outs and the finale. */
+  /** One for each visit. */
+  menu: ['fire-in-a-vacuum', 'santa-menu'],
+  /** Day about. */
+  hub: ['project-77', 'santa-third-party'],
+  /** On a job while nobody is fighting you, and once they are: one of each for a mission. */
+  calm: ['project-3', 'santa-idf-instrumental', 'project-14', 'santa-great-ally'],
+  fight: ['project-74', 'santa-iron-dome', 'project-60', 'santa-idf-theme', 'santa-space-laser'],
+  /** Any job with the power out, until the shooting starts. */
+  blackout: 'santa-emp',
+  /** A flashbang took your ears: this one is all but silent. */
+  deafened: 'santa-deaf',
+  /** The finale on the way in: the other you. Then the fight, and the last chapter's hold-outs. */
+  finaleCalm: 'santa-atnas',
   finale: 'hate',
-  rivals: 'project-60',
+  /** A round each. */
+  rivals: ['project-60', 'santa-claus', 'santa-iron-dome', 'santa-space-laser'],
   gameOver: 'project-1',
   ending: 'fire-in-a-vacuum',
 } as const satisfies Record<string, MusicId | readonly MusicId[]>;
+
+/** The track of a list whose turn it is. */
+export const cueTrack = (list: readonly MusicId[], turn: number): MusicId => list[Math.abs(Math.floor(turn)) % list.length];
 
 export const trackDef = (id: MusicId): MusicTrack => MUSIC[id];

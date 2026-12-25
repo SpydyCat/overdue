@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { buildingFor, isStoryCode, storyBuilding } from '../buildingFor';
-import { LEVEL_BY_PLAN } from '../data/levels';
+import { LEVELS, LEVEL_BY_PLAN } from '../data/levels';
 import { roomAt, type LevelSpec, type Moments, type StoryMap } from '../logic/plan';
 import { fillName, finaleDecider, jobBrief } from '../logic/campaign';
 import type { Building } from '../logic/building';
@@ -104,7 +104,7 @@ import { breakCamera, CAM_STATES, cameraWorks, inCameraCone, loopCamera, makeCam
 import { isRole, roleArmor, roleType, shieldCovers } from '../logic/specialists';
 import { ROLES } from '../data/specialists';
 import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
-import { MUSIC_CUES, type MusicId } from '../data/music';
+import { MUSIC_CUES, cueTrack, type MusicId } from '../data/music';
 import { musicNow, playMusic } from '../ui/music';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
 import { shotSound } from '../data/sounds';
@@ -1210,14 +1210,21 @@ export class GameScene extends Phaser.Scene {
     if (this.enemies.some((e) => e.guard.char.alive && e.guard.state === 'alert')) this.fightMusicFor = M.fightHold;
     else this.fightMusicFor = Math.max(0, this.fightMusicFor - dt);
     const fight = this.fightMusicFor > 0;
-    playMusic(this.musicFor(fight), { vol: fight ? M.fightVol : M.calmVol, fade: fight ? M.fightFade : M.fade });
+    const id = this.musicFor(fight);
+    const quick = fight || id === MUSIC_CUES.deafened;
+    playMusic(id, { vol: fight ? M.fightVol : M.calmVol, fade: quick ? M.fightFade : M.fade });
   }
 
   /** Which track this mission wants: the building's code picks one of each kind, so it stays the same. */
   protected musicFor(fight: boolean): MusicId | null {
+    const ears = this.online ? [this.local] : this.players;
+    if (ears.length && ears.every((p) => p.blindFor > 0)) return MUSIC_CUES.deafened;
     if (this.level?.lockdown || (fight && this.level?.finale)) return MUSIC_CUES.finale;
-    const list = fight ? MUSIC_CUES.fight : MUSIC_CUES.calm;
-    return list[parseSeed(this.seed.base) % list.length];
+    if (this.level?.finale) return MUSIC_CUES.finaleCalm;
+    if (!fight && this.darkRT) return MUSIC_CUES.blackout;
+    // The story's jobs take the tracks in turn, so a campaign hears them all.
+    const turn = this.level ? LEVELS.indexOf(this.level) : parseSeed(this.seed.base);
+    return cueTrack(fight ? MUSIC_CUES.fight : MUSIC_CUES.calm, turn);
   }
 
   /** The power goes out (a contract's blackout, or a fuse box cut mid-mission). */

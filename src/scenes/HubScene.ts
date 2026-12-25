@@ -11,7 +11,7 @@ import { coopSession, setCoopSession } from '../ui/coopSession';
 import { openCoopJoin } from '../ui/coopJoin';
 import { formatSeed } from '../logic/seed';
 import { cfgFor, continueRun, loadBest, loadCampaignDone, loadRun, payMul, saveRun } from '../ui/runStore';
-import { MUSIC_CUES } from '../data/music';
+import { MUSIC_CUES, cueTrack } from '../data/music';
 import { playMusic } from '../ui/music';
 import { setLoop, sfx } from '../ui/sfx';
 import { openWorkbench, type Tab } from '../ui/workbench';
@@ -80,7 +80,7 @@ export class HubScene extends WalkScene {
     this.panel = null;
     this.panelObjs = [];
     this.hudObjs = [];
-    playMusic(MUSIC_CUES.hub, { vol: CONFIG.music.hubVol });
+    playMusic(cueTrack(MUSIC_CUES.hub, run.day - 1), { vol: CONFIG.music.hubVol });
     setLoop('ambience', 'rain_window'); // rain on the flat's window (keeps playing across restarts)
     applyGrade(this.cameras.main, CONFIG.look.homeGrade);
     // A new day starts you by the bed; a screen or a restart keeps you where you were.

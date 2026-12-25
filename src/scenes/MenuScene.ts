@@ -12,9 +12,9 @@ import { chapterOf, chapterTitle, nameOf } from '../logic/campaign';
 import { ENDING_IDS } from '../data/campaign';
 import { account, logOut, onAccountChange, onSavesReplaced, syncStatus, type SyncStatus } from '../ui/account';
 import { openAccountPrompt, type AccountMode } from '../ui/accountPrompt';
-import { MUSIC_CUES } from '../data/music';
+import { MUSIC_CUES, cueTrack, type MusicId } from '../data/music';
 import { openCreditsScreen } from '../ui/creditsScreen';
-import { isMusicOff, playMusic, toggleMusicOff } from '../ui/music';
+import { isMusicOff, musicNow, playMusic, toggleMusicOff } from '../ui/music';
 import { stopAllLoops, toggleMute } from '../ui/sfx';
 import { loadPresets } from '../ui/profileStore';
 import { preloadUi, uiBox } from '../ui/uiKit';
@@ -32,6 +32,9 @@ interface MenuItem {
   detail: string;
   action: () => void;
 }
+
+/** Which menu track is next. */
+let menuVisits = 0;
 
 /** Title screen: survival mode (new, continue, daily), a single map, co-op, the range. */
 export class MenuScene extends Phaser.Scene {
@@ -70,7 +73,9 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     this.input.setDefaultCursor(UI_CURSOR);
     stopAllLoops();
-    playMusic(MUSIC_CUES.menu);
+    // Another track each time you come back to the menu, but not when a sub-menu redraws it.
+    const now = musicNow().id;
+    playMusic(now && (MUSIC_CUES.menu as readonly MusicId[]).includes(now) ? now : cueTrack(MUSIC_CUES.menu, menuVisits++));
     applyGrade(fitScreen(this.cameras.main), CONFIG.look.menuGrade);
     this.selected = 0;
     this.promptOpen = false;
