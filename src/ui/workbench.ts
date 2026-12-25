@@ -1,6 +1,7 @@
 // The workbench (weapon maker) in the hub: build your two guns from one set of parts, choose and buy
 // ammo, buy and look after armor, and pick cosmetics. An HTML overlay, so tables, sliders and
-// text inputs behave like a normal page. All rules live in logic/kit.ts and logic/weapons.ts.
+// text inputs behave like a normal page. All rules live in logic/kit.ts and logic/weapons.ts. The gun
+// itself is in 3D (gunView.ts): picking a part takes it apart, fitting one puts it back together.
 import { CONFIG, type ZoneKind } from '../config';
 import { ARMOR, ARMOR_RULES, ARMOR_SLOWS, ARMOR_ZONES, ZONE_NAMES } from '../data/armor';
 import { AMMO_AVAILABLE, AMMO_VARIANTS, BOX_SIZE, CALIBERS, ammoKey, boxSize, pricePerRound } from '../data/calibers';
@@ -61,6 +62,7 @@ import { GADGET, GADGETS } from '../data/gadgets';
 import { MELEE, MELEE_BY_ID } from '../data/melee';
 import { SLOT_LABEL, barrelRange, computeStats, layoutProblems, tryInstall, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { vitalOutcomes } from '../logic/combat';
+import { GUN_VIEW_CSS, createGunView, type GunView, type Shown } from './gunView';
 import { weaponPicture } from './weaponPicture';
 import { sfx } from './sfx';
 import { UI_CURSOR, UI_FONT } from '../data/art';
@@ -103,7 +105,7 @@ function addStyle(): void {
   styleAdded = true;
   const css = document.createElement('style');
   css.textContent = `
-  .wb { position: fixed; inset: 0; z-index: 20; background: #121418f2; color: #d8dde6; font: 13px monospace; display: flex; flex-direction: column; cursor: ${UI_CURSOR}; }
+  .wb { position: fixed; inset: 0; z-index: 20; background: #121418f2; color: #d8dde6; font: 13px monospace; display: flex; flex-direction: column; cursor: ${UI_CURSOR}; color-scheme: dark; }
   .wb header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid #2c3038; }
   .wb header h1 { font: 17px ${UI_FONT}; margin: 0; color: #fff; letter-spacing: 1px; }
   .wb .cash { color: #8fe388; font-size: 16px; }
@@ -139,7 +141,13 @@ function addStyle(): void {
   .wb h2 { font-size: 14px; color: #fff; margin: 14px 0 6px; }
   .wb input[type=range] { width: 100%; }
   .wb .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid #000; vertical-align: middle; margin-right: 6px; }
-  .wb .pic { max-width: 1000px; }
+  .wb .gun { display: flex; flex-direction: column; padding: 0; overflow: hidden; min-width: 0; }
+  .wb .pic { position: relative; flex: none; height: clamp(250px, 54vh, 720px); border-bottom: 1px solid #2c3038; }
+  .wb .pic.flat { height: auto; max-width: 1000px; border: 0; padding: 10px 14px 0; }
+  .wb .under { flex: 1; min-height: 0; display: flex; }
+  .wb .under .partlist { flex: 1; overflow: auto; padding: 0 14px 10px; }
+  .wb .under .geo { width: 350px; overflow: auto; padding: 0 14px 10px; border-left: 1px solid #2c3038; box-sizing: border-box; }
+  .wb .partrow { cursor: pointer; }
   .wb svg.wp { width: 100%; height: auto; display: block; border: 1px solid #2c3038; }
   .wb .wp-part { cursor: pointer; }
   .wb .wp-part:hover > * { filter: brightness(1.5); }
@@ -154,14 +162,10 @@ function addStyle(): void {
   .wb .wp-lead { stroke: #5a616d; stroke-width: 1; }
   .wb .wp-label.on .wp-lead { stroke: #4fc3f7; }
   .wb .wp-dot { fill: #8b93a1; }
-  .wb .geo { max-width: 1000px; margin: 8px 0 4px; }
-  .wb .geo-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
-  .wb .geo-l { width: 70px; color: #fff; }
-  .wb .geo input[type=range] { width: 260px; flex: none; }
-  .wb .geo p { margin: 4px 0; }
-  .wb .partlist { max-width: 1000px; }
+  .wb .geo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
+  .wb .geo p { margin: 6px 0; font-size: 12px; }
   .wb table.vs td { text-align: center; font-size: 11px; }
-  `;
+  ${GUN_VIEW_CSS}`;
   document.head.append(css);
 }
 
@@ -194,10 +198,23 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   root.className = 'wb';
   document.body.append(root);
   let tab: Tab = story && (startTab === 'ammo' || startTab === 'pawn' || startTab === 'loans') ? 'primary' : startTab;
-  let slot: Slot | 'ammo' | 'cosmetics' = 'action';
+  let slot: Shown | null = null; // the part being changed; none until you pick one
   let preview: Build | null = null;
   let message = '';
   let confirmDelete: string | null = null; // a preset id: the next click on its Delete removes it
+
+  // The gun in 3D, made once and moved into each page as it is written. Null without WebGL2: the
+  // flat drawing then stands in for it.
+  const view: GunView | null = createGunView({ pick: (s) => openSlot(s), empty: () => view?.apart && view.setApart(false) });
+  let onBench: Tab | null = null; // whose gun the view last showed
+
+  /** Open a part's options: the gun comes apart around it. */
+  function openSlot(s: Shown | null): void {
+    slot = s;
+    preview = null;
+    view?.open(s);
+    render();
+  }
 
   const report = (r: Result, sound?: () => void) => {
     message = r.ok ? (r.note ?? 'Done.') : r.reason;
@@ -205,7 +222,16 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     save();
     render();
   };
+  /** The same for a change to the gun on the bench: once the part is on, the gun goes back together. */
+  const fitted = (r: Result, sound?: () => void) => {
+    const before = isGun(tab) ? JSON.stringify(kit.builds[tab]) : '';
+    preview = null;
+    report(r, sound);
+    if (r.ok && before) view?.finish();
+  };
   const done = () => {
+    clearTimeout(dwell);
+    view?.dispose();
     root.remove();
     window.removeEventListener('keydown', onKey, true);
     close();
@@ -352,9 +378,19 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       ${preview ? '<p class="muted">Green / red: what the highlighted part would change.</p>' : ''}`;
   }
 
-  /** The picture of the weapon (the hovered option previewed on it), with clickable part labels. */
-  function picture(weapon: WeaponSlot): string {
-    return weaponPicture(preview ?? kit.builds[weapon], slot);
+  /** Put the weapon (with the hovered option previewed on it) in the picture. */
+  function picture(weapon: WeaponSlot): void {
+    const pic = root.querySelector<HTMLElement>('.pic');
+    if (!pic) return;
+    const b = preview ?? kit.builds[weapon];
+    if (!view) {
+      pic.classList.add('flat');
+      pic.innerHTML = weaponPicture(b, slot ?? '');
+      return;
+    }
+    view.show(b, onBench !== weapon);
+    onBench = weapon;
+    view.mount(pic);
   }
 
   /** The live readout next to the barrel slider. */
@@ -366,7 +402,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     return `<b>${b.barrelIn} in</b> <span class="muted">(${r.min}-${r.max})</span> · ${Math.round(s.velocity)} m/s · damage <b>${Math.round(s.damage)}</b>${len} · handling ${Math.round(s.handling * 100)}%`;
   }
 
-  /** Barrel length slider, and for the rifle the magazine layout: always under the picture. */
+  /** Barrel length slider and the magazine layout: always beside the part list, under the picture. */
   function geometry(weapon: WeaponSlot): string {
     const b = kit.builds[weapon];
     const r = barrelRange(b);
@@ -382,19 +418,28 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       return bits.length ? bits.join(', ') : 'the baseline';
     };
     const why = (l: RifleLayout) => layoutProblems(l, b)[0];
-    const layout = `<div class="geo-row"><span class="geo-l">Magazine</span>${(Object.keys(RIFLE_LAYOUTS) as RifleLayout[])
+    const layout = `<div class="geo-row">${(Object.keys(RIFLE_LAYOUTS) as RifleLayout[])
       .map((l) => {
         const no = why(l);
         return `<button data-layout="${l}" class="${b.layout === l ? 'on' : ''}" ${no ? `disabled title="${esc(no)}"` : `title="${esc(`${RIFLE_LAYOUTS[l].where}: ${effects(l)}`)}"`}>${RIFLE_LAYOUTS[l].name}</button>`;
       })
-      .join(' ')}
-      <span class="muted">${RIFLE_LAYOUTS[b.layout].where}: ${effects(b.layout)}. A bullpup needs a stock; a magazine in the grip needs a pistol round.</span></div>`;
-    return `<div class="geo">
-      <div class="geo-row"><span class="geo-l">Barrel</span>
-        <input type="range" min="${r.min}" max="${Math.max(r.min, r.max)}" step="${step}" value="${b.barrelIn}" data-barrel>
-        <span class="geo-read">${geometryReadout(weapon)}</span></div>
-      ${layout}
+      .join(' ')}</div>
+      <p class="muted">${RIFLE_LAYOUTS[b.layout].where}: ${effects(b.layout)}. A bullpup needs a stock; a magazine in the grip needs a pistol round.</p>`;
+    return `<div class="geo"><h2>Barrel length</h2>
+      <input type="range" min="${r.min}" max="${Math.max(r.min, r.max)}" step="${step}" value="${b.barrelIn}" data-barrel>
+      <div class="geo-read">${geometryReadout(weapon)}</div>
+      <h2>Magazine</h2>${layout}
       <p class="muted">Longer barrels fire faster bullets (more damage, and more of it gets through armor), reach further and are quieter, but are heavier and make the gun longer and slower to handle. How much a round gains depends on it: pistol rounds are nearly done by 6 in, rifle rounds keep going. Cutting the barrel is free; the barrel profile sets the lengths you can choose.</p></div>`;
+  }
+
+  /** Nothing picked yet: every part on the gun, to pick from. */
+  function partsOverview(weapon: WeaponSlot): string {
+    const b = kit.builds[weapon];
+    const rows = SLOTS.map((s) => {
+      const p = PART[b.parts[s]];
+      return `<div class="opt partrow" data-slot="${s}"><div class="name"><span class="muted">${SLOT_NAMES[s]}</span> ${esc(p.name)}<small>${esc(p.effect)}</small></div></div>`;
+    }).join('');
+    return `<h2>On this gun <span class="muted">(click a part, here or on the gun, to ${view ? 'take it apart and ' : ''}change it)</span></h2>${rows}`;
   }
 
   function partOptions(weapon: WeaponSlot): string {
@@ -718,20 +763,35 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     if (tab === 'secondary' && !kit.secondarySlot) {
       body = lockedSlotTab();
     } else if (isGun(tab)) {
-      const opts = slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
-      body = `<div class="col opts"><div class="pic">${picture(tab)}</div>${geometry(tab)}<div class="partlist">${opts}</div></div><div class="col stats"><div class="statbox">${statsTable(tab)}</div>${saveForm(tab)}</div>`;
+      const opts = slot === null ? partsOverview(tab) : slot === 'ammo' ? ammoOptions(tab) : slot === 'cosmetics' ? cosmeticOptions(tab) : partOptions(tab);
+      body = `<div class="col opts gun"><div class="pic"></div><div class="under"><div class="partlist">${opts}</div>${geometry(tab)}</div></div><div class="col stats"><div class="statbox">${statsTable(tab)}</div>${saveForm(tab)}</div>`;
     } else {
       body =
         tab === 'melee' ? meleeTab() : tab === 'presets' ? presetsTab() : tab === 'armor' ? armorTab() : tab === 'gadgets' ? gadgetsTab() : tab === 'upgrades' ? upgradesTab() : tab === 'pawn' ? pawnTab() : tab === 'loans' ? loansTab() : ammoTab();
     }
     const info = range ? '<span class="muted">Every part is free on the range</span>' : `<span class="cash">${story ? 'To spend ' : ''}${money(wallet.cash)}</span>`;
+    // Keep the lists where they were scrolled to, unless this is another list.
+    const page = `${tab}/${slot}`;
+    const scrolled = page === lastPage ? ['.partlist', '.geo', '.opts', '.stats'].map((q) => [q, root.querySelector(q)?.scrollTop ?? 0] as const) : [];
+    lastPage = page;
     const note = range ? 'Esc: back to shooting' : `Day ${wallet.day} · parts sell back for ${CONFIG.shop.sellShare * 100}%`;
     root.innerHTML = `<header><h1>${range ? 'RANGE BENCH' : 'WORKBENCH'}</h1>${info}
       <div class="tabs">${tabs.map(([t, n]) => `<button data-tab="${t}" class="${tab === t ? 'on' : ''}">${n}</button>`).join('')}</div>
       <span class="muted">${note}</span>
       <button class="close" data-close>Done (Esc)</button></header>
       <div class="body">${body}</div><div class="msg">${esc(message)}</div>`;
+    if (isGun(tab) && root.querySelector('.pic')) picture(tab);
+    else {
+      view?.unmount();
+      onBench = null;
+    }
+    for (const [q, y] of scrolled) {
+      const el = root.querySelector(q);
+      if (el) el.scrollTop = y;
+    }
   }
+  let lastPage = '';
+  let dwell = 0;
 
   root.addEventListener('mouseover', (e) => {
     if (tab === 'presets') {
@@ -752,16 +812,19 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     } else if (el?.dataset.previewAmmo) {
       next = { ...kit.builds[tab], ammo: el.dataset.previewAmmo };
     }
+    if (next && JSON.stringify(next) === JSON.stringify(kit.builds[tab])) next = null; // the part that is on
     if (JSON.stringify(next) !== JSON.stringify(preview)) {
       preview = next;
       refreshLive(tab);
+      // Looking at another part for a moment takes the gun apart again to try it.
+      clearTimeout(dwell);
+      if (next && view && !view.apart) dwell = window.setTimeout(() => preview && view.setApart(true), 160);
     }
   });
 
   /** Redraw the picture, slider readout and stats without touching the slider (so a drag keeps going). */
   function refreshLive(weapon: WeaponSlot): void {
-    const pic = root.querySelector('.pic');
-    if (pic) pic.innerHTML = picture(weapon);
+    picture(weapon);
     const read = root.querySelector('.geo-read');
     if (read) read.innerHTML = geometryReadout(weapon);
     const stats = root.querySelector('.statbox');
@@ -776,16 +839,11 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
     if (d.delpreset === undefined) confirmDelete = null;
     if (d.tab) {
       tab = d.tab as Tab;
-      slot = 'action';
-      preview = null;
       hoverPreset = null;
       message = '';
-      render();
-    } else if (d.slot) {
-      slot = d.slot as typeof slot;
-      preview = null;
-      render();
-    } else if (d.close !== undefined) done();
+      openSlot(null);
+    } else if (d.slot) openSlot(d.slot as Shown);
+    else if (d.close !== undefined) done();
     else if (d.savepreset !== undefined) savePreset();
     else if (d.equippreset || d.loadpreset) {
       const [id, to] = (d.equippreset ?? d.loadpreset)!.split(':') as [string, WeaponSlot];
@@ -810,12 +868,14 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
       }
       render();
     }
-    else if (d.layout) report(setLayout(kit, weapon, d.layout as RifleLayout), sfx.latch);
-    else if (d.buy) report(buyPart(kit, wallet, d.buy, weapon), sfx.cash);
-    else if (d.fit) report(installPart(kit, weapon, d.fit), sfx.latch);
+    else if (d.layout) {
+      view?.setApart(true); // moving the magazine rebuilds the gun round it
+      fitted(setLayout(kit, weapon, d.layout as RifleLayout), sfx.latch);
+    } else if (d.buy) fitted(buyPart(kit, wallet, d.buy, weapon), sfx.cash);
+    else if (d.fit) fitted(installPart(kit, weapon, d.fit), sfx.latch);
     else if (d.sell) report(sellPart(kit, wallet, d.sell, CONFIG.shop), sfx.cash);
     else if (d.repack) report(repackSuppressor(kit, wallet, d.repack, CONFIG.shop), sfx.latch);
-    else if (d.load) report(setAmmo(kit, weapon, d.load), sfx.reload);
+    else if (d.load) fitted(setAmmo(kit, weapon, d.load), sfx.reload);
     else if (d.ammo) {
       const [cal, v, n] = d.ammo.split(':');
       report(buyAmmo(kit, wallet, cal, v, Number(n)), sfx.cash);

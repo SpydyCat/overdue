@@ -120,7 +120,7 @@ import { World3D } from '../render3d/world';
 import { Door3D, follow3D } from '../render3d/things';
 import { droppedGunGeom } from '../render3d/items';
 import { applyGrade, artReady, fillFan, levelColor, LightMap, prepareArt, type GradeSettings, type LiveLights, type StaticLight } from '../ui/look';
-import { hideFromCameras, hudCamera, RES } from '../ui/resolution';
+import { coverScene, hideFromCameras, hudCamera, RES } from '../ui/resolution';
 import { drop, footShadow, muzzleStar, pool, scorch } from '../ui/marks';
 import { buildWorldArt, hash, originOf, staticLights } from '../ui/worldArt';
 import { RANGE_LAYOUT, RANGE_TARGETS, TARGET_FACINGS, type RangeTargetData } from '../data/range';
@@ -2195,10 +2195,12 @@ export class GameScene extends Phaser.Scene {
     this.playerBody.setVelocity(0, 0);
     this.input.setDefaultCursor('default');
     const kit = this.kit;
+    const uncover = coverScene(this);
     openWorkbench(
       { kit, wallet: { cash: 0, day: Infinity }, run: null },
       () => saveRangeKit(kit),
       () => {
+        uncover();
         this.benchOpen = false;
         kb.enabled = true;
         kb.resetKeys();

@@ -139,6 +139,27 @@ export const CONFIG = {
      * strong accents kept (screens, the medicine cross, the light in your eyes). The HUD is not graded.
      */
     homeGrade: { saturation: 0, accent: 1, accentBand: [0.42, 0.62], contrast: 1.04, brightness: 1.02, grain: 0, vignette: 0.14 },
+    /** The gun on the workbench, in 3D (render3d/gunStage.ts). Lengths are inches of gun, times are seconds. */
+    bench: {
+      fov: 24, // degrees up and down: a long lens, so the gun keeps its proportions
+      view: { turn: -0.36, tilt: 0.2 }, // where you look from when it is whole, radians (0, 0 is square on to its right side)
+      apartView: { turn: -0.44, tilt: 0.3 }, // ...and when it is in pieces
+      tiltRange: [-0.5, 1.45], // how far you can drag it over
+      zoomRange: [0.55, 2.6],
+      apartTime: 0.95, // coming apart, first piece to last
+      togetherTime: 0.62, // going back together: faster, so it slams shut
+      pieceShare: 0.55, // share of that time one piece takes; the rest staggers them
+      swapTime: 0.3, // an old part flying off, a new one coming in
+      follow: 9, // how fast the camera and moved parts catch up, per second
+      lift: 2.2, // the part you are changing comes this far toward you
+      grow: 1.14, // ...and this much bigger
+      bob: 0.05, // how far the loose pieces drift
+      bands: [0.74, 0.34, -0.05], // like toon.bands, one more for the side away from the light
+      tones: [1, 0.76, 0.54, 0.38],
+      line: 1.5, // outline width, CSS px
+      samples: 9e6, // most samples in a frame: fewer per pixel on a big screen
+      softwarePixels: 5e5, // most pixels when the browser draws without the graphics card
+    },
     /** Tints for the UI pieces (data/art.ts UI_PIECES): multiplied over their light grey. */
     ui: {
       button: 0x3a3e48, // menu buttons and panels at rest

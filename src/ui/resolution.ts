@@ -58,6 +58,17 @@ export function fitScreen(cam: Phaser.Cameras.Scene2D.Camera): Phaser.Cameras.Sc
   return cam.setOrigin(0, 0).setZoom(RES).setScroll(0, 0);
 }
 
+/**
+ * A screen that covers a scene has opened (the workbench). Without the graphics card, drawing the
+ * scene behind it takes as long as the screen's own picture, so it is not drawn until the function
+ * this gives back is called. The scene still runs.
+ */
+export function coverScene(scene: Phaser.Scene): () => void {
+  if (!SOFTWARE_GL) return () => undefined;
+  scene.scene.setVisible(false);
+  return () => void scene.scene.setVisible(true);
+}
+
 /** World cameras (their id bits) that must not draw an object: a split screen hides from each view what its player cannot see. */
 const hidden = new WeakMap<object, number>();
 

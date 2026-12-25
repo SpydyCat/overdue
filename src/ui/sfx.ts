@@ -277,8 +277,8 @@ export const sfx = {
     if (!play('cash')) tone(0.06, 900, 1400, 0.12, 'triangle');
   },
   /** A weapon part going on. */
-  latch(): void {
-    if (!play('latch')) tone(0.04, 500, 650, 0.1, 'triangle');
+  latch(vol = 1): void {
+    if (!play('latch', vol)) tone(0.04, 500, 650, 0.1 * vol, 'triangle');
   },
   /** Armor or gear going on. */
   gear(): void {

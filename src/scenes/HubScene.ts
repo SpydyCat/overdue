@@ -14,6 +14,7 @@ import { cfgFor, continueRun, loadBest, loadCampaignDone, loadRun, payMul, saveR
 import { MUSIC_CUES, cueTrack } from '../data/music';
 import { playMusic } from '../ui/music';
 import { setLoop, sfx } from '../ui/sfx';
+import { coverScene } from '../ui/resolution';
 import { openWorkbench, type Tab } from '../ui/workbench';
 import { ARMOR_BY_ID } from '../data/armor';
 import { AMMO_VARIANTS } from '../data/calibers';
@@ -743,6 +744,7 @@ export class HubScene extends WalkScene {
     kb.enabled = false;
     this.input.enabled = false;
     this.busy = true;
+    const uncover = coverScene(this);
     openWorkbench(
       { kit: kitOf(this.run, who), wallet: this.run, run: this.run },
       () => {
@@ -750,6 +752,7 @@ export class HubScene extends WalkScene {
         saveRun(this.run);
       },
       () => {
+        uncover();
         kb.enabled = true;
         kb.resetKeys();
         this.input.enabled = true;

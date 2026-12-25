@@ -13,6 +13,7 @@ import { playMusic } from '../ui/music';
 import { loadRun, saveRun, useSlot } from '../ui/runStore';
 import { stopAllLoops } from '../ui/sfx';
 import { uiBox } from '../ui/uiKit';
+import { coverScene } from '../ui/resolution';
 import { openWorkbench } from '../ui/workbench';
 import { santaSeed } from './SantaScene';
 import { WalkScene } from './WalkScene';
@@ -171,6 +172,7 @@ export class SantaHubScene extends WalkScene {
     kb.enabled = false;
     this.input.enabled = false;
     this.busy = this.bench = true;
+    const uncover = coverScene(this);
     openWorkbench(
       { kit: this.run.kit, wallet: this.run, run: this.run },
       () => {
@@ -178,6 +180,7 @@ export class SantaHubScene extends WalkScene {
         saveRun(this.run);
       },
       () => {
+        uncover();
         kb.enabled = true;
         kb.resetKeys();
         this.input.enabled = true;
