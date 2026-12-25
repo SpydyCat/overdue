@@ -321,6 +321,12 @@ export const CONFIG = {
      * from the objective room to the room furthest from it, so the way in is across the map.
      */
     entranceMinDepth: 0.6,
+    /**
+     * And every entrance must be this far from the objective, or the layout is drawn again:
+     * `rooms` 2 means at least one whole room in between, `walk` is tiles on foot, `share` is that
+     * walk against the longest one in the building, `straight` is tiles through the walls.
+     */
+    objectiveFar: { rooms: 2, walk: 24, share: 0.5, straight: 12, tries: 60 },
     outdoorCover: [8, 16], // min, max pieces of cover (cars, bins) outside
     coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
     sizes: { small: 6, medium: 12 }, // cells: up to 6 is a Small building, up to 12 Medium, else Large
@@ -913,7 +919,7 @@ export const CONFIG = {
    * relays: guests send their inputs, the host sends snapshots back (server/rooms.ts, src/net/).
    */
   net: {
-    protocolVersion: 1, // bump when messages change; older clients are refused with a message
+    protocolVersion: 2, // bump when messages change, or a seed makes a different building; older clients are refused with a message
     path: '/ws', // the WebSocket address on the game server
     maxRooms: 50,
     maxPlayersPerRoom: 4,

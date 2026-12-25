@@ -2,10 +2,12 @@
 // neighbouring rooms are joined with doors along a random spanning tree plus a few extra loops.
 // The building stands in an outdoor yard where the player starts. The objective goes in a room
 // at one end of the building and the entrances go in outside rooms at the other end, so getting
-// to the objective means crossing the building. No Phaser here.
+// to the objective means crossing the building. A layout where any entrance still ends up close to
+// it (a gas station that is all one room) is thrown away and drawn again. No Phaser here.
 //
 // Random streams (see logic/seed.ts):
 //   layout  <- base code only:          rooms, doors, objective spot, entrances, yard, spawn, exit
+//              (layout-2, layout-3, ... when the one before put the objective too near a way in)
 //   guards  <- base code + difficulty:  guard count, posts, patrols
 //   tiers   <- base code + difficulty:  who each guard is (tweaker, grunt, ...)
 //   civilians <- base code only:        whether there are any, and where
@@ -33,6 +35,8 @@ export interface BuildingParams {
   outdoorMargin: number;
   entrances: readonly [number, number];
   entranceMinDepth: number;
+  /** How far every entrance must be from the objective; a layout that breaks this is drawn again. */
+  objectiveFar: ObjectiveFar;
   outdoorCover: readonly [number, number];
   coverClearance: number;
   /** Size labels by cell count: up to `small` cells is Small, up to `medium` Medium, else Large. */
@@ -43,6 +47,14 @@ export interface BuildingParams {
   dogSpawnClear?: number;
   /** Roads, lots and water around the building (unset: a plain yard). */
   site?: SiteParams;
+}
+
+export interface ObjectiveFar {
+  rooms: number; // doors walked through from the entrance's room to the objective's
+  walk: number; // tiles walked from the entrance to the objective
+  share: number; // that walk, as a share of the longest walk to the objective from anywhere inside
+  straight: number; // tiles in a straight line, through walls
+  tries: number; // layouts to draw before settling for the best one
 }
 
 export interface SiteParams {
@@ -174,6 +186,37 @@ export interface GenerateOptions {
   consoleRooms?: readonly string[];
 }
 
+/** How far the nearest entrance is from the objective, each way of measuring (see ObjectiveFar). */
+export function objectiveDistance(b: Building): Omit<ObjectiveFar, 'tries'> {
+  // Tiles walked from the objective to everywhere inside; the yard is not part of it.
+  const steps = new Map([[key(b.objective), 0]]);
+  const queue: Tile[] = [b.objective];
+  let longest = 1;
+  for (let i = 0; i < queue.length; i++) {
+    const [x, y] = queue[i];
+    const d = steps.get(key(queue[i]))! + 1;
+    for (const n of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as Tile[]) {
+      const c = b.data.rows[n[1]]?.[n[0]];
+      if ((c !== '.' && c !== 'D') || steps.has(key(n))) continue;
+      steps.set(key(n), d);
+      longest = d;
+      queue.push(n);
+    }
+  }
+  const nearest = (f: (e: Building['entrances'][number]) => number) => Math.min(...b.entrances.map(f));
+  const walk = nearest((e) => steps.get(key(e.tile)) ?? 0);
+  return {
+    rooms: nearest((e) => b.depth.get(e.room) ?? 0),
+    walk,
+    share: walk / longest,
+    straight: nearest((e) => Math.hypot(e.tile[0] - b.objective[0], e.tile[1] - b.objective[1])),
+  };
+}
+
+/**
+ * The building of a seed. Layouts are drawn until every entrance is far from the objective, which
+ * depends on the layout alone, so the difficulty and mission tags still keep the building.
+ */
 export function generateBuilding(
   seed: SeedInfo,
   base: BuildingParams,
@@ -181,9 +224,32 @@ export function generateBuilding(
   allPrefabs: readonly PrefabData[],
   opts: GenerateOptions = {},
 ): Building {
-  const layout = new Rng(deriveSeed(seed.base, 'layout'));
-  // The building type comes first from the layout stream, so it is part of the code's building.
-  const type = opts.types?.length ? layout.weighted(opts.types, (t) => t.weight) : null;
+  const far = base.objectiveFar;
+  let best: Building | null = null;
+  let bestWalk = -1;
+  for (let n = 1; n <= Math.max(1, far.tries); n++) {
+    const b = drawBuilding(seed, n, base, diff, allPrefabs, opts);
+    const d = objectiveDistance(b);
+    if (d.rooms >= far.rooms && d.walk >= far.walk && d.share >= far.share && d.straight >= far.straight) return b;
+    if (d.walk > bestWalk) (best = b), (bestWalk = d.walk);
+  }
+  return best!;
+}
+
+/** One go at a seed's building: `attempt` 1 is the plain layout stream. */
+function drawBuilding(
+  seed: SeedInfo,
+  attempt: number,
+  base: BuildingParams,
+  diff: DifficultyParams,
+  allPrefabs: readonly PrefabData[],
+  opts: GenerateOptions,
+): Building {
+  const first = new Rng(deriveSeed(seed.base, 'layout'));
+  // The building type comes first from the layout stream, so it is part of the code's building
+  // (and the same however often the layout is drawn again).
+  const type = opts.types?.length ? first.weighted(opts.types, (t) => t.weight) : null;
+  const layout = attempt === 1 ? first : new Rng(deriveSeed(seed.base, `layout-${attempt}`));
   const p: BuildingParams = {
     ...base,
     ...(type?.cols ? { cols: type.cols } : {}),
@@ -361,10 +427,10 @@ export function generateBuilding(
   });
 
   // ---- spawn out in the yard in front of the first entrance, extraction beside it
-  const first = entrances[0];
-  const [dx, dy] = first.out;
-  const back = Math.min(marginOn(first.out), M) - 2;
-  const spawn: Tile = [first.tile[0] + dx * back, first.tile[1] + dy * back];
+  const wayIn = entrances[0];
+  const [dx, dy] = wayIn.out;
+  const back = Math.min(marginOn(wayIn.out), M) - 2;
+  const spawn: Tile = [wayIn.tile[0] + dx * back, wayIn.tile[1] + dy * back];
   const exit: Tile = [spawn[0] + (dy !== 0 ? 2 : 0), spawn[1] + (dx !== 0 ? 2 : 0)];
 
   // ---- outdoor cover, kept away from the building walls so there is always a way round

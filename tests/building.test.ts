@@ -8,6 +8,7 @@ import { makeCharacter } from '../src/logic/character';
 import { ENEMY_TYPES } from '../src/data/enemies';
 import { hasLineOfSight } from '../src/logic/geometry';
 import { findPath } from '../src/logic/pathfinding';
+import { objectiveDistance } from '../src/logic/building';
 import { Rng } from '../src/logic/rng';
 import { parseRoom, type Room } from '../src/logic/room';
 import { baseCode } from '../src/logic/seed';
@@ -118,6 +119,33 @@ describe('building generation over 200 seeds', () => {
     // On average you walk through at least two rooms to reach the objective.
     expect(totalDepth / SEEDS.reduce((n, s) => n + building(s).entrances.length, 0)).toBeGreaterThanOrEqual(2);
     expect(deepBuildings).toBeGreaterThan(SEEDS.length / 2);
+  });
+
+  it('no entrance is ever close to the objective, in any building type', () => {
+    const far = CONFIG.building.objectiveFar;
+    const seen: Record<string, number> = {};
+    // The first is a gas station that used to be one room with the documents by its door.
+    const seeds = ['8GPQGV-MDM-NTLB-NLL', ...Array.from({ length: 1500 }, (_, i) => `${baseCode(i * 7919 + 5)}-MDM-NTLB-NLL`)];
+    for (const s of seeds) {
+      const b = building(s);
+      const d = objectiveDistance(b);
+      expect(d.rooms, `${s} ${b.type} rooms`).toBeGreaterThanOrEqual(far.rooms);
+      expect(d.walk, `${s} ${b.type} walk`).toBeGreaterThanOrEqual(far.walk);
+      expect(d.share, `${s} ${b.type} share`).toBeGreaterThanOrEqual(far.share);
+      expect(d.straight, `${s} ${b.type} straight`).toBeGreaterThanOrEqual(far.straight);
+      seen[b.type] = (seen[b.type] ?? 0) + 1;
+    }
+    for (const t of BUILDING_TYPES) expect(seen[t.id] ?? 0, t.id).toBeGreaterThan(20);
+  });
+
+  it('a layout drawn again is still the same for every difficulty and mission', () => {
+    const a = building('8GPQGV-RKE-NTLB-NLL');
+    for (const tags of ['MDM-SSNT-NLL', 'PSB-RSCU-XGRD', 'HRD-DSTYR-BLKT']) {
+      const b = building(`8GPQGV-${tags}`);
+      expect(b.type).toBe('gas-station');
+      expect(b.data.rows).toEqual(a.data.rows);
+      expect(b.objective).toEqual(a.objective);
+    }
   });
 
   it('guards stand indoors, one always holds the objective room, and none can see the start', () => {
