@@ -107,7 +107,7 @@ import { bite } from '../logic/dog';
 import { breakCamera, CAM_STATES, cameraWorks, inCameraCone, loopCamera, makeCamera, updateCamera, type SecurityCamera } from '../logic/cameras';
 import { isRole, roleArmor, roleType, shieldCovers } from '../logic/specialists';
 import { ROLES } from '../data/specialists';
-import { aimSway, applyHit, canSprint, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
+import { aimSway, applyHit, canSprint, chestKills, stumble, useMedkit, woundedMoveParams, woundSpreadMul } from '../logic/wounds';
 import { MUSIC_CUES, cueTrack, type MusicId } from '../data/music';
 import { musicNow, playMusic } from '../ui/music';
 import { atDistance, setLoop, sfx, stopAllLoops, toggleMute } from '../ui/sfx';
@@ -6258,7 +6258,9 @@ export class GameScene extends Phaser.Scene {
     const chestKill = dead && w.zones.includes('chest');
     const headKill = dead && (w.zones.includes('head') || (!chestKill && w.stomach < CONFIG.wounds.stomach.lethalHits));
     part(headKill ? 0xff4d4d : 0x4caf50, armor('head'), () => g.fillCircle(x, y - 20, 6), () => g.strokeCircle(x, y - 20, 7));
-    part(chestKill ? 0xff4d4d : hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 9), () => g.strokeRect(x - 8, y - 13, 16, 20));
+    // Someone who can take a chest shot: red when the next one would kill.
+    const chestNext = !!this.player.chestWound && w.torso > 0 && chestKills(w, this.player.chestWound, CONFIG.wounds);
+    part(chestKill || chestNext ? 0xff4d4d : hurt(w.torso), armor('chest'), () => g.fillRect(x - 7, y - 12, 14, 9), () => g.strokeRect(x - 8, y - 13, 16, 20));
     // The gut: yellow after one hit, red when the next one would kill.
     const gutLeft = CONFIG.wounds.stomach.lethalHits - w.stomach;
     part(w.stomach <= 0 ? 0x4caf50 : gutLeft > 1 ? 0xffd34d : 0xff4d4d, null, () => g.fillRect(x - 7, y - 2, 14, 8), () => undefined);

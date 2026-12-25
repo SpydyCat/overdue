@@ -92,7 +92,7 @@ export const SANTA_JOBS: SantaJob[] = [
       salma: He eats first.
       yusuf: Three of your sacks came down in the neighbourhood. A patrol is picking them up. Your list is in one of them.`),
     brief: 'Three sacks of presents came down with the sleigh, and a patrol is collecting them. Get them back, and get them to the bakery.',
-    tip: 'Hook (F) pulls a soldier to your feet. Dash (Space or X) gets you out of the way. Presents go off on contact: mind the glass.',
+    tip: 'One bullet in the chest will not stop you. The next one will: a dressing (H, once a job) buys you another. Presents go off on contact: mind the glass.',
     music: { calm: 'santa-idf-instrumental', fight: 'santa-idf-theme' },
     memory: {
       title: 'The first night',
@@ -131,7 +131,7 @@ export const SANTA_JOBS: SantaJob[] = [
       yusuf: ...She is asking the right question. The shield stops what comes from outside. If the presents go off right up against the core, it chokes on its own field.
       lina: I'm eleven. I have a lot of time to think.`),
     brief: 'The battery that shot down the sleigh. Radar first, then the launchers, then the core.',
-    tip: 'Rings on the ground are where a rocket will land. A drone hangs still with a red line on you before it dives: shoot it, or dash sideways when the line stops moving. The expo booth keeps repairing launchers.',
+    tip: 'Rings on the ground are where a rocket will land. A drone hangs still with a red line on you before it dives: shoot it, or step sideways when the line stops moving. The expo booth keeps repairing launchers.',
     music: { calm: 'santa-iron-dome', fight: 'santa-iron-dome' },
     memory: {
       title: 'Left',

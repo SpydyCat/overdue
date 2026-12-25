@@ -26,7 +26,6 @@ import {
   claimRadius,
   finishSantaJob,
   giftDamage,
-  hookTarget,
   hurtMachine,
   inBeam,
   leadPoint,
@@ -82,8 +81,8 @@ interface Boss {
 }
 
 const S = CONFIG.santa;
-/** Santa's own abilities take the keys of the upgrades they replace: hook, dash, Silent Night, dressings. */
-const SANTA_UPGRADES = ['kick', 'pulse', 'slowmo', 'dressing'];
+/** What Santa always has: Silent Night, on the key of the upgrade it replaces, and dressings. */
+const SANTA_UPGRADES = ['slowmo', 'dressing'];
 const LOOKS_OF_SOLDIERS = ['idf0', 'idf1', 'idf2', 'idf3'];
 const ORANGE = 0xffa630;
 const RED = 0xff3b30;
@@ -98,7 +97,7 @@ export function santaSeed(job: number): SeedInfo {
 /**
  * A mission of Santa Vs the IDF: the game's own missions (guards, stealth, wounds, weapons, armour,
  * the HUD) on hand-built maps, with machines, drones, attacks that warn before they land, and Santa's
- * hook, dash and Silent Night on top. Rules without a canvas are in logic/santa.ts.
+ * Silent Night on top. Rules without a canvas are in logic/santa.ts.
  */
 export class SantaScene extends GameScene {
   protected spec!: SantaLevel;
@@ -120,12 +119,6 @@ export class SantaScene extends GameScene {
   protected taken: Record<PickupKind, number> = { sack: 0, evidence: 0, cookies: 0, memory: 0 };
   protected broken: Partial<Record<MachineKind, number>> = {};
   protected spirit = 0;
-  protected dashFor = 0;
-  protected dashWait = 0;
-  protected dashDir: Vec2 = { x: 1, y: 0 };
-  protected hookWait = 0;
-  protected pullSelf: { to: Vec2; t: number } | null = null;
-  protected pulling: { e: EnemyView; t: number }[] = [];
   protected empIn = 0;
   protected darkFor = 0;
   protected hushed = false;
@@ -147,8 +140,6 @@ export class SantaScene extends GameScene {
   protected dialogShut = -999;
   /** Whoever is behind what falls from the sky: nobody on the map. */
   protected sky!: Character;
-  /** Built this frame by the hook, for the candy cane drawn between you and what it caught. */
-  protected caneTo: { pos: () => Vec2; left: number } | null = null;
 
   constructor() {
     super('Santa');
@@ -184,11 +175,6 @@ export class SantaScene extends GameScene {
     this.taken = { sack: 0, evidence: 0, cookies: 0, memory: 0 };
     this.broken = {};
     this.spirit = S.spirit.start;
-    this.dashFor = 0;
-    this.dashWait = 0;
-    this.hookWait = 0;
-    this.pullSelf = null;
-    this.pulling = [];
     this.empIn = S.emp.every;
     this.darkFor = 0;
     this.hushed = false;
@@ -202,7 +188,6 @@ export class SantaScene extends GameScene {
     this.convoyDone = false;
     this.chosen = null;
     this.dialog = null;
-    this.caneTo = null;
     this.sky = makeCharacter('sky', 'enemy', { x: 0, y: 0 }, 0, 0, 0, {});
   }
 
@@ -217,7 +202,6 @@ export class SantaScene extends GameScene {
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(HUD + 1);
-    this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE).on('down', () => !this.resultShown && !this.sceneOpen && this.time.now - this.dialogShut > 200 && this.useUpgrade('pulse'));
     this.events.once('shutdown', () => hush(false));
     this.nextStep();
   }
@@ -253,6 +237,11 @@ export class SantaScene extends GameScene {
     const wall = this.room.isWall;
     this.room.isWall = (c, r) => blocked.has(`${c},${r}`) || wall(c, r);
     return super.staticWalls();
+  }
+
+  protected createPlayer(...args: Parameters<GameScene['createPlayer']>): void {
+    super.createPlayer(...args);
+    this.player.chestWound = S.chestWound;
   }
 
   protected createEnemies(...groups: Groups): void {
@@ -330,8 +319,6 @@ export class SantaScene extends GameScene {
   }
 
   protected upgradeLabel(id: string): string {
-    if (id === 'kick') return this.hookWait > 0 ? `F hook ${Math.ceil(this.hookWait)}s` : 'F hook';
-    if (id === 'pulse') return this.dashWait > 0 ? `Space dash ${Math.ceil(this.dashWait)}s` : 'Space dash';
     if (id === 'slowmo') return this.spirit >= S.spirit.max ? 'Z SILENT NIGHT' : `Z spirit ${Math.floor(this.spirit)}%`;
     return super.upgradeLabel(id);
   }
@@ -390,7 +377,6 @@ export class SantaScene extends GameScene {
     this.updateBoss(dt);
     this.updateDrones(dt);
     this.updateHazards(dt);
-    this.updateMoves(dt);
     this.updateSantaPickups();
     this.updateWaves(dt);
     this.updateChatter(dt);
@@ -1069,7 +1055,6 @@ export class SantaScene extends GameScene {
       e.view.setPosition(e.guard.char.pos.x, e.guard.char.pos.y).setRotation(e.guard.char.facing);
       return;
     }
-    if (this.pulling.some((p) => p.e === e)) return;
     super.updateEnemy(e, dt);
   }
 
@@ -1120,76 +1105,9 @@ export class SantaScene extends GameScene {
   }
 
   protected useUpgrade(id: string): void {
-    if (!SANTA_UPGRADES.includes(id) || id === 'dressing') return super.useUpgrade(id);
+    if (id !== 'slowmo') return super.useUpgrade(id);
     if (!this.player.alive || this.resultShown || this.sceneOpen || this.player.downFor > 0) return;
-    if (id === 'kick') this.throwHook();
-    else if (id === 'pulse') this.dash();
-    else this.silentNight();
-  }
-
-  /** The candy cane: whoever it catches lands at your feet; a wall or a crate, and you land at its. */
-  protected throwHook(): void {
-    const h = S.hook;
-    if (this.hookWait > 0) return;
-    const ts = CONFIG.tileSize;
-    const me = this.player.pos;
-    const angle = Math.atan2(this.aimPoint.y - me.y, this.aimPoint.x - me.x);
-    // A shut door within arm's reach: the cane is also a very good crowbar.
-    const door = this.doors.find((d) => !d.open && d.lock !== 'security' && Math.hypot(d.door.centre.x - me.x, d.door.centre.y - me.y) <= CONFIG.doors.interactRadius);
-    this.hookWait = h.cooldown;
-    this.snd.swing();
-    this.emitNoise({ pos: { ...me }, radius: h.noise * ts, source: 'player' });
-    const clear = (p: Vec2) => hasLineOfSight(me, p, this.blockers);
-    const people = this.enemies.filter((e) => e.guard.char.alive && !this.untouchable(e.guard.char)).map((e) => ({ pos: e.guard.char.pos, e }));
-    const got = hookTarget(me, angle, h.range * ts, h.aimWidth * ts, people, clear);
-    if (got) {
-      const c = got.e.guard.char;
-      if (c.shield) c.shield = null as never; // it comes away on the hook
-      this.pulling.push({ e: got.e, t: 0 });
-      c.downFor = Math.max(c.downFor, h.stun);
-      this.knockedDown.add(c);
-      this.caneTo = { pos: () => c.pos, left: 0.35 };
-      this.floatText({ x: c.pos.x, y: c.pos.y - 18 }, 'HOOKED', '#ff8f85');
-      this.redraw(c, got.e.gfx, got.e.palette);
-      this.afterHit(c);
-      return;
-    }
-    const drone = hookTarget(me, angle, h.range * ts, h.aimWidth * ts, this.drones.map((v) => ({ pos: v.d.pos, v })), clear);
-    if (drone) {
-      const at = { ...drone.pos };
-      this.caneTo = { pos: () => at, left: 0.25 };
-      this.dropDrone(drone.v);
-      return;
-    }
-    if (door) {
-      this.setDoor(door, true);
-      this.caneTo = { pos: () => door.door.centre, left: 0.2 };
-      this.emitNoise({ pos: { ...door.door.centre }, radius: CONFIG.upgrades.kick.noise * ts, source: 'player' });
-      return;
-    }
-    const far = { x: me.x + Math.cos(angle) * h.range * ts, y: me.y + Math.sin(angle) * h.range * ts };
-    const t = segmentWallsT(me, far, [...this.blockers, ...this.room.solid]);
-    if (t === null || t * h.range < 1.6) {
-      this.caneTo = { pos: () => far, left: 0.12 };
-      this.hookWait = 0.6;
-      return;
-    }
-    const at = { x: me.x + (far.x - me.x) * t, y: me.y + (far.y - me.y) * t };
-    this.pullSelf = { to: at, t: 0 };
-    this.caneTo = { pos: () => at, left: 0.5 };
-  }
-
-  protected dash(): void {
-    if (this.dashWait > 0 || this.me.dragging) return;
-    const v = this.playerBody.velocity;
-    const speed = Math.hypot(v.x, v.y);
-    this.dashDir = speed > 20 ? { x: v.x / speed, y: v.y / speed } : { x: Math.cos(this.player.facing), y: Math.sin(this.player.facing) };
-    this.dashFor = S.dash.time;
-    this.dashWait = S.dash.cooldown;
-    this.pullSelf = null;
-    this.snd.gear();
-    this.fadeCircle(this.player.pos.x, this.player.pos.y, 9, 0xe0b84a, 0.6, 2.2, 260);
-    this.emitNoise({ pos: { ...this.player.pos }, radius: S.dash.noise * CONFIG.tileSize, source: 'player' });
+    this.silentNight();
   }
 
   /** Christmas Spirit, all of it at once: everyone near stops, sits down, and listens. */
@@ -1215,47 +1133,6 @@ export class SantaScene extends GameScene {
     }
     for (const v of [...this.drones]) this.dropDrone(v, true);
     for (const x of this.machines) x.m.cooldown = Math.max(x.m.cooldown, S.spirit.stun);
-  }
-
-  protected updatePlayer(dt: number, aim: Vec2): void {
-    super.updatePlayer(dt, aim);
-    this.dashWait = Math.max(0, this.dashWait - dt);
-    this.hookWait = Math.max(0, this.hookWait - dt);
-    if (this.dashFor > 0) {
-      this.dashFor -= dt;
-      const speed = CONFIG.player.maxSpeed * S.dash.mul * CONFIG.wounds.leg.speedMulPerPoint ** this.player.wounds.leg;
-      this.playerBody.setVelocity(this.dashDir.x * speed, this.dashDir.y * speed);
-    } else if (this.pullSelf) {
-      const p = this.pullSelf;
-      p.t += dt;
-      const dx = p.to.x - this.player.pos.x;
-      const dy = p.to.y - this.player.pos.y;
-      const d = Math.hypot(dx, dy);
-      const stuck = p.t > 0.12 && this.playerBody.blocked.none === false;
-      if (d < CONFIG.tileSize * 0.75 || p.t > 0.7 || stuck) this.pullSelf = null;
-      else this.playerBody.setVelocity((dx / d) * S.hook.selfSpeed * CONFIG.tileSize, (dy / d) * S.hook.selfSpeed * CONFIG.tileSize);
-    }
-  }
-
-  /** People on the end of the hook, and the cane itself. */
-  protected updateMoves(dt: number): void {
-    const ts = CONFIG.tileSize;
-    const me = this.player.pos;
-    if (this.caneTo && (this.caneTo.left -= dt) <= 0) this.caneTo = null;
-    this.pulling = this.pulling.filter((p) => {
-      p.t += dt;
-      const c = p.e.guard.char;
-      const dx = me.x - c.pos.x;
-      const dy = me.y - c.pos.y;
-      const d = Math.hypot(dx, dy);
-      if (!c.alive || d <= S.hook.landAt * ts || p.t > 0.6) {
-        p.e.body.setVelocity(0, 0);
-        return false;
-      }
-      p.e.body.setVelocity((dx / d) * S.hook.pullSpeed * ts, (dy / d) * S.hook.pullSpeed * ts);
-      p.e.view.setPosition(c.pos.x, c.pos.y);
-      return true;
-    });
   }
 
   // ---------------------------------------------------------------- pickups
@@ -1508,7 +1385,6 @@ export class SantaScene extends GameScene {
   protected drawTop(): void {
     const g = this.fxTop.clear();
     const ts = CONFIG.tileSize;
-    const me = this.player.pos;
     for (const x of this.machines) {
       const m = x.m;
       if (!working(m)) continue;
@@ -1539,15 +1415,6 @@ export class SantaScene extends GameScene {
       const reach = S.drone.diveRange * ts;
       const hard = d.phase === 'dive' || d.t >= S.drone.lock - S.drone.freeze;
       g.lineStyle(hard ? 3 : 1.5, RED, hard ? 0.95 : 0.6).lineBetween(d.pos.x, d.pos.y, d.pos.x + Math.cos(d.angle) * reach, d.pos.y + Math.sin(d.angle) * reach);
-    }
-    if (this.caneTo) {
-      const to = this.caneTo.pos();
-      const len = Math.hypot(to.x - me.x, to.y - me.y) || 1;
-      const u = { x: (to.x - me.x) / len, y: (to.y - me.y) / len };
-      // White, with red turns.
-      g.lineStyle(4, 0xe9e4da, 1).lineBetween(me.x, me.y, to.x, to.y);
-      g.lineStyle(4, 0xa3211e, 1);
-      for (let s = 0; s < len; s += 12) g.lineBetween(me.x + u.x * s, me.y + u.y * s, me.x + u.x * Math.min(len, s + 6), me.y + u.y * Math.min(len, s + 6));
     }
   }
 

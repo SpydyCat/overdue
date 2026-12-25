@@ -21,6 +21,8 @@ export interface Character {
   deathCause: string | null;
   swayPhase: number;
   stomachHits?: number; // gut shots that kill this one (default: config wounds.stomach.lethalHits)
+  /** Torso points a chest shot costs this one instead of killing, while there is room for them (default: it kills). */
+  chestWound?: number;
   /** A body other than the usual human one (a dog): its zones. */
   zones?: { defs: readonly ZoneDef[] };
   /** A riot shield over the front (logic/specialists.ts): stops rounds from inside `arc` while up. */

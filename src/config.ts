@@ -635,10 +635,11 @@ export const CONFIG = {
     sparedAid: 25,
     /** Ammo is supplied by the workshop: every job starts with this many boxes for each gun you carry. */
     ammoBoxes: 4,
-    /** The candy-cane hook (F): pulls whoever you aim at to your feet, or you to a wall. */
-    hook: { range: 7.5, aimWidth: 0.7, landAt: 1.1, stun: 1.4, pullSpeed: 26, selfSpeed: 17, cooldown: 3.5, noise: 3 },
-    /** The sleigh-bell dash (Space or X). It dodges by moving you: nothing makes you invulnerable. */
-    dash: { mul: 3.4, time: 0.2, cooldown: 1.6, noise: 5 },
+    /**
+     * Santa is a little harder to kill than Hoshea: a chest shot costs him this many torso points
+     * instead (of wounds.torso.maxPoints), so the first one does not kill him and the next one does.
+     */
+    chestWound: 2,
     /** Christmas Spirit fills by fighting and by remembering Rudolph, and is spent on Silent Night (Z). */
     spirit: { max: 100, perKill: 9, perSpared: 14, perMachine: 16, perMemory: 50, start: 30, radius: 9, stun: 4.5 },
     /** What a present's blast does to a machine at its middle and at its edge. */
@@ -646,7 +647,7 @@ export const CONFIG = {
     /** Milk and cookies: gut shots healed first, then limbs. */
     cookies: { points: 3, reach: 0.9 },
     pickupReach: 1.0,
-    drone: { speed: 3.4, lockRange: 6.5, lock: 1.15, freeze: 0.3, dive: 11, diveRange: 9.5, hitRadius: 0.45, lethal: 0.8, wound: 1.7, noise: 14, blind: 22 },
+    drone: { speed: 3.4, lockRange: 6.5, lock: 1.15, freeze: 0.35, dive: 11, diveRange: 9.5, hitRadius: 0.45, lethal: 0.8, wound: 1.7, noise: 14, blind: 22 },
     /** Blasts from the air: a ring on the ground first, always. */
     strike: { warn: 1.35, lethal: 1.05, wound: 2.1, noise: 20 },
     orbital: { follow: 2.2, speed: 2.7, lock: 0.75, lethal: 1.5, wound: 2.6, noise: 26 },

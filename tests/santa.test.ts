@@ -10,8 +10,11 @@ import { CRASH_LAYOUT, CRASH_STATIONS } from '../src/data/places';
 import { SANTA_ENDINGS, SANTA_INTRO, SANTA_JOBS, SANTA_JOB_BY_ID, SANTA_SPEAKERS, SANTA_VILLAGE, type SantaLine } from '../src/data/santaCampaign';
 import { SANTA_LEVELS, SANTA_LEVEL_BY_PLAN } from '../src/data/santaLevels';
 import { PART } from '../src/data/weaponParts';
+import { makeCharacter } from '../src/logic/character';
+import { spawnBullet, stepBullet, type CombatConfig } from '../src/logic/combat';
 import { parsePlace } from '../src/logic/place';
 import { parsePlans } from '../src/logic/plan';
+import { Rng } from '../src/logic/rng';
 import { footprint } from '../src/logic/santaPlan';
 import { newSantaRun } from '../src/logic/santaRun';
 import {
@@ -19,7 +22,6 @@ import {
   claimRadius,
   finishSantaJob,
   giftDamage,
-  hookTarget,
   hurtMachine,
   inBeam,
   isSantaState,
@@ -32,6 +34,7 @@ import {
   type Hazard,
 } from '../src/logic/santa';
 import { buildCaliber, buildProblems, computeStats } from '../src/logic/weapons';
+import { applyHit, chestKills, FMJ_HIT, noWounds, type Wounds } from '../src/logic/wounds';
 
 const S = CONFIG.santa;
 const T = CONFIG.tileSize;
@@ -206,7 +209,7 @@ describe('Santa Vs the IDF: machines and attacks', () => {
     expect(S.strike.warn * run).toBeGreaterThan(S.strike.wound);
     expect(S.orbital.lock * run).toBeGreaterThan(S.orbital.wound - 0.1);
     expect(S.beam.warn * run).toBeGreaterThan(1);
-    expect(S.drone.freeze * run + S.dash.time * S.dash.mul * run).toBeGreaterThan(S.drone.wound);
+    expect(S.drone.freeze * run).toBeGreaterThan(S.drone.wound);
   });
 
   it('the orbital laser walks slower than you do', () => {
@@ -239,13 +242,36 @@ describe('Santa Vs the IDF: machines and attacks', () => {
     expect(addSpirit(5, -30, 100)).toBe(0);
   });
 
-  it('the hook takes the nearest in line, not who is behind you or behind a wall', () => {
-    const a = { pos: { x: 100, y: 4 }, id: 'near' };
-    const b = { pos: { x: 160, y: 0 }, id: 'far' };
-    const c = { pos: { x: -50, y: 0 }, id: 'behind' };
-    const hook = (list: (typeof a)[], clear = () => true) => hookTarget({ x: 0, y: 0 }, 0, 240, 20, list, clear)?.id;
-    expect(hook([b, a, c])).toBe('near');
-    expect(hook([c])).toBeUndefined();
-    expect(hook([a], () => false)).toBeUndefined();
+  it('Santa takes one chest shot and not two, a dressing buys another, and a head shot still kills', () => {
+    const hit = (w: Wounds, zone: 'chest' | 'head') => applyHit(w, zone, zone, FMJ_HIT, CONFIG.wounds, new Rng(1), undefined, S.chestWound).lethal;
+    const w = noWounds();
+    expect(chestKills(w, S.chestWound, CONFIG.wounds)).toBe(false);
+    expect(hit(w, 'chest')).toBe(false);
+    expect(w.torso).toBe(S.chestWound);
+    expect(w.bleed).toBeGreaterThan(0);
+    expect(chestKills(w, S.chestWound, CONFIG.wounds)).toBe(true);
+    w.torso = 0; // dressed
+    expect(hit(w, 'chest')).toBe(false);
+    expect(hit(w, 'chest')).toBe(true);
+    expect(hit(noWounds(), 'head')).toBe(true);
+    // Everyone else dies of the first one, as ever.
+    expect(applyHit(noWounds(), 'chest', 'chest', FMJ_HIT, CONFIG.wounds, new Rng(1)).lethal).toBe(true);
+  });
+
+  it('a bullet follows the same rule: the first chest shot leaves him standing', () => {
+    const cfg = { zones: [{ id: 'chest', kind: 'chest', layer: 1, shape: { type: 'circle', x: 0, y: 0, r: 14 } }], impactScatter: 0, lineWeight: CONFIG.body.lineWeight, wounds: CONFIG.wounds, ballistics: CONFIG.ballistics } as unknown as CombatConfig;
+    const shots = (chestWound?: number) => {
+      const c = makeCharacter('player', 'player', { x: 100, y: 0 }, 0, CONFIG.player.hitRadius, 0);
+      c.chestWound = chestWound;
+      const from = makeCharacter('g', 'enemy', { x: 0, y: 0 }, 0, CONFIG.enemy.hitRadius, 0);
+      let n = 0;
+      while (c.alive && n < 9) {
+        n++;
+        const b = spawnBullet(from, 0, 1200);
+        for (let i = 0; i < 30 && b.alive; i++) stepBullet(b, 1 / 60, [], [c], cfg, new Rng(n), () => 'g');
+      }
+      return n;
+    };
+    expect([shots(), shots(S.chestWound)]).toEqual([1, 2]);
   });
 });

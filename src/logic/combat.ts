@@ -191,6 +191,7 @@ export function stepBullet(
       cfg.wounds,
       rng,
       c.stomachHits,
+      c.chestWound,
     );
     if (outcome.lethal) {
       c.alive = false;

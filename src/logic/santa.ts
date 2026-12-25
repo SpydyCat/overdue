@@ -176,7 +176,7 @@ export const makeDrone = (id: number, pos: Vec2): Drone => ({ id, pos: { ...pos 
 
 /**
  * Fly a drone for dt. It flies over walls until it is near, hangs still while its line follows you,
- * stops turning a moment before it goes (that is when to dash), then dives in a straight line.
+ * stops turning a moment before it goes (that is when to step aside), then dives in a straight line.
  * Returns 'boom' when it hits you or the end of its dive.
  */
 export function stepDrone(d: Drone, dt: number, target: Vec2, sees: boolean, cfg: DroneConfig, tile: number): 'fly' | 'locked' | 'lock' | 'dive' | 'boom' {
@@ -216,20 +216,3 @@ export function stepDrone(d: Drone, dt: number, target: Vec2, sees: boolean, cfg
 export const claimRadius = (t: number, cfg: { grow: number; max: number }): number => Math.min(cfg.max, 1.2 + t * cfg.grow);
 
 export const onClaim = (p: Vec2, claims: readonly { pos: Vec2; radius: number }[], tile: number): boolean => claims.some((c) => dist(c.pos, p) <= c.radius * tile);
-
-// ---------------------------------------------------------------- the hook
-
-/** The nearest thing along your aim within reach: each candidate is tested against the line. */
-export function hookTarget<T extends { pos: Vec2 }>(from: Vec2, angle: number, reach: number, width: number, list: readonly T[], clear: (p: Vec2) => boolean): T | null {
-  const end = { x: from.x + Math.cos(angle) * reach, y: from.y + Math.sin(angle) * reach };
-  let best: T | null = null;
-  let bestT = Infinity;
-  for (const c of list) {
-    const x = segmentCircle(from, end, c.pos, width);
-    if (x && x.tEnter < bestT && clear(c.pos)) {
-      best = c;
-      bestT = x.tEnter;
-    }
-  }
-  return best;
-}

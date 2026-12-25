@@ -666,7 +666,7 @@ export function openWorkbench(ctx: BenchContext, save: () => void, close: () => 
   // ---------------------------------------------------------------- upgrades tab
 
   function upgradesTab(): string {
-    // Santa has his own things on those keys: a hook, a dash and Silent Night (and dressings for free).
+    // Not sold to Santa: the door kick and the pulse, and what he has anyway (Silent Night on Z, dressings).
     const rows = UPGRADES.filter((u) => !santa || !['kick', 'pulse', 'slowmo', 'dressing'].includes(u.id)).map((u) => {
       const owned = (run.upgrades ?? []).includes(u.id);
       const button = owned

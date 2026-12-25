@@ -68,14 +68,15 @@ export function applyHit(
   cfg: WoundConfig,
   rng: Rng,
   lethalStomach = cfg.stomach.lethalHits,
+  chestWound = 0,
 ): HitOutcome {
   if (hit.tranq) return { lethal: false, dropWeapon: false, knockdown: false, sedate: true };
   if (!wounds.zones.includes(zoneId)) wounds.zones.push(zoneId);
-  const out = applyWound(wounds, kind, hit, cfg, rng, lethalStomach);
+  const out = applyWound(wounds, kind, hit, cfg, rng, lethalStomach, chestWound);
   return { ...out, sedate: false };
 }
 
-function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConfig, rng: Rng, lethalStomach: number): Omit<HitOutcome, 'sedate'> {
+function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConfig, rng: Rng, lethalStomach: number, chestWound: number): Omit<HitOutcome, 'sedate'> {
   if (hit.weak && !hit.lessLethal && (kind === 'head' || kind === 'chest' || kind === 'stomach')) {
     wounds.torso = Math.min(cfg.torso.maxPoints, wounds.torso + 1);
     wounds.bleed += 0.5 * hit.bleed;
@@ -85,6 +86,11 @@ function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConf
     case 'head':
     case 'chest':
       if (hit.lessLethal) return { lethal: false, dropWeapon: false, knockdown: true };
+      if (kind === 'chest' && chestWound > 0 && !chestKills(wounds, chestWound, cfg)) {
+        wounds.torso += chestWound;
+        wounds.bleed += hit.bleed;
+        return { lethal: false, dropWeapon: false, knockdown: false };
+      }
       return { lethal: cfg[kind].lethal, dropWeapon: false, knockdown: false };
     case 'stomach':
       if (hit.lessLethal) return { lethal: false, dropWeapon: false, knockdown: true };
@@ -100,6 +106,11 @@ function applyWound(wounds: Wounds, kind: ZoneKind, hit: HitInfo, cfg: WoundConf
       wounds.bleed += hit.severity * hit.bleed;
       return { lethal: false, dropWeapon: false, knockdown: false };
   }
+}
+
+/** Someone who can take a chest shot (`chestWound` torso points each): would the next one kill? */
+export function chestKills(wounds: Wounds, chestWound: number, cfg: WoundConfig): boolean {
+  return wounds.torso + chestWound > cfg.torso.maxPoints;
 }
 
 /** Movement parameters after leg and stomach wounds. */

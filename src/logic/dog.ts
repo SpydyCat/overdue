@@ -28,7 +28,7 @@ export function bite(c: Character, zones: readonly ZoneDef[], cfg: BiteConfig, w
   const zone = rng.weighted(options, (z) => cfg.biteZones[z.kind] ?? 0);
   const piece = c.armor[zone.kind === 'stomach' ? 'chest' : zone.kind];
   if (armorHit(piece, cfg.biteVelocity).velocity <= 0) return { zone, blocked: true, lethal: false, dropWeapon: false };
-  const out = applyHit(c.wounds, zone.kind, zone.id, { severity: cfg.biteSeverity, bleed: cfg.biteBleed, lessLethal: false }, wounds, rng, c.stomachHits);
+  const out = applyHit(c.wounds, zone.kind, zone.id, { severity: cfg.biteSeverity, bleed: cfg.biteBleed, lessLethal: false }, wounds, rng, c.stomachHits, c.chestWound);
   if (out.lethal) {
     c.alive = false;
     c.deathCause = zone.kind === 'stomach' ? `Mauled by a dog (gut, ${c.wounds.stomach} of ${c.stomachHits ?? wounds.stomach.lethalHits})` : 'Mauled by a dog (throat)';
