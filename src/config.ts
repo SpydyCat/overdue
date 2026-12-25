@@ -21,6 +21,7 @@ export const CONFIG = {
     aimMoveMul: 0.6, // move speed while aiming (right mouse)
     turnRate: 14, // rad/s the aim follows the mouse at 100% handling
     pickupRadius: 18, // px, walk over a dropped weapon to pick it up
+    itemReach: 42, // px from the middle of the desk what you came for lies on (it is solid) to take it
     /** Footstep noise radius in tiles, multiplied by armor. */
     footsteps: { sneak: 1, walk: 3, sprint: 8, interval: 0.4 },
   },
@@ -281,6 +282,12 @@ export const CONFIG = {
     // take slack; candidates are the nearest exit in each of `directions` sectors. No such route:
     // cornered, he surrenders.
     escape: { safeRadius: 160, slack: 16, directions: 8 },
+    /**
+     * Guards reload: they change magazine after `share` of what theirs holds (never fewer than
+     * `min` shots), taking the gun's own reload time x timeMul. While searching for you they top up
+     * once half of that is gone.
+     */
+    reload: { share: 0.4, min: 4, timeMul: 1.1 },
     friendlyFireMargin: 6, // px beyond an ally's hit radius that blocks a guard's shot
     /** Fighting from cover (tactics.cover). */
     cover: {
@@ -331,7 +338,10 @@ export const CONFIG = {
     coverClearance: 2, // free tiles always left between cover and the building, so there is a path round it
     sizes: { small: 6, medium: 12 }, // cells: up to 6 is a Small building, up to 12 Medium, else Large
     dogSpawnClear: 14, // tiles: guard dogs in the yard start at least this far from where you come in
-    hideSpotChance: 0.5, // chance each room gets a closet (somewhere to stash a body), against a wall
+    hideSpotChance: 0.55, // chance each room gets a closet (somewhere to stash a body), built into a wall
+    noClosets: ['hallway', 'flat-corridor', 'club-corridor', 'hospital-corridor', 'stairwell', 'courtyard', 'container-yard', 'junk-yard'], // corridors and yards
+    closetDoorGap: 2, // closets are more than this many tiles from any door
+    dumpsterChance: 0.85, // a dumpster at the back of the lot or behind the building: it hides a body too
     /** What is around the building (data/buildingTypes.ts, site). Sizes in tiles. */
     site: {
       roadWidth: 4, // a two-lane road (the art is four tiles across)
@@ -416,7 +426,7 @@ export const CONFIG = {
     dragSwing: 6, // per s: how fast the body swings round behind you as you walk
     dragSpeedMul: 0.55, // your speed while dragging (no sprinting)
     stashSeconds: 1, // hold E at a hiding spot to stash the body
-    stashRadius: 30, // px from a hiding spot's centre
+    stashRadius: 34, // px from the middle of a closet's or dumpster's front
   },
 
   /** The Fear (-100) to Mercy (+100) scale: how much each act moves it after a mission. */
@@ -919,7 +929,7 @@ export const CONFIG = {
    * relays: guests send their inputs, the host sends snapshots back (server/rooms.ts, src/net/).
    */
   net: {
-    protocolVersion: 2, // bump when messages change, or a seed makes a different building; older clients are refused with a message
+    protocolVersion: 3, // bump when messages change, or a seed makes a different building; older clients are refused with a message
     path: '/ws', // the WebSocket address on the game server
     maxRooms: 50,
     maxPlayersPerRoom: 4,

@@ -16,10 +16,15 @@ function cached(key: string, build: (m: Model) => void): THREE.BufferGeometry {
   return g;
 }
 
-/** Where on a held gun the other hand goes, and where its magazine is (for a reload), gun axes. */
+/**
+ * Where on a held gun the other hand goes, gun axes (three's: y is to the left): supporting it, on
+ * the bottom of its magazine, on its bolt handle or slide, and at an open cylinder.
+ */
 export interface GunPoints {
   support: THREE.Vector3;
   mag: THREE.Vector3;
+  rack: THREE.Vector3;
+  cylinder: THREE.Vector3;
 }
 
 const DARK = 0.2;
@@ -39,12 +44,12 @@ export function pistolGeom(length = 9): THREE.BufferGeometry {
   });
 }
 
-export const PISTOL_POINTS: GunPoints = { support: new THREE.Vector3(-0.4, 1.6, -1.4), mag: new THREE.Vector3(-0.4, 0, -5.5) };
+export const PISTOL_POINTS: GunPoints = { support: new THREE.Vector3(-0.4, 1.6, -1.4), mag: new THREE.Vector3(-0.4, 0, -5.5), rack: new THREE.Vector3(-0.5, 0.6, 3.6), cylinder: new THREE.Vector3(2.4, 2.4, 0.6) };
 
 /** A long gun: the grip at the origin, stock behind, barrel ahead; `length` overall in game px. */
-export function rifleGeom(length = 26): THREE.BufferGeometry {
+export function rifleGeom(length = 26, magazine = true): THREE.BufferGeometry {
   const L = Math.round(Math.max(18, Math.min(40, length)) / 2) * 2;
-  return cached(`rifle-${L}`, (m) => {
+  return cached(`rifle-${L}${magazine ? '' : '-empty'}`, (m) => {
     const barrelEnd = L - 9; // the stock reaches 9 px behind the grip
     m.box(-5.5, 0, -0.6, 7.5, 2.4, 3.2, 0.3, { r: 0.8 }); // stock
     m.part();
@@ -52,7 +57,7 @@ export function rifleGeom(length = 26): THREE.BufferGeometry {
     m.part();
     m.box(1.8, 0, 3, 5, 1.8, 1.8, 0.12, { r: 0.4 }); // optic
     m.part();
-    m.box(2.6, 0, -5.2, 2.6, 2, 5, DARK, { r: 0.4 }); // magazine
+    if (magazine) m.box(2.6, 0, -5.2, 2.6, 2, 5, DARK, { r: 0.4 });
     m.part();
     m.box(0, 0, -3.4, 1.8, 1.8, 3.4, 0.16, { r: 0.4 }); // grip
     m.part();
@@ -65,7 +70,17 @@ export function rifleGeom(length = 26): THREE.BufferGeometry {
 
 export function riflePoints(length = 26): GunPoints {
   const L = Math.max(18, Math.min(40, length));
-  return { support: new THREE.Vector3(Math.min(13, L - 13), 0, -1.6), mag: new THREE.Vector3(2.6, 0, -6.5) };
+  return { support: new THREE.Vector3(Math.min(13, L - 13), 0, -1.6), mag: new THREE.Vector3(2.6, 0, -6.5), rack: new THREE.Vector3(-0.5, 1.8, 2), cylinder: new THREE.Vector3(3, 2.6, 0.6) };
+}
+
+/** A magazine on its own, held by its bottom end (the origin): in the hand, or fallen on the floor. */
+export function magazineGeom(gun: 'pistol' | 'rifle'): THREE.BufferGeometry {
+  return cached(`magazine-${gun}`, (m) => {
+    if (gun === 'pistol') m.box(0, 0, 0.4, 2.3, 1.6, 5.6, 0.42, { r: 0.3 });
+    else m.box(0, 0, 0.6, 3.2, 2.1, 7, 0.42, { r: 0.4 });
+    m.part();
+    m.box(0, 0, 0, gun === 'pistol' ? 2.7 : 3.6, 2.3, 0.8, 0.2, { r: 0.2 }); // the base plate
+  });
 }
 
 /** A knife in the fist, blade forward. */

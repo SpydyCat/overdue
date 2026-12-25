@@ -1284,6 +1284,25 @@ const container = (t: number): Build => (m) => {
   for (const x of [-30, 30]) for (const y of [-13.4, 13.4]) m.box(x, y, 48, 3.4, 3.2, 1.9, tint(0.3, HUE.steel));
 };
 
+/** A steel dumpster, two tiles long, its front down the screen: two plastic lids, one not quite shut. */
+const dumpster: Build = (m) => {
+  const steel = tint(0.34, HUE.steel);
+  m.box(0, 0, 3, 58, 25, 29, steel, { r: 1 });
+  m.part();
+  for (const x of [-25.5, 25.5]) m.box(x, 0, 24, 6, 9, 4, tint(0.24, HUE.steel), { r: 0.6 }); // the lifting pockets
+  m.part();
+  m.box(0, 1, 32, 54, 22, 0.6, 0.07); // the dark inside, along the gap under the open lid
+  m.part();
+  m.box(-13.6, -0.6, 32.4, 26, 23, 2, tint(0.5, HUE.steel), { r: 0.8 });
+  m.part();
+  m.box(13.6, -2.6, 32.6, 26, 19, 2, tint(0.46, HUE.steel), { r: 0.8 });
+  for (const [x, y, d] of [[-13.6, -0.6, 19], [13.6, -2.6, 15]]) for (const i of [-1, 0, 1]) (m.part(), m.box(x + i * 7.6, y, 34.4, 1.8, d, 0.7, tint(0.4, HUE.steel)));
+  m.part();
+  m.limb([-28, -11.6, 34], [28, -11.6, 34], 0.9, 0.22); // the hinge along the back
+  m.part();
+  for (const x of [-13.6, 13.6]) m.box(x, 11.6, 33.4, 8, 1.4, 1.4, 0.2, { r: 0.4 }); // handles
+};
+
 /** A small boat upside up on blocks: planked, two thwarts, the oars shipped. */
 const boat: Build = (m) => {
   const hull = (k: number, l: number): [number, number][] => {
@@ -1599,6 +1618,7 @@ Object.assign(T, {
   ...pair('vaultbox', vaultBoxes),
   pallet,
   safe,
+  ...pair('dumpster', dumpster),
   ...pair('container', container(0.42)),
   ...pair('container2', container(0.58)),
   ...pair('boat', boat),

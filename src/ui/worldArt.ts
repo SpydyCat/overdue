@@ -6,9 +6,10 @@ import Phaser from 'phaser';
 import { ART_KEYS, ART_RES, EXTRUDE } from '../art3d';
 import { CAR_SPRITES, WORLD_TILES } from '../art3d/world';
 import { CONFIG } from '../config';
-import { BAY, COVER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND, OIL, PUMP_TILES, SITE_ART, TURNS, WATER, wallTile, type FurnitureArt, type TileRef } from '../data/art';
+import { BAY, COVER, DUMPSTER, FLOOR, FLOOR_DEFAULT, FURNITURE, FURNITURE_DEFAULT, GROUND, OIL, PUMP_TILES, SITE_ART, TURNS, isSurface, surfaceFor, WATER, wallTile, type FurnitureArt, type TileRef } from '../data/art';
 import { storyHedge, storyPiece, storyRoom, STORY_ART } from '../data/storyArt';
 import { roadIndex, type Building } from '../logic/building';
+import { turnTo } from '../logic/placing';
 import type { Rect } from '../logic/room';
 import { visionPolygon } from '../logic/vision';
 import type { World3D } from '../render3d/world';
@@ -190,6 +191,18 @@ export function buildWorldArt(
   };
   const glass = scene.add.graphics().setDepth(4).setMask(mask);
   const doneCover = new Set<number>();
+  // Dumpsters, two tiles each, their fronts facing out.
+  const isDumpster = new Set<number>();
+  for (const s of b.hideSpots) {
+    if (s.kind !== 'dumpster') continue;
+    const rot = turnTo(s.out);
+    const [cx, cy] = [Math.round(Math.cos(rot)), Math.round(Math.sin(rot))]; // along it, as turned
+    const [x0, y0] = [s.x + (cx < 0 ? 1 : 0), s.y + (cy < 0 ? 1 : 0)];
+    DUMPSTER.forEach((ref, i) => {
+      putProp(ref, x0 + cx * i, y0 + cy * i, rot);
+      isDumpster.add((y0 + cy * i) * W + x0 + cx * i);
+    });
+  }
   /** Left halves of two-tile furniture, and the piece each began. */
   const pairedLeft = new Map<number, [TileRef, TileRef]>();
 
@@ -219,17 +232,23 @@ export function buildWorldArt(
     const c = ch(x, y);
     return c !== '#' && c !== '=' && c !== '%' && c !== '~' && c !== ':' && c !== ';' && x >= 0 && y >= 0 && x < W && y < H;
   };
+  const isItem = (x: number, y: number) => b.item?.[0] === x && b.item[1] === y;
   /** Furniture at (x, y): the right half of the piece begun beside it, a new two-tile piece, or a single. */
   const furnish = (art: FurnitureArt, x: number, y: number, r: number, more: boolean) => {
     const k = y * W + x;
+    const holds = isItem(x, y); // what you came for lies on this one
     const begun = pairedLeft.get(k - 1);
     if (begun) return putProp(begun[1], x, y);
     if (art.pairs?.length && more) {
       const piece = pick(art.pairs, r);
-      pairedLeft.set(k, piece);
-      return putProp(piece[0], x, y);
+      // (A bed or a sofa is no place for it: a piece with a top goes there instead.)
+      if (!(holds || isItem(x + 1, y)) || isSurface(piece[0])) {
+        pairedLeft.set(k, piece);
+        return putProp(piece[0], x, y);
+      }
     }
-    const ref = pick(art.single, r);
+    const own = pick(art.single, r);
+    const ref = holds && !isSurface(own) ? surfaceFor(art) : own;
     putProp(ref, x, y, pieceTurn(ref, x, y, hash(code, 50021, x, y), isOpen));
   };
 
@@ -285,6 +304,8 @@ export function buildWorldArt(
         }
         // Furniture: two-wide pieces where a run allows, singles elsewhere.
         furnish(FURNITURE[prefab] ?? FURNITURE_DEFAULT, x, y, r, ch(x + 1, y) === '#' && prefabAt(x + 1, y) === prefab);
+      } else if (isDumpster.has(y * W + x)) {
+        continue; // already standing
       } else if (c === '%' && siteArt && pieceAt.has(y * W + x)) {
         const pc = pieceAt.get(y * W + x)!;
         if (pc.x !== x || pc.y !== y) continue; // drawn from its top-left tile

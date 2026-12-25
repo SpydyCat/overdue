@@ -14,6 +14,7 @@
 // d v C K F A c !) stand on floor and become the lists the map carries.
 import type { CameraSpawn, GuardSpawn, LockSpawn, RoomData } from '../data/rooms';
 import type { Building, BuildingSize } from './building';
+import { itemPlace, SIDES, type HideSpot } from './placing';
 
 export type Tile = [number, number];
 
@@ -160,7 +161,7 @@ export function planBuilding(plan: Plan, spec: LevelSpec, start: 'P' | 'Q' = 'P'
   const guardsAt: { tile: Tile; mark: string }[] = [];
   const civilians: Tile[] = [];
   const camerasAt: Tile[] = [];
-  const hideSpots: Tile[] = [];
+  const hideAt: Tile[] = [];
   const locks: LockSpawn[] = [];
   const doors: Tile[] = [];
   const fuses: Tile[] = [];
@@ -198,7 +199,7 @@ export function planBuilding(plan: Plan, spec: LevelSpec, start: 'P' | 'Q' = 'P'
         else if (c === 'v') civilians.push(t);
         else if (c === 'C') camerasAt.push(t);
         else if (c === 'K') consoleAt = t;
-        else if (c === 'c') hideSpots.push(t);
+        else if (c === 'c') hideAt.push(t);
         else if (c === 'F') fuses.push(t);
         else if (c === 'A') lockers.push(t);
         else if (c === '!') marks.push(t);
@@ -213,6 +214,22 @@ export function planBuilding(plan: Plan, spec: LevelSpec, start: 'P' | 'Q' = 'P'
   const spawn: Tile = start === 'Q' && Q ? Q : P;
   // A plan with nothing to take (the epilogue: kill everyone) keeps its objective at the start.
   if (!objective) objective = spawn;
+
+  // ---- hiding places: indoors a closet in the wall beside the mark, outdoors a dumpster (solid, two
+  // tiles) with its back to it.
+  const hideSpots = hideAt.map(([x, y]): HideSpot => {
+    const back = SIDES.find(([dx, dy]) => rows[y + dy]?.[x + dx] === '#');
+    if (!back) throw new Error(`plan ${plan.id}: the hide spot at ${x},${y} is not against a wall`);
+    const out: Tile = [-back[0] || 0, -back[1] || 0];
+    if (rows[y][x] === '.') return { kind: 'closet', x: x + back[0], y: y + back[1], w: 1, h: 1, out };
+    const [ax, ay] = back[1] ? [1, 0] : [0, 1];
+    const room = [1, -1].find((i) => FLOORS.has(src[y + ay * i]?.[x + ax * i]) && rows[y + ay * i + back[1]]?.[x + ax * i + back[0]] === '#');
+    if (!room) throw new Error(`plan ${plan.id}: no room for a dumpster at ${x},${y}`);
+    for (const i of [0, room]) rows[y + ay * i][x + ax * i] = '%';
+    return { kind: 'dumpster', x: Math.min(x, x + ax * room), y: Math.min(y, y + ay * room), w: 1 + ax, h: 1 + ay, out };
+  });
+  // What you came for lies on the furniture beside its mark.
+  const item = itemPlace(rows, objective, (x, y) => rows[y]?.[x] === '=')?.item;
 
   const solid = (x: number, y: number) => {
     const c = rows[y]?.[x];
@@ -349,6 +366,7 @@ export function planBuilding(plan: Plan, spec: LevelSpec, start: 'P' | 'Q' = 'P'
     typeName: spec.name,
     size,
     objective,
+    ...(item ? { item } : {}),
     hideSpots,
     depth: new Map(),
     spawn,

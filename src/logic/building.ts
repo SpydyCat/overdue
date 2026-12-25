@@ -12,6 +12,7 @@
 //   tiers   <- base code + difficulty:  who each guard is (tweaker, grunt, ...)
 //   civilians <- base code only:        whether there are any, and where
 //   site    <- base code only:          setting, road, fuel bay, parking lot, cars, pumps
+//   hide, dumpster <- base code only:   closets, and the dumpster outside
 // so changing the difficulty or mission tag keeps the same building.
 import type { BuildingTypeData, SettingId, SiteSpec } from '../data/buildingTypes';
 import type { PrefabData } from '../data/prefabs';
@@ -22,6 +23,7 @@ import { pickTier } from './enemyTier';
 import { pickRole } from './specialists';
 import { Rng } from './rng';
 import { deriveSeed, formatSeed, type SeedInfo } from './seed';
+import { itemPlace, SIDES, type HideSpot } from './placing';
 import type { StoryMap } from './plan';
 
 export interface BuildingParams {
@@ -43,6 +45,12 @@ export interface BuildingParams {
   sizes?: { small: number; medium: number };
   /** Chance each room gets a closet to stash a body in (0 or unset: none). */
   hideSpotChance?: number;
+  /** Prefabs that never get one: corridors, and rooms that are really a yard. */
+  noClosets?: readonly string[];
+  /** Closets stay more than this many tiles from any door. */
+  closetDoorGap?: number;
+  /** Chance of a dumpster outside, which hides a body too. */
+  dumpsterChance?: number;
   /** Guard dogs in the yard stay at least this many tiles from where you come in. */
   dogSpawnClear?: number;
   /** Roads, lots and water around the building (unset: a plain yard). */
@@ -80,7 +88,7 @@ export interface SiteRoad {
 }
 
 /** What a piece of outdoor cover is, so it can be drawn as one thing (it blocks like any cover). */
-export type PieceKind = 'car' | 'police' | 'pump' | 'canopy' | 'scenery' | 'block';
+export type PieceKind = 'car' | 'police' | 'pump' | 'canopy' | 'scenery' | 'block' | 'dumpster';
 export interface SitePiece {
   x: number;
   y: number;
@@ -152,8 +160,10 @@ export interface Building {
   typeName: string;
   size: BuildingSize;
   objective: Tile;
-  /** Closets where a body can be stashed out of sight (floor tiles against a wall). */
-  hideSpots: Tile[];
+  /** The piece of furniture nearest the objective: an item you came for lies on it. */
+  item?: Tile;
+  /** Closets and dumpsters a body can be stashed in, out of sight. */
+  hideSpots: HideSpot[];
   /** Rooms walked from the objective room to each room, through inside doors. */
   depth: Map<number, number>;
   spawn: Tile;
@@ -188,28 +198,39 @@ export interface GenerateOptions {
 
 /** How far the nearest entrance is from the objective, each way of measuring (see ObjectiveFar). */
 export function objectiveDistance(b: Building): Omit<ObjectiveFar, 'tries'> {
-  // Tiles walked from the objective to everywhere inside; the yard is not part of it.
-  const steps = new Map([[key(b.objective), 0]]);
-  const queue: Tile[] = [b.objective];
+  // An item lies on the furniture beside the objective spot: whichever of the two is nearer counts.
+  const beside = b.item ? SIDES.map(([dx, dy]): Tile => [b.item![0] + dx, b.item![1] + dy]).filter(([x, y]) => b.data.rows[y]?.[x] === '.') : [];
+  const from = [b.objective, ...beside].map((t) => distanceFrom(b, t));
+  const least = (k: 'rooms' | 'walk' | 'share' | 'straight') => Math.min(...from.map((d) => d[k]));
+  return { rooms: least('rooms'), walk: least('walk'), share: least('share'), straight: least('straight') };
+}
+
+function distanceFrom(b: Building, at: Tile): Omit<ObjectiveFar, 'tries'> {
+  // Tiles walked from there to everywhere inside; the yard is not part of it.
+  const rows = b.data.rows;
+  const W = rows[0].length;
+  const steps = new Int32Array(W * rows.length).fill(-1);
+  const queue = [at[1] * W + at[0]];
+  steps[queue[0]] = 0;
   let longest = 1;
   for (let i = 0; i < queue.length; i++) {
-    const [x, y] = queue[i];
-    const d = steps.get(key(queue[i]))! + 1;
-    for (const n of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as Tile[]) {
-      const c = b.data.rows[n[1]]?.[n[0]];
-      if ((c !== '.' && c !== 'D') || steps.has(key(n))) continue;
-      steps.set(key(n), d);
+    // (Inside is walled off from the edge of the map, so a step never leaves the grid.)
+    const d = steps[queue[i]] + 1;
+    for (const n of [queue[i] + 1, queue[i] - 1, queue[i] + W, queue[i] - W]) {
+      const c = rows[Math.floor(n / W)]?.[n % W];
+      if ((c !== '.' && c !== 'D') || steps[n] >= 0) continue;
+      steps[n] = d;
       longest = d;
       queue.push(n);
     }
   }
   const nearest = (f: (e: Building['entrances'][number]) => number) => Math.min(...b.entrances.map(f));
-  const walk = nearest((e) => steps.get(key(e.tile)) ?? 0);
+  const walk = nearest((e) => Math.max(0, steps[e.tile[1] * W + e.tile[0]]));
   return {
     rooms: nearest((e) => b.depth.get(e.room) ?? 0),
     walk,
     share: walk / longest,
-    straight: nearest((e) => Math.hypot(e.tile[0] - b.objective[0], e.tile[1] - b.objective[1])),
+    straight: nearest((e) => Math.hypot(e.tile[0] - at[0], e.tile[1] - at[1])),
   };
 }
 
@@ -323,6 +344,13 @@ function drawBuilding(
       rooms.push(room);
     }
   }
+
+  /** Every tile inside a room's walls, its furniture too. */
+  const insideOf = (r: PlacedRoom): Tile[] => {
+    const out: Tile[] = [];
+    for (let y = oy + r.cy * p.cellH + 1; y < oy + (r.cy + r.h) * p.cellH; y++) for (let x = ox + r.cx * p.cellW + 1; x < ox + (r.cx + r.w) * p.cellW; x++) out.push([x, y]);
+    return out;
+  };
 
   // ---- tiles: yard all round, solid building, rooms carved out
   const grid: string[][] = Array.from({ length: H }, (_, y) =>
@@ -482,6 +510,61 @@ function drawBuilding(
     if (tryCover(x, y, w, h, w * h === 1 ? 'scenery' : w * h === 4 ? 'block' : 'car')) placed++;
   }
 
+  // ---- a dumpster: at the back of the parking lot, or against the building's wall on the side away
+  // from where you come in. Its own stream, after the rest of the cover, which stays where it was.
+  const hideSpots: HideSpot[] = [];
+  const bRng = new Rng(deriveSeed(seed.base, 'dumpster'));
+  if (bRng.next() < (p.dumpsterChance ?? 0)) {
+    const options: { spot: HideSpot; against: boolean }[] = [];
+    const add = (x: number, y: number, out: Tile, against: boolean) =>
+      options.push({ spot: { kind: 'dumpster', x, y, w: out[1] ? 2 : 1, h: out[1] ? 1 : 2, out }, against });
+    if (type?.site.parking && site) {
+      const vertical = site.road?.side === 'left' || site.road?.side === 'right';
+      for (const [px, py, pw, ph] of site.paved) {
+        if (vertical) for (let x = px; x < px + pw - 1; x++) add(x, py, [0, 1], false), add(x, py + ph - 1, [0, -1], false);
+        else for (let y = py; y < py + ph - 1; y++) add(px, y, [1, 0], false), add(px + pw - 1, y, [-1, 0], false);
+      }
+    }
+    const lot = options.length;
+    const road = site?.road?.side;
+    for (let x = ox + 1; x < ox + BW - 2; x++) {
+      if (road !== 'top') add(x, oy - 1, [0, -1], true);
+      if (road !== 'bottom') add(x, oy + BH, [0, 1], true);
+    }
+    for (let y = oy + 1; y < oy + BH - 2; y++) {
+      if (road !== 'left') add(ox - 1, y, [-1, 0], true);
+      if (road !== 'right') add(ox + BW, y, [1, 0], true);
+    }
+    const tilesOf = (s: HideSpot): Tile[] => (s.w === 2 ? [[s.x, s.y], [s.x + 1, s.y]] : [[s.x, s.y], [s.x, s.y + 1]]);
+    const clear = ({ spot, against }: (typeof options)[number]) =>
+      tilesOf(spot).every(
+        (t) =>
+          grid[t[1]]?.[t[0]] === ',' &&
+          grid[t[1] + spot.out[1]]?.[t[0] + spot.out[0]] === ',' && // room to stand in front of it
+          (against || fromBuilding(t) > p.coverClearance) &&
+          !entrances.some((e) => Math.max(Math.abs(e.tile[0] - t[0]), Math.abs(e.tile[1] - t[1])) <= 3) &&
+          Math.hypot(t[0] - spawn[0], t[1] - spawn[1]) > 6 &&
+          !nearMarker(t),
+      );
+    const fromSpawn = (o: (typeof options)[number]) => Math.hypot(o.spot.x - spawn[0], o.spot.y - spawn[1]);
+    /** The far ones first, in no order among themselves. */
+    const byDistance = (list: typeof options) => {
+      const fit = list.filter(clear).sort((a, b) => fromSpawn(b) - fromSpawn(a));
+      const farOnes = Math.ceil(fit.length / 3);
+      return [...bRng.shuffle(fit.slice(0, farOnes)), ...fit.slice(farOnes)];
+    };
+    for (const { spot } of [...byDistance(options.slice(0, lot)), ...byDistance(options.slice(lot))]) {
+      const tiles = tilesOf(spot);
+      for (const [x, y] of tiles) grid[y][x] = '%';
+      if (yardConnected()) {
+        site?.pieces.push({ x: spot.x, y: spot.y, w: spot.w, h: spot.h, kind: 'dumpster' });
+        hideSpots.push(spot);
+        break;
+      }
+      for (const [x, y] of tiles) grid[y][x] = ',';
+    }
+  }
+
   const allDoors = [...doors, ...entrances.map((e) => e.tile)];
   const nearDoor = ([x, y]: Tile) => allDoors.some(([dx, dy]) => Math.abs(dx - x) <= 1 && Math.abs(dy - y) <= 1);
   const taken = new Set([key(objective)]);
@@ -498,16 +581,30 @@ function drawBuilding(
     }
   }
 
-  // ---- closets to stash bodies in: their own stream from the code, so they belong to the building
+  // ---- closets to stash bodies in, built into a wall of the room, clear of its doors: never out on
+  // the floor or in a corridor. Their own stream from the code, so they belong to the building.
   const hRng = new Rng(deriveSeed(seed.base, 'hide'));
-  const hideSpots: Tile[] = [];
+  const roomTile = new Set(rooms.flatMap((r) => insideOf(r).map(key)));
+  const isWallTile = (x: number, y: number) => grid[y]?.[x] === '#' && x >= ox && x < ox + BW && y >= oy && y < oy + BH && !roomTile.has(key([x, y]));
+  const gap = p.closetDoorGap ?? 2;
   const againstWall = ([x, y]: Tile) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => grid[y + dy]?.[x + dx] === '#');
   for (const r of rooms) {
     if (hRng.next() >= (p.hideSpotChance ?? 0)) continue;
-    const options = r.floor.filter((t) => againstWall(t) && !nearDoor(t) && !taken.has(key(t)));
+    if (p.noClosets?.includes(r.prefab)) continue;
+    const options: HideSpot[] = [];
+    for (const t of r.floor) {
+      if (taken.has(key(t))) continue;
+      for (const [dx, dy] of SIDES) {
+        const [x, y] = [t[0] + dx, t[1] + dy];
+        // Unbroken wall either side of it, no door close by, and no other closet back to back with it.
+        if (![-1, 0, 1].every((i) => isWallTile(x + (dy ? i : 0), y + (dx ? i : 0)))) continue;
+        if (allDoors.some(([ex, ey]) => Math.max(Math.abs(ex - x), Math.abs(ey - y)) <= gap)) continue;
+        if (hideSpots.some((s) => Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) <= 1)) continue;
+        options.push({ kind: 'closet', x, y, w: 1, h: 1, out: [-dx, -dy] });
+      }
+    }
     if (!options.length) continue;
-    const t = hRng.pick(options);
-    hideSpots.push(t);
+    hideSpots.push(hRng.pick(options));
   }
 
   // ---- guards: one always watches the objective, the rest spread over the building
@@ -617,7 +714,7 @@ function drawBuilding(
       cameras.push({ tile: t, facing: Math.round((Math.atan2(cy - t[1], cx - t[0]) * 180) / Math.PI) });
     }
     if (cameras.length) {
-      const hidden = new Set(hideSpots.map(key));
+      const hidden = new Set(hideSpots.map((s) => key([s.x + s.out[0], s.y + s.out[1]]))); // in front of a closet
       const prefer = rooms.filter((r) => opts.consoleRooms?.includes(r.prefab));
       const others = rooms.filter((r) => r.id !== objectiveRoom);
       for (const r of kRng.shuffle(prefer.length ? prefer : others.length ? others : rooms)) {
@@ -664,6 +761,9 @@ function drawBuilding(
     }
   }
 
+  const inObjRoom = new Set(insideOf(objRoom).map(key));
+  const item = itemPlace(grid, objective, (x, y) => grid[y]?.[x] === '#' && inObjRoom.has(key([x, y])))?.item;
+
   grid[spawn[1]][spawn[0]] = 'P';
   grid[exit[1]][exit[0]] = 'X';
   return {
@@ -688,6 +788,7 @@ function drawBuilding(
     typeName: type?.name ?? 'Office',
     size: buildingSize(cols * rows, p.sizes),
     objective,
+    ...(item ? { item } : {}),
     hideSpots,
     depth,
     spawn,

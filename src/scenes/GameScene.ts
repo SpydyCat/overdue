@@ -4,6 +4,7 @@ import { LEVELS, LEVEL_BY_PLAN } from '../data/levels';
 import { roomAt, type LevelSpec, type Moments, type StoryMap } from '../logic/plan';
 import { fillName, finaleDecider, jobBrief } from '../logic/campaign';
 import type { Building } from '../logic/building';
+import { hideFront, turnTo } from '../logic/placing';
 import { armorZone, CONFIG } from '../config';
 import { GADGET } from '../data/gadgets';
 import { ENEMY_TYPES, type EnemyTypeData } from '../data/enemies';
@@ -16,7 +17,7 @@ import { ENEMY_KITS, ENEMY_WEAPONS, isSidearmPreset } from '../data/enemyLoadout
 import { COSMETIC } from '../data/weaponParts';
 import { armorHit, armorPenalties, armorSet, type ArmorSet } from '../logic/armor';
 import { ARMOR_BY_ID } from '../data/armor';
-import { firingMode, newGun, raise, startReload, totalRounds, updateGun, type GunState } from '../logic/firearm';
+import { firingMode, newGun, raise, reloadLook, startReload, type ReloadLook, totalRounds, updateGun, type GunState } from '../logic/firearm';
 import { applyUsage, carriedSlots, cosmeticIn, gadgetUses, kitStats, loadoutRounds, newKit, wornArmor, type Kit, type KitUsage } from '../logic/kit';
 import { SLOT_LABEL, WEAPON_SLOTS, computeStats, recipeBuild, starterBuild, weightSpeedMul, type Build, type WeaponSlot, type WeaponStats } from '../logic/weapons';
 import { deriveSeed, formatSeed, parseSeedString, randomSeedInfo, type SeedInfo } from '../logic/seed';
@@ -26,6 +27,7 @@ import { FINALE, JOB_BY_ID, SPEAKERS } from '../data/campaign';
 import { abandonMission, finishMission, kitOf, modifierBonus, splitPay, woundsOf, type RunState } from '../logic/run';
 import {
   guardCanSee,
+  guardGun,
   isBroken,
   lineOfFireClear,
   hearNoise,
@@ -297,6 +299,10 @@ interface DoorView {
 
 /** Doors draw with the walls: above the fog, so a closed door reads as a door and not fogged floor. */
 const DOOR_DEPTH = 7.6;
+/** On top of the furniture (its layer is at 4), under the people. */
+const ON_DESK = 4.5;
+/** A guard's gun as far as a reload shows it: one magazine, changed when it is spent. */
+const GUARD_GUN = { mag: 0, spare: 0 };
 
 /** A bayonet stab from the front: tier 2 armor and up stops it, otherwise a normal hit. */
 function applyMeleeHit(c: Character, kind: ZoneDef['kind'], zoneId: string, rng: Rng): boolean {
@@ -811,7 +817,9 @@ export class GameScene extends Phaser.Scene {
   protected sceneKeys: ((ev: KeyboardEvent) => void) | null = null;
   /** Bodies guards have found or will never find (stashed), and who is waking whom. */
   protected evidence: EvidenceState = newEvidence();
-  /** Closets a body can be stashed in (pixel centres). */
+  /** Where what you came for lies (on a piece of furniture), or a bug goes. */
+  protected itemAt: Vec2 | null = null;
+  /** Closets and dumpsters a body can be stashed in: the middle of each one's front. */
   protected hideSpots: Vec2[] = [];
   protected bodiesFound = 0; // bodies or tied-up guards a guard came across
   protected bullets: Bullet[] = [];
@@ -1009,7 +1017,9 @@ export class GameScene extends Phaser.Scene {
     }
     this.room = parseRoom(building.data, CONFIG.tileSize);
     this.hazardShare = hazardBonus(hazardOf(building.data), CONFIG.hazard);
-    this.hideSpots = building.hideSpots.map(([x, y]) => ({ x: (x + 0.5) * CONFIG.tileSize, y: (y + 0.5) * CONFIG.tileSize }));
+    const ts = CONFIG.tileSize;
+    this.hideSpots = building.hideSpots.map(hideFront).map(({ x, y }) => ({ x: x * ts, y: y * ts }));
+    this.itemAt = building.item ? { x: (building.item[0] + 0.5) * ts, y: (building.item[1] + 0.5) * ts } : null;
     this.world = this.makeAiWorld();
     this.physics.world.setBounds(0, 0, this.room.widthPx, this.room.heightPx);
 
@@ -1017,7 +1027,6 @@ export class GameScene extends Phaser.Scene {
     this.drawFloor(art);
     if (this.mode === 'range') this.drawRangeMarks();
     this.stainGfx = this.add.graphics().setDepth(1);
-    this.drawHideSpots();
 
     // A split screen: a camera per player, laid out before anything is drawn for them.
     this.views = [];
@@ -1035,6 +1044,7 @@ export class GameScene extends Phaser.Scene {
     // With the art sheets, floors, walls, furniture and cover are tiles; the rectangles below are
     // only the physics bodies. Without them (files missing) the rectangles are the art.
     if (art) this.buildArt(building, wallMask);
+    this.drawClosets(building);
     const walls = this.physics.add.staticGroup();
     for (const w of this.staticWalls()) {
       walls.add(this.add.rectangle(w.x + w.w / 2, w.y + w.h / 2, w.w, w.h, levelColor(CONFIG.colors.wall)).setDepth(4).setMask(wallMask).setVisible(!art));
@@ -1394,12 +1404,19 @@ export class GameScene extends Phaser.Scene {
     const at = this.room.objective;
     if (!at) throw new Error('building has no objective spot');
     const type = missionType(this.seed.mission);
+    if (this.itemAt && (type.kind === 'intel' || type.kind === 'plant')) {
+      // The item (or its mark) shows from outside the room, where the furniture does not: without
+      // this it would seem to lie on the floor. The furniture itself (layer 4) covers it in sight.
+      const side = CONFIG.tileSize - 5;
+      this.add.rectangle(this.itemAt.x, this.itemAt.y, side, side, levelColor(0x2c2c2c)).setStrokeStyle(2, 0x0c0c0c).setDepth(3.9);
+    }
     switch (type.kind) {
       case 'wipeout':
         break;
       case 'plant': {
         // The spot is marked faintly so you know where to put it.
-        const mark = this.add.circle(at.x, at.y, 10, 0xffffff, 0).setStrokeStyle(1, 0x7fd3ff, 0.7).setDepth(3);
+        const on = this.itemAt ?? at;
+        const mark = this.add.circle(on.x, on.y, 10, 0xffffff, 0).setStrokeStyle(1, 0x7fd3ff, 0.7).setDepth(ON_DESK);
         this.tweens.add({ targets: mark, scale: 1.5, alpha: 0.2, yoyo: true, repeat: -1, duration: 900 });
         break;
       }
@@ -1407,7 +1424,8 @@ export class GameScene extends Phaser.Scene {
         const item = type.item!;
         const glint = this.add.circle(0, 0, 12, 0xffffff, 0).setStrokeStyle(1, 0xffffff, 0.6);
         const thing = this.thing(item.art, 0, 0, 0) ?? this.add.rectangle(0, 0, 12, 9, item.color).setStrokeStyle(1, 0x000000, 0.8);
-        this.intelView = this.add.container(at.x, at.y, [glint, thing]).setDepth(3);
+        const on = this.itemAt ?? at;
+        this.intelView = this.add.container(on.x, on.y, [glint, thing]).setDepth(ON_DESK);
         this.tweens.add({ targets: glint, scale: 1.6, alpha: 0, repeat: -1, duration: 1200 });
         break;
       }
@@ -2056,6 +2074,7 @@ export class GameScene extends Phaser.Scene {
     const rpm = weapon.stats.mode === 'auto' ? weapon.stats.autoRate : weapon.stats.rate;
     const guard = makeGuard(char, name, type, 60 / rpm, spawn.route);
     guard.morale = startingMorale(CONFIG.morale, this.rng);
+    if (!type.melee) guard.gun = guardGun(weapon.stats, CONFIG.ai.reload);
 
     const proxy = this.add.circle(spawn.pos.x, spawn.pos.y, e.collisionRadius, 0x000000, 0);
     this.physics.add.existing(proxy);
@@ -3263,7 +3282,9 @@ export class GameScene extends Phaser.Scene {
       else this.floatText(above, 'HANDS UP', '#ffffff'); // caught going for it
     }
     const target = this.guardTarget(g);
+    const wasReloading = g.gun?.reloading ?? 0;
     const out = updateGuard(g, target, this.world, CONFIG.ai, dt, speedMul);
+    if (g.gun && g.gun.reloading > wasReloading) this.snd.reload(this.heard(g.char.pos)); // your moment
     out.velocity = { x: out.velocity.x * this.worldScale, y: out.velocity.y * this.worldScale };
     e.body.setVelocity(out.velocity.x, out.velocity.y);
     this.openDoorsInWay(g.char.pos, out.velocity);
@@ -3399,8 +3420,9 @@ export class GameScene extends Phaser.Scene {
         return { kind: 'abort', at: pad, seconds: CONFIG.safety.abortSeconds };
       }
     }
-    if (step === 'bug' && this.room.objective && near(this.room.objective)) {
-      return { kind: 'bug', at: this.room.objective, seconds: CONFIG.mission.bugSeconds };
+    const bugAt = this.itemAt ?? this.room.objective;
+    if (step === 'bug' && bugAt && Math.hypot(bugAt.x - this.player.pos.x, bugAt.y - this.player.pos.y) <= CONFIG.player.itemReach) {
+      return { kind: 'bug', at: bugAt, seconds: CONFIG.mission.bugSeconds };
     }
     if (step === 'plant' && this.equipment && near(this.equipment.pos)) {
       return { kind: 'plant', at: this.equipment.pos, seconds: CONFIG.mission.plantSeconds };
@@ -3555,7 +3577,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   protected plantBug(): void {
-    const at = this.room.objective!;
+    const at = this.itemAt ?? this.room.objective!;
     completeStep(this.mission, 'bug');
     this.moment('bug', at);
     this.storyMoment('bug');
@@ -3948,17 +3970,18 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- bodies and evidence
 
-  /** Closets: dark boxes against the wall where a body can be stashed. */
-  protected drawHideSpots(): void {
-    if (this.textures.exists(ART_KEYS.things)) {
-      for (const s of this.hideSpots) this.thing('closet', s.x, s.y, 3, this.backToWall(s));
-      return;
-    }
-    const g = this.add.graphics().setDepth(3);
-    for (const s of this.hideSpots) {
-      g.fillStyle(levelColor(0x2b2118), 0.95).fillRect(s.x - 9, s.y - 9, 18, 18);
-      g.lineStyle(1, levelColor(0x8a6a48), 0.9).strokeRect(s.x - 9, s.y - 9, 18, 18);
-      g.lineBetween(s.x, s.y - 9, s.x, s.y + 9);
+  /**
+   * Closets a body can be stashed in: built into the wall, their doors just proud of it. (Dumpsters
+   * are cover, drawn with the rest of it in ui/worldArt.ts.)
+   */
+  protected drawClosets(b: Building): void {
+    const ts = CONFIG.tileSize;
+    for (const s of b.hideSpots) {
+      if (s.kind !== 'closet') continue;
+      const front = hideFront(s);
+      const [x, y] = [front.x * ts - s.out[0] * 6, front.y * ts - s.out[1] * 6];
+      const v = this.thing('closet', x, y, 7.61, turnTo(s.out)) ?? this.add.rectangle(x, y, s.out[0] ? 14 : 28, s.out[0] ? 28 : 14, levelColor(0x2b2118)).setStrokeStyle(1, levelColor(0x8a6a48)).setDepth(7.61);
+      v.setMask(this.wallMask);
     }
   }
 
@@ -4516,7 +4539,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.player.alive) return;
     const reach = CONFIG.player.pickupRadius;
     const intel = this.intelView;
-    if (intel && Math.hypot(intel.x - this.player.pos.x, intel.y - this.player.pos.y) <= reach) {
+    if (intel && Math.hypot(intel.x - this.player.pos.x, intel.y - this.player.pos.y) <= CONFIG.player.itemReach) {
       completeStep(this.mission, 'take');
       this.snd.pickup();
       this.floatText({ x: intel.x, y: intel.y }, `${missionType(this.seed.mission).item!.name} secured`, '#8fe388');
@@ -5215,6 +5238,7 @@ export class GameScene extends Phaser.Scene {
         aw: r2(e.guard.awareness),
         esc: e.guard.char.deathCause === 'escaped' ? 1 : 0,
         ...(this.evidence.hidden.has(e.guard.char) ? { hid: 1 as const } : {}),
+        ...(e.guard.gun && e.guard.gun.reloading > 0 ? { rl: r2(1 - e.guard.gun.reloading / e.guard.gun.time) } : {}),
       })),
       civs: this.civilians.map((c) => ({ ...this.snapChar(c.civ.char), st: c.civ.state })),
       hostage: this.hostage ? { ...this.snapChar(this.hostage.char), fr: this.hostage.freed ? 1 : 0, ...(this.hostage.escort.running ? { rn: 1 as const } : {}) } : null,
@@ -5387,6 +5411,7 @@ export class GameScene extends Phaser.Scene {
       this.applyChar(c, sg);
       e.guard.state = sg.st as GuardState;
       e.guard.awareness = sg.aw;
+      if (e.guard.gun) e.guard.gun.reloading = sg.rl === undefined ? 0 : Math.max(0.001, (1 - sg.rl) * e.guard.gun.time);
       if (sg.hid) this.evidence.hidden.add(c);
       if (sg.esc && e.view.visible) {
         c.deathCause = 'escaped';
@@ -5751,7 +5776,7 @@ export class GameScene extends Phaser.Scene {
         eq.view.setFillStyle(0x222222).setStrokeStyle(2, 0x000000);
         return;
       case 'bug':
-        if (!this.thing('bug', at.x, at.y, 3)) this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(3);
+        if (!this.thing('bug', at.x, at.y, ON_DESK)) this.add.circle(at.x, at.y, 3, 0x7fd3ff).setDepth(ON_DESK);
         return;
       case 'decoy': {
         const dot = this.thing('decoy', at.x, at.y, 4) ?? this.add.circle(at.x, at.y, 4, 0xffd34d).setDepth(4);
@@ -5895,14 +5920,14 @@ export class GameScene extends Phaser.Scene {
     let hold: Hold = 'none';
     let gunLength = 0;
     let aim = 0;
-    let reload = false;
+    let reload: ReloadLook | null = null;
     if (slot) {
       const held = slot.guns[slot.hand];
       if (slot.meleeOut && slot.melee) hold = slot.melee.lethal ? 'knife' : 'blunt';
       else if (c.armed && held) {
         hold = held.stats.shape;
         gunLength = length(held.stats);
-        reload = held.gun.reloading > 0;
+        reload = reloadLook(held.gun, held.stats);
         aim = slot.aimT;
       }
     } else if (c.armed) {
@@ -5910,6 +5935,8 @@ export class GameScene extends Phaser.Scene {
       if (e && !e.guard.type.melee) {
         hold = e.stats.shape;
         gunLength = length(e.stats);
+        const gun = e.guard.gun;
+        if (gun && gun.reloading > 0) reload = reloadLook({ ...GUARD_GUN, reloading: gun.reloading, reloadOf: gun.time }, e.stats);
         const s = e.guard.state;
         aim = s === 'alert' ? 1 : s === 'suspicious' || s === 'search' ? 0.4 : 0;
       }
@@ -6130,7 +6157,7 @@ export class GameScene extends Phaser.Scene {
       g.strokePath();
     }
     if (g0 && g0.gun.reloading > 0) {
-      const total = Math.max(0.01, g0.stats.reload);
+      const total = Math.max(0.01, g0.gun.reloadOf || g0.stats.reload);
       g.lineStyle(2, 0xffd34d, 0.9);
       g.beginPath();
       g.arc(aim.x, aim.y, gap + 12, -Math.PI / 2, -Math.PI / 2 + Math.max(0, 1 - g0.gun.reloading / total) * Math.PI * 2);

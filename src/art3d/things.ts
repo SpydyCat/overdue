@@ -130,16 +130,18 @@ const cameraDesk = (m: Model): void => {
   m.cyl(9, 5, 22, 1.7, 1.4, LED_GREEN, { seg: 14 });
 };
 
-/** A closet to hide a body in: a steel double cupboard, its two doors and handles to the front. */
+/**
+ * A closet to hide a body in: a double cupboard let into the wall, its doors standing proud of the
+ * wall's face (at y = 6) by a hand's breadth, a handle on each.
+ */
 const closet = (m: Model): void => {
-  m.box(0, -1, 0, 21, 17, 40, tint(0.27, HUE.darkWood), { r: 0.6 });
-  m.slab(0, -1, 40.05, 0.6, 16, 0.12);
+  m.box(0, -1.6, 0, 29, 15, 40, tint(0.24, HUE.darkWood), { r: 0.5 });
   m.part();
-  for (const x of [-5.2, 5.2]) m.box(x, 8, 2, 10, 2, 36, tint(0.42, HUE.darkWood), { r: 0.4 });
+  for (const x of [-6.8, 6.8]) m.box(x, -2, 40, 11.4, 10.4, 0.6, tint(0.36, HUE.darkWood), { r: 0.3 });
   m.part();
-  for (const x of [-1.7, 1.7]) m.box(x, 9.4, 18, 1, 1.4, 5, 0.75);
+  for (const x of [-7, 7]) m.box(x, 7.4, 2, 13.4, 3, 38.6, tint(0.5, HUE.darkWood), { r: 0.4 });
   m.part();
-  for (const x of [-5.2, 5.2]) m.box(x, -1.4, 40, 7.4, 11.4, 0.5, tint(0.33, HUE.darkWood));
+  for (const x of [-2.2, 2.2]) m.box(x, 9.6, 18, 1.2, 1.8, 6, 0.8);
 };
 
 const padlock = (m: Model): void => {

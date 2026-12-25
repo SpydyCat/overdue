@@ -239,10 +239,10 @@ export const sfx = {
   empty(): void {
     if (!play('empty')) tone(0.03, 2400, 2000, 0.15, 'square');
   },
-  reload(): void {
-    if (play('reload')) return;
-    tone(0.04, 900, 700, 0.12, 'square');
-    setTimeout(() => tone(0.05, 600, 500, 0.12, 'square'), 120);
+  reload(vol = 1): void {
+    if (play('reload', vol)) return;
+    tone(0.04, 900, 700, 0.12 * vol, 'square');
+    setTimeout(() => tone(0.05, 600, 500, 0.12 * vol, 'square'), 120);
   },
   door(open: boolean, vol = 1): void {
     if (!play(open ? 'door_open' : 'door_close', vol)) burst(0.12, 300, 3, 0.35 * vol, 'bandpass');

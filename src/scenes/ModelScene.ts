@@ -10,6 +10,7 @@ import { CONFIG } from '../config';
 import { UI_CURSOR, UI_FONT } from '../data/art';
 import { LOOKS, type Look } from '../data/looks';
 import { bake } from '../render3d/bake';
+import type { ReloadLook } from '../logic/firearm';
 import { DogFigure, HumanFigure, type Act, type FigurePose, type Follow, type Hold } from '../render3d/figure';
 import { toonMaterial } from '../render3d/materials';
 import { Stage3D, stageAvailable, type Orbit } from '../render3d/stage';
@@ -65,6 +66,13 @@ const HOLDS: [Hold, string][] = [
 ];
 /** How far a gun reaches past the hand (GameScene.actOf: a pistol 9, a rifle 8 + 0.45 x its length in inches). */
 const GUN_LENGTH: Partial<Record<Hold, number>> = { pistol: 9, rifle: 8 + 35 * 0.45 };
+/** The reloads there are (logic/firearm.ts), each over and over, and s one takes. */
+const RELOAD_KINDS: { name: string; kind: ReloadLook['kind']; time: number }[] = [
+  { name: 'no', kind: 'mag', time: 1 },
+  { name: 'new magazine', kind: 'mag', time: 2.2 },
+  { name: 'clamped pair', kind: 'swap', time: 1 },
+  { name: 'round by round', kind: 'rounds', time: 2.8 },
+];
 const SHIELDS = ['none', 'raised', 'lowered'] as const;
 /** The riot shield's width (data/specialists.ts). */
 const SHIELD_ARC = (130 * Math.PI) / 180;
@@ -153,7 +161,8 @@ export class ModelScene extends Phaser.Scene {
   private hold = 0;
   private shield = 0;
   private aim = false;
-  private reload = false;
+  private reload = 0;
+  private reloadFor = 0;
   private move = 0;
   private way = 0;
   private wound = 0;
@@ -272,7 +281,7 @@ export class ModelScene extends Phaser.Scene {
       aim: this.aim ? 1 : 0,
       sneak: !!mv.sneak,
       sprint: !!mv.sprint,
-      reload: this.reload,
+      reload: this.reload ? { t: (this.reloadFor / RELOAD_KINDS[this.reload].time) % 1, kind: RELOAD_KINDS[this.reload].kind, rounds: 6 } : null,
       hurt: this.wounds()[this.wound][0],
       shield: shield === 'none' ? null : { arc: SHIELD_ARC, up: shield === 'raised' },
       badge: null,
@@ -294,6 +303,7 @@ export class ModelScene extends Phaser.Scene {
       this.stepOnce = false;
       dt = 1 / 60;
     }
+    this.reloadFor += dt;
     // They walk on the spot as far as the camera is concerned: it follows them, the floor goes by.
     const v = this.speed();
     const way = WAYS[this.way][0];
@@ -370,7 +380,7 @@ export class ModelScene extends Phaser.Scene {
       { keys: 'G', label: 'In hand', value: () => HOLDS[this.hold][1], step: cycle(() => this.hold, (i) => (this.hold = i), HOLDS.length) },
       { keys: 'B', label: 'Shield', value: () => SHIELDS[this.shield], step: cycle(() => this.shield, (i) => (this.shield = i), SHIELDS.length) },
       { keys: 'A', label: 'Aiming', value: () => (this.aim ? 'yes' : 'no'), step: () => (this.aim = !this.aim) },
-      { keys: 'R', label: 'Reloading', value: () => (this.reload ? 'yes' : 'no'), step: () => (this.reload = !this.reload) },
+      { keys: 'R', label: 'Reloading', value: () => RELOAD_KINDS[this.reload].name, step: cycle(() => this.reload, (i) => ((this.reload = i), (this.reloadFor = 0)), RELOAD_KINDS.length) },
       { keys: 'M', label: 'Moving', value: () => MOVES[this.move].name, step: cycle(() => this.move, (i) => (this.move = i), MOVES.length) },
       { keys: 'N', label: 'Which way', value: () => WAYS[this.way][1], step: cycle(() => this.way, (i) => (this.way = i), WAYS.length) },
       { keys: 'H', label: 'Wounded', value: () => this.wounds()[this.wound][1], step: (d) => (this.wound = (this.wound + d + this.wounds().length) % this.wounds().length) },

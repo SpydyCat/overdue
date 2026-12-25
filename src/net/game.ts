@@ -150,6 +150,7 @@ export interface SnapGuard extends SnapChar {
   aw: number; // awareness
   esc: 0 | 1; // escaped
   hid?: 1; // stashed in a closet
+  rl?: number; // reloading: how far along, 0..1
 }
 
 export interface SnapCiv extends SnapChar {

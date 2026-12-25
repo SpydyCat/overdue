@@ -98,11 +98,42 @@ export interface AiWorld {
   rng: Rng;
 }
 
+/** The magazine in a guard's gun. */
+export interface GuardGun {
+  left: number; // shots before he changes it
+  size: number;
+  time: number; // s a reload takes him
+  reloading: number; // s left on the one under way (0 = none)
+}
+
+/** A guard's gun from his weapon: how many shots he fires between reloads, and how long one takes. */
+export function guardGun(s: { capacity: number; reload: number }, cfg: { share: number; min: number; timeMul: number }): GuardGun {
+  const size = Math.min(s.capacity, Math.max(cfg.min, Math.round(s.capacity * cfg.share)));
+  return { left: size, size, time: s.reload * cfg.timeMul, reloading: 0 };
+}
+
+const isReloading = (g: Guard) => !!g.gun && g.gun.reloading > 0;
+
+/** Work through a reload; with nobody in sight and the magazine low, start one. */
+function tendGun(g: Guard, dt: number): void {
+  const gun = g.gun;
+  if (!gun) return;
+  if (!g.char.armed) {
+    gun.reloading = 0;
+    return;
+  }
+  if (gun.reloading > 0) {
+    gun.reloading = Math.max(0, gun.reloading - dt);
+    if (gun.reloading === 0) gun.left = gun.size;
+  } else if (gun.left <= 0 || (g.state === 'search' && !g.seesTarget && gun.left <= gun.size / 2)) gun.reloading = gun.time;
+}
+
 export interface Guard {
   char: Character;
   name: string;
   type: EnemyTypeData;
   fireInterval: number; // s between shots with their weapon, before the type's multiplier
+  gun: GuardGun | null; // null: never has to reload
   state: GuardState;
   stateTime: number;
   awareness: number; // 0..1; reaching 1 makes the guard alert
@@ -171,6 +202,7 @@ export function makeGuard(
     name,
     type,
     fireInterval,
+    gun: null,
     state: route.length > 1 ? 'patrol' : 'idle',
     stateTime: 0,
     awareness: 0,
@@ -516,8 +548,11 @@ function aimAndFire(g: Guard, at: Vec2, world: AiWorld, dt: number): boolean {
   const want = Math.atan2(at.y - g.char.pos.y, at.x - g.char.pos.x);
   g.char.facing = turnToward(g.char.facing, want, g.type.turnSpeed * dt);
   const aimed = Math.abs(wrapAngle(want - g.char.facing)) <= g.type.aimTolerance;
-  const fire = g.char.armed && aimed && g.reaction >= g.type.reactionTime && g.cooldown <= 0 && world.clearShot(g, at);
-  if (fire) g.cooldown = g.fireInterval * g.type.fireIntervalMul;
+  const fire = g.char.armed && !isReloading(g) && aimed && g.reaction >= g.type.reactionTime && g.cooldown <= 0 && world.clearShot(g, at);
+  if (fire) {
+    g.cooldown = g.fireInterval * g.type.fireIntervalMul;
+    if (g.gun && --g.gun.left <= 0) g.gun.reloading = g.gun.time;
+  }
   return fire;
 }
 
@@ -574,7 +609,7 @@ function fightFromCover(
     g.coverTimer = between(cc.hideTime, world.rng);
   }
   if (g.coverPhase === 'hide') {
-    g.coverTimer -= dt;
+    if (!isReloading(g)) g.coverTimer -= dt; // stays down until the gun is loaded
     if (g.coverTimer <= 0) {
       g.coverPhase = 'peek';
       g.coverTimer = between(cc.peekTime, world.rng);
@@ -585,8 +620,8 @@ function fightFromCover(
   }
   // Peeking: lean out toward the peek spot, shoot while you are in sight, then duck back.
   g.coverTimer -= dt;
-  if (g.coverTimer <= 0) {
-    g.coverPhase = 'move';
+  if (g.coverTimer <= 0 || isReloading(g)) {
+    g.coverPhase = 'move'; // back behind it, to reload if the magazine is empty
     g.coverTimer = 0;
   }
   if (sees) return { velocity: STILL, fire: aimAndFire(g, target.pos, world, dt) };
@@ -731,6 +766,7 @@ export function updateGuard(
     return { velocity: STILL, fire: false };
   }
   g.stateTime += dt;
+  tendGun(g, dt);
 
   // ---- perception
   // Neutral people (the smugglers) leave you alone until someone starts a fight.

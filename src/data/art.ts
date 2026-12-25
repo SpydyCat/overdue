@@ -212,6 +212,16 @@ export const TURNS: Record<string, 'any' | 'out'> = {
 };
 export const FURNITURE_DEFAULT: FurnitureArt = CRATES;
 
+/**
+ * Pieces with a top to put something on: what you came for (papers, a laptop) lies on one. Where the
+ * room's own piece is not one of these (a plant, a bed), another of its pieces that is, or a table,
+ * takes its place.
+ */
+const SURFACES = new Set<TileRef>(['desk', 'cabinet', 'table', 'crate', 'crate-b', 'counter', 'counter-b', 'drawers', 'safe', 'pallet', 'inspection', 'desk-l', 'desk-r', 'desk2-l', 'desk2-r', 'counting-l', 'counting-r', 'dining-l', 'dining-r']);
+export const isSurface = (ref: TileRef): boolean => SURFACES.has(ref);
+export const surfaceFor = (art: FurnitureArt): TileRef => art.single.find(isSurface) ?? 'table';
+export const DUMPSTER: [TileRef, TileRef] = ['dumpster-l', 'dumpster-r'];
+
 /** Outdoor cover by its footprint: a car across two tiles, bins and crates on one, a crate stack on four. */
 export const COVER = {
   container: two('container', 'container2'),

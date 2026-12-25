@@ -10,6 +10,7 @@ export interface GunState {
   bloom: number; // degrees of recoil widening, recovering over time
   held: number; // s of sustained automatic fire
   reloading: number; // s left on a reload (0 = not reloading)
+  reloadOf: number; // s the reload under way takes in all
   readyLeft: number; // s until the weapon is raised and can fire
   auto: boolean; // select-fire: full-auto chosen
   fired: number; // rounds fired this mission
@@ -19,7 +20,7 @@ export interface GunState {
 export function newGun(s: WeaponStats, rounds: number): GunState {
   const mag = Math.min(s.capacity, rounds);
   const spare = s.sides > 1 ? Math.min(s.capacity, rounds - mag) : 0;
-  return { mag, spare, reserve: rounds - mag - spare, cooldown: 0, burstLeft: 0, bloom: 0, held: 0, reloading: 0, readyLeft: s.ready, auto: false, fired: 0 };
+  return { mag, spare, reserve: rounds - mag - spare, cooldown: 0, burstLeft: 0, bloom: 0, held: 0, reloading: 0, reloadOf: 0, readyLeft: s.ready, auto: false, fired: 0 };
 }
 
 export const totalRounds = (g: GunState) => g.mag + g.spare + g.reserve;
@@ -42,9 +43,26 @@ export function reloadTime(g: GunState, s: WeaponStats): number | null {
 export function startReload(g: GunState, s: WeaponStats): boolean {
   const t = reloadTime(g, s);
   if (t === null) return false;
-  g.reloading = t;
+  g.reloading = g.reloadOf = t;
   g.burstLeft = 0;
   return true;
+}
+
+/** A reload under way, as the body shows it: how far along (0..1) and what the hands do. */
+export interface ReloadLook {
+  t: number;
+  /** A new magazine from the pouch, a clamped pair turned over, or a cylinder filled round by round. */
+  kind: 'mag' | 'swap' | 'rounds';
+  /** Rounds put in one at a time (kind 'rounds'). */
+  rounds: number;
+}
+
+export function reloadLook(g: Pick<GunState, 'mag' | 'spare' | 'reloading' | 'reloadOf'>, s: WeaponStats): ReloadLook | null {
+  if (g.reloading <= 0) return null;
+  const of = g.reloadOf || s.reload;
+  const t = Math.max(0, Math.min(1, 1 - g.reloading / of));
+  if (s.perRoundReload !== null) return { t, kind: 'rounds', rounds: Math.max(1, Math.round(of / s.perRoundReload)) };
+  return { t, kind: s.sides > 1 && g.mag === 0 && g.spare > 0 ? 'swap' : 'mag', rounds: 0 };
 }
 
 function finishReload(g: GunState, s: WeaponStats): void {

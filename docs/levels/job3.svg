@@ -599,9 +599,9 @@
 <rect x="364" y="126" width="14" height="14" fill="#ddd6c6"/>
 <rect x="378" y="126" width="14" height="14" fill="#ddd6c6"/>
 <rect x="392" y="126" width="14" height="14" fill="#ddd6c6"/>
-<circle cx="399" cy="133" r="6" fill="#5b4636" stroke="#1b1e23" stroke-width="0.8"/>
-<text x="399" y="136" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">c</text>
 <rect x="406" y="126" width="14" height="14" fill="#ddd6c6"/>
+<circle cx="413" cy="133" r="6" fill="#5b4636" stroke="#1b1e23" stroke-width="0.8"/>
+<text x="413" y="136" font-size="8" font-weight="700" fill="#fff" text-anchor="middle">c</text>
 <rect x="420" y="126" width="14" height="14" fill="#2b2f36"/>
 <rect x="434" y="126" width="14" height="14" fill="#ddd6c6"/>
 <rect x="448" y="126" width="14" height="14" fill="#ddd6c6"/>
