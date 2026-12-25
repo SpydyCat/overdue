@@ -1,6 +1,6 @@
 // What you hold the gun by, and what feeds it: stocks, grips and magazines. Rendering only.
 import { GRIP_RAKE, type GunFrame } from './frame';
-import { BLACK, BRASS, BRIGHT, COPPER, DARK, GunPen, RUBBER, STEEL, WRAP, finish, furniture, grey, plate, type Surf } from './pen';
+import { BLACK, BRASS, BRIGHT, COPPER, DARK, GunPen, RUBBER, STEEL, WRAP, finish, furniture, grey, plate, strut, type Surf } from './pen';
 import type { Piece } from './piece';
 
 type P2 = [number, number];
@@ -28,7 +28,7 @@ function stock(p: GunPen, id: string, x1: number): void {
     }
     case 'stk_skeleton': {
       // Bent rod and a thin plate: almost nothing.
-      const s = 0.13;
+      const s = strut(0.13);
       p.part().rod([x1, 0.42, 0], [0.3, 0.5, 0], s, STEEL);
       p.rod([x1, -0.35, 0], [2.6, -0.5, 0], s, STEEL);
       p.rod([2.6, -0.5, 0], [0.35, -1.7, 0], s, STEEL);
@@ -45,7 +45,7 @@ function stock(p: GunPen, id: string, x1: number): void {
       p.part().box(x1 - 0.75, x1, -0.7, 0.72, 0.9, STEEL, { b: 0.07 });
       p.part().rod([x1 - 0.72, -0.82, 0.32], [x1 - 0.72, 0.84, 0.32], 0.2, BRIGHT);
       p.part().pin(x1 - 0.35, -0.05, 0.16, 0.52, DARK);
-      for (const yy of [0.46, -0.52]) p.part().side([[0.25, yy - 0.12 - (yy < 0 ? 0.3 : 0)], [x1 - 0.72, yy - 0.12], [x1 - 0.72, yy + 0.14], [0.25, yy + 0.14 - (yy < 0 ? 0.3 : 0)]], 0.34, finish(0.95), { b: 0.05 });
+      for (const yy of [0.46, -0.52]) p.part().side([[0.25, yy - 0.12 - (yy < 0 ? 0.3 : 0)], [x1 - 0.72, yy - 0.12], [x1 - 0.72, yy + 0.14], [0.25, yy + 0.14 - (yy < 0 ? 0.3 : 0)]], 2 * strut(0.17), finish(0.95), { b: 0.05 });
       p.part().side([[2.1, 0.5], [3.2, 0.5], [3.1, 0.75], [1.2, 0.75], [1.1, 0.5]], 0.62, FUR, { b: 0.08, round: true }); // cheek pad
       p.part().side([[0, 0.85], [0.32, 0.85], [0.36, -0.3], [0.5, -1.5], [0.18, -1.62], [0, -0.5]], 1.05, FUR, { b: 0.1, round: true });
       p.part().side([[-0.16, 0.8], [0, 0.82], [0, -0.5], [0.18, -1.58], [0.02, -1.56], [-0.16, -0.45]], 0.92, RUBBER, { b: 0.06 });
@@ -69,7 +69,7 @@ function stock(p: GunPen, id: string, x1: number): void {
       p.part().side([[2.2, 0.85], [6.6, 0.85], [6.4, 1.2], [2.5, 1.2]], 0.86, FUR_HI, { b: 0.13, round: true });
       for (const x of [3.1, 5.6]) p.part().rod([x, 0.3, 0], [x, 0.95, 0], 0.12, BRIGHT);
       p.part().pin(4.35, 0.42, 0.24, 0.52, STEEL, { n: 14 });
-      for (const yy of [0, -1.4]) p.part().rodX(0.4, 1.5, 0.13, BRIGHT, { y: yy });
+      for (const yy of [0, -1.4]) p.part().rodX(0.4, 1.5, strut(0.13), BRIGHT, { y: yy });
       p.part().pin(1.75, -0.95, 0.24, 0.52, STEEL, { n: 14 });
       p.part().side([[0.15, 0.75], [0.6, 0.75], [0.6, -2.2], [0.25, -2.3], [0.0, -1.0]], 1.05, FUR, { b: 0.08, round: true });
       p.part().side([[-0.22, 0.7], [0.16, 0.74], [0.02, -1.0], [0.26, -2.26], [-0.02, -2.2], [-0.26, -1.0]], 1.0, RUBBER, { b: 0.1, round: true });

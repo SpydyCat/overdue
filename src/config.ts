@@ -164,24 +164,28 @@ export const CONFIG = {
     held: {
       pxPerIn: 1.05, // game px per inch of gun (people are about 0.8, so guns are drawn a little large)
       shortPxPerIn: 1.35, // ... for a handgun, which would be lost in the hands otherwise
-      thick: 1.5, // how much stouter than on the workbench: true to scale, a gun from above is a line
+      wide: 2.1, // how much wider than on the workbench: true to scale, a gun from above is a line
+      slim: 1.5, // ... and its barrel
+      tall: 1.5, // ... and taller, which is how a gun lying on the floor shows
       // Without a graphics card, or zoomed far out, there are few samples to a game px, and what is not one
       // sample wide comes and goes along its length: a barrel falls to pieces. There guns are drawn stouter
       // still, so that the thinnest barrel (px wide) is always `samples` of them wide.
       thinnest: 0.8,
       samples: 1.2,
-      // Never held level: it leans over with its top toward their left, so its right side shows from
-      // above, and the muzzle dips. Less when they aim, but never none.
-      lean: { ready: 0.52, aim: 0.34, sprint: 0.62 },
+      // Held upright: from above you look down on the top of it. But never quite level: its top leans a
+      // little toward their left, so a sliver of its right side shows, and the muzzle dips. Less when
+      // they aim, but never none. (Leaned far enough to show much of its side, it looks held flat.)
+      lean: { ready: 0.16, aim: 0.1, sprint: 0.2 },
       dip: { ready: 0.2, aim: 0.05, sprint: 0.38 },
-      habit: 0.07, // each person's own way of holding it: up to this much more or less
-      sway: 0.03, // breathing: it is never quite still
-      reloadLean: 1.05, // over the other way for a reload, the magazine toward the free hand
+      habit: 0.03, // each person's own way of holding it: up to this much more or less
+      sway: 0.015, // breathing: it is never quite still
+      reloadLean: 0.45, // over the other way for a reload, the magazine toward the free hand
       // Black metal in a black outline is a black stick at this size, most of all in the dark: guns are
       // drawn lighter than on the workbench, and their sides much darker than their tops (as toon.bands, tones).
-      lighter: 2.2, // 1 = the workbench's colours
-      bands: [0.8, 0.2],
-      tones: [1, 0.56, 0.32],
+      // The metal most and the furniture least (1 = the workbench's colours), or from above it is all one bar.
+      lighter: { metal: 3, furniture: 1.4, other: 1.7 },
+      bands: [0.85, 0.3],
+      tones: [1, 0.7, 0.42],
     },
     /** Tints for the UI pieces (data/art.ts UI_PIECES): multiplied over their light grey. */
     ui: {

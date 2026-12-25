@@ -1,7 +1,7 @@
 // The action: a pistol's slide and frame, a receiver in two halves, or a revolver's frame and
 // hammer, each in the eight kinds of action. Rendering only.
 import type { GunFrame } from './frame';
-import { BLACK, BRIGHT, DARK, GunPen, STEEL, WRAP, finish, furniture, grey, paint } from './pen';
+import { BLACK, BRIGHT, DARK, GunPen, STEEL, WRAP, finish, furniture, grey, paint, strut } from './pen';
 import type { Piece } from './piece';
 
 const HI = finish(1.12, false, 0.7);
@@ -58,7 +58,7 @@ function marks(p: GunPen, act: string, x: number, y: number, z: number): void {
 function boltHandle(p: GunPen, x: number, y: number, z: number): void {
   if (GunPen.small) {
     // Stouter in the game: it is how you tell a bolt action from above.
-    p.keep().rod([x, y, z - 0.2], [x - 0.35, y - 0.45, z + 1.05], 0.15, BRIGHT);
+    p.keep().rod([x, y, z - 0.2], [x - 0.35, y - 0.45, z + 1.05], strut(0.1), BRIGHT);
     p.keep().ball(x - 0.4, y - 0.55, z + 1.2, 0.3, DARK);
     return;
   }
@@ -196,7 +196,7 @@ function slide(p: GunPen, f: GunFrame, act: string): void {
   if (act === 'act_auto') for (let i = 0; i < 3; i++) p.part().box(x1 - 0.95 + i * 0.24, x1 - 0.83 + i * 0.24, 0.4, 0.575, 0.5, BLACK, { b: 0 });
   // Ejection port, the chamber showing in it, and the extractor behind.
   p.part().box(c1 - 0.98, c1 + 0.12, 0.16, 0.572, 0.62, BLACK, { z: z - 0.3, b: 0.01 });
-  p.part().box(c1 - 0.9, c1 + 0.04, 0.22, 0.585, 0.6, BRIGHT, { z: z - 0.28, b: 0.02 });
+  p.part().box(c1 - 0.9, c1 + 0.04, 0.22, 0.585, 0.6, GunPen.small ? STEEL : BRIGHT, { z: z - 0.28, b: 0.02 });
   p.part().box(c1 - 1.6, c1 - 1.02, 0.2, 0.3, 0.05, STEEL, { z, b: 0.01 });
   if (act === 'act_bolt') boltHandle(p, 0.5, 0.16, 0.42);
   if (act === 'act_select' || act === 'act_auto' || act === 'act_burst') {

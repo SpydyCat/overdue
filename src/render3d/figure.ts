@@ -750,7 +750,7 @@ export class HumanFigure extends Figure {
       const out = clamp(4 + (this.gun?.points.behind ?? 7), 10, 14);
       if (act.sprint) {
         set3(a, P.hR, out - 3, 5.5, 33);
-        a[P.iYaw] = -0.55;
+        a[P.iYaw] = -0.3;
         a[P.tYaw] = 0.2;
       } else {
         set3(a, P.hR, out, 5.5 - 1.7 * aim, 36 + 6.5 * aim);

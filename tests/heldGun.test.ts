@@ -28,63 +28,79 @@ function manyBuilds(n: number): Build[] {
 }
 
 const name = (b: Build) => `${b.layout} ${Object.values(b.parts).join(' ')}`;
-const BUILDS = [
-  starterBuild('pistol'),
-  starterBuild('rifle'),
-  ...Object.values(ENEMY_WEAPONS).map((r) => recipeBuild(r)),
-  ...Object.values(SANTA_GUNS).map((r) => recipeBuild(r)),
-  ...manyBuilds(150),
-];
+/** The guns people start with, are given and drop. */
+const COMMON = [starterBuild('pistol'), starterBuild('rifle'), ...Object.values(ENEMY_WEAPONS).map((r) => recipeBuild(r)), ...Object.values(SANTA_GUNS).map((r) => recipeBuild(r))];
+const BUILDS = [...COMMON, ...manyBuilds(150)];
 
 /**
- * Draws a held gun as the game does, straight from above, turned by `a`, with `perPx` samples to a game
- * px, and gives the sizes (in samples) of the separate pieces it falls into, the biggest first.
+ * A held gun as the game draws it, straight from above, turned by `a`, with `perPx` samples to a game px:
+ * how far what shows at each of the N x N samples faces up (1: its top, 0: its side), -1 where nothing does.
  */
-function drawnPieces(b: Build, aim: number, a: number, perPx: number, grow: number): number[] {
-  const N = Math.ceil(80 * perPx);
-  const hit = new Uint8Array(N * N);
+function fromAbove(b: Build, aim: number, a: number, perPx: number, grow: number): { up: Float32Array; N: number } {
+  const N = Math.ceil(100 * perPx);
+  const up = new Float32Array(N * N).fill(-1);
+  const height = new Float32Array(N * N).fill(-Infinity);
   const { body, mag, magAt } = heldGun(b);
   const { lean, dip } = gunLean(aim, false, 0, 0);
   const turn = new THREE.Matrix4().makeRotationZ(a).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-lean, dip, 0, 'YXZ')));
   const v = [0, 1, 2].map(() => new THREE.Vector3());
   const n = new THREE.Vector3();
+  const e = new THREE.Vector3();
   for (const [g, at] of [[body, new THREE.Vector3()], [mag, magAt]] as const) {
-    const { position, normal } = g.attributes;
+    const { position, normal, swell } = g.attributes;
     for (let i = 0; i < position.count; i += 3) {
       v.forEach((p, k) => {
-        n.fromBufferAttribute(normal, i + k);
+        n.fromBufferAttribute(normal, i + k).add(e.fromBufferAttribute(swell, i + k));
         p.fromBufferAttribute(position, i + k).addScaledVector(n, grow).add(at).applyMatrix4(turn).multiplyScalar(perPx).addScalar(N / 2);
       });
       const [p, q, r] = v;
-      const area = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-      if (!area) continue;
-      const side = (s: THREE.Vector3, t: THREE.Vector3, x: number, y: number) => ((t.x - s.x) * (y - s.y) - (t.y - s.y) * (x - s.x)) * Math.sign(area) >= 0;
+      n.subVectors(q, p).cross(e.subVectors(r, p));
+      if (!n.z) continue;
+      const faces = Math.abs(n.z) / n.length();
+      /** How much of the corner opposite `s` to `t` there is at a sample: below 0 outside the triangle. */
+      const share = (s: THREE.Vector3, t: THREE.Vector3, x: number, y: number) => ((t.x - s.x) * (y - s.y) - (t.y - s.y) * (x - s.x)) / n.z;
       for (let y = Math.ceil(Math.min(p.y, q.y, r.y) - 0.5); y + 0.5 <= Math.max(p.y, q.y, r.y); y++) {
         for (let x = Math.ceil(Math.min(p.x, q.x, r.x) - 0.5); x + 0.5 <= Math.max(p.x, q.x, r.x); x++) {
-          if (side(p, q, x + 0.5, y + 0.5) && side(q, r, x + 0.5, y + 0.5) && side(r, p, x + 0.5, y + 0.5)) hit[y * N + x] = 1;
+          const ofP = share(q, r, x + 0.5, y + 0.5);
+          const ofQ = share(r, p, x + 0.5, y + 0.5);
+          const ofR = share(p, q, x + 0.5, y + 0.5);
+          if (ofP < 0 || ofQ < 0 || ofR < 0) continue;
+          const h = ofP * p.z + ofQ * q.z + ofR * r.z;
+          const j = y * N + x;
+          if (h <= height[j]) continue;
+          height[j] = h;
+          up[j] = faces;
         }
       }
     }
   }
-  const sizes: number[] = [];
+  return { up, N };
+}
+
+/** How many samples of it, drawn like that, are not joined to the biggest piece. */
+function loose({ up, N }: { up: Float32Array; N: number }): number {
+  const left = up.map((u) => (u < 0 ? 0 : 1));
   const todo: number[] = [];
-  for (let i = 0; i < hit.length; i++) {
-    if (!hit[i]) continue;
+  let all = 0;
+  let biggest = 0;
+  for (let i = 0; i < left.length; i++) {
+    if (!left[i]) continue;
     let size = 0;
-    hit[i] = 0;
+    left[i] = 0;
     todo.push(i);
     while (todo.length) {
       const j = todo.pop()!;
       size++;
       for (const d of [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1]) {
-        if (!hit[j + d]) continue;
-        hit[j + d] = 0;
+        if (!left[j + d]) continue;
+        left[j + d] = 0;
         todo.push(j + d);
       }
     }
-    sizes.push(size);
+    all += size;
+    biggest = Math.max(biggest, size);
   }
-  return sizes.sort((x, y) => y - x);
+  return all - biggest;
 }
 
 describe('a gun in the hand', () => {
@@ -95,7 +111,7 @@ describe('a gun in the hand', () => {
       for (const part of [g.body, g.mag]) {
         const n = part.attributes.position.count;
         triangles += n / 3;
-        for (const [attr, size] of [['position', 3], ['normal', 3], ['tone', 3], ['glow', 1], ['keep', 1], ['part', 1]] as const) {
+        for (const [attr, size] of [['position', 3], ['normal', 3], ['swell', 3], ['tone', 3], ['glow', 1], ['keep', 1], ['part', 1]] as const) {
           const a = part.attributes[attr];
           expect(a?.count, `${name(b)}: ${attr}`).toBe(n);
           expect(a.itemSize).toBe(size);
@@ -132,24 +148,22 @@ describe('a gun in the hand', () => {
     // 4 a px: a graphics card at 1080p. 1: none. 0.6: none, and the camera zoomed out for two players.
     expect(gunGrowth(4)).toBe(0);
     expect(gunGrowth(0.6)).toBeGreaterThan(gunGrowth(1));
-    const guns = BUILDS.slice(0, 2 + Object.keys(ENEMY_WEAPONS).length + Object.keys(SANTA_GUNS).length);
+    const few = 2; // the foot of a bipod may peep out on its own
+    const broken: string[] = [];
+    let otherwise = 0;
     for (const perPx of [1, 0.6]) {
-      let broken = 0;
-      let asModelled = 0;
-      let poses = 0;
-      for (const b of guns) {
+      for (const b of BUILDS.slice(0, 90)) {
         for (const aim of [0, 1]) {
-          for (let k = 0; k < 24; k++) {
-            const a = (k / 24) * Math.PI * 2 + 0.05;
-            poses++;
-            if (drawnPieces(b, aim, a, perPx, gunGrowth(perPx)).length > 1) broken++;
-            if (drawnPieces(b, aim, a, perPx, 0).length > 1) asModelled++;
+          for (let k = 0; k < 6; k++) {
+            const a = 0.05 + (k * Math.PI) / 12; // the samples are square: the other three quarters are the same
+            if (loose(fromAbove(b, aim, a, perPx, gunGrowth(perPx))) > few) broken.push(`${name(b)} at ${perPx}`);
+            if (loose(fromAbove(b, aim, a, perPx, 0)) > few) otherwise++;
           }
         }
       }
-      expect(asModelled / poses, `at ${perPx}`).toBeGreaterThan(0.05); // what it is for
-      expect(broken / poses, `at ${perPx}`).toBeLessThan(0.015);
     }
+    expect(broken).toEqual([]);
+    expect(otherwise).toBeGreaterThan(40); // what making them stouter is for
   });
 
   it('is modelled once for everybody who has it, whatever is in it', () => {
@@ -165,15 +179,24 @@ describe('a gun in the hand', () => {
     expect(heldGun(b)).not.toBe(before);
   });
 
-  it('is never level: its side always shows from above, aiming too', () => {
+  it('is held upright: from above you look down on the top of it, not at its side', () => {
+    for (const b of COMMON) {
+      for (const aim of [0, 1]) {
+        const seen = fromAbove(b, aim, 0, 4, 0).up.filter((u) => u >= 0);
+        expect(seen.filter((u) => u > 0.5).length / seen.length, `${name(b)}, ${aim ? 'aiming' : 'ready'}`).toBeGreaterThan(0.7);
+      }
+    }
+  });
+
+  it('is never quite level: a little of its side always shows, aiming too', () => {
     const { habit, sway } = CONFIG.look.held;
     for (const sprint of [false, true]) {
       for (let aim = 0; aim <= 1; aim += 0.25) {
         for (const who of [-1, -0.4, 0, 0.7, 1]) {
           for (let t = 0; t < 30; t += 0.37) {
             const { lean, dip } = gunLean(aim, sprint, who, t);
-            expect(lean).toBeGreaterThan(0.2);
-            expect(lean).toBeLessThan(0.9); // but not on its side
+            expect(lean).toBeGreaterThan(0.04);
+            expect(lean).toBeLessThan(0.3); // more, and it looks held flat
             expect(dip).toBeGreaterThan(0);
             expect(dip).toBeLessThan(0.6);
           }

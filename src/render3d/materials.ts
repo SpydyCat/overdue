@@ -32,6 +32,7 @@ uniform float uHurt;
 out float vHurt;
 #endif
 #ifdef THIN
+in vec3 swell; // guns (heldGun.ts); nothing on other thin things
 uniform float uGrow;
 #endif
 void main() {
@@ -41,7 +42,7 @@ void main() {
 #endif
   vN = normalize(mat3(modelMatrix) * normal);
 #ifdef THIN
-  w.xyz += vN * uGrow;
+  w.xyz += (vN + mat3(modelMatrix) * swell) * uGrow;
 #endif
   vTone = tone;
   vGlow = glow;
@@ -172,8 +173,9 @@ void main() {
 // pixel is the average of its samples, as opaque as the share of them drawn (premultiplied), so
 // edges and lines come out smooth.
 // THIN: the same again just where there are thin things (toonMaterial's `thin`), in place of what the
-// ordinary pass drew there. Their outline goes on the empty samples round them, not on their own; and
-// where one part of a thing stands over another (a gun over its magazine) there is only a seam.
+// ordinary pass drew there. Their outline goes on the empty samples round them, not on their own, and is
+// half as wide (but at least a sample), or it is most of what you see of them; and where one part of a
+// thing stands over another (a gun over its magazine) there is only a seam.
 const INK_FRAG = /* glsl */ `
 precision highp float;
 precision highp int;
@@ -205,6 +207,7 @@ bool outline(ivec2 q, float d, float r) {
       ivec2 n = q + ivec2(round(AROUND[k] * max(1.0, r * float(j) * 0.5)));
       float dn = depthAt(n);
 #ifdef THIN
+      if (j != j0 && idAt(n) > THIN_ID) continue;
       if (empty || thin) {
         if (dn < 1.0 && (empty ? idAt(n) > THIN_ID : d - dn > uStep && idAt(n) < THIN_ID)) return true;
         continue;

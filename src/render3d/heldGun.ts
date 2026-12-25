@@ -56,7 +56,9 @@ export function lyingGun(b: Build): THREE.BufferGeometry {
   let g = lying.get(key);
   if (!g) {
     const { body, mag, magAt } = heldGun(b);
-    g = mergeGeometries([body, mag.clone().translate(magAt.x, magAt.y, magAt.z)], false).rotateX(-Math.PI / 2);
+    const onItsSide = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+    g = mergeGeometries([body, mag.clone().translate(magAt.x, magAt.y, magAt.z)], false).applyMatrix4(onItsSide);
+    g.attributes.swell.applyMatrix4(onItsSide); // three.js turns only the attributes it knows
     g.computeBoundingBox();
     const { min, max } = g.boundingBox!;
     g.translate(-(min.x + max.x) / 2, -(min.y + max.y) / 2, 0.2 - min.z);
@@ -130,9 +132,10 @@ function piece(p: Piece, f: GunFrame, look: GunLook, part: number): THREE.Buffer
         mid[2] += pos.getZ(j) / 3;
       }
     }
-    const color = colorOf(surf.getX(i), tone.getX(i), tone.getY(i), tone.getZ(i), look, mid);
+    const kind = surf.getX(i);
+    const color = colorOf(kind, tone.getX(i), tone.getY(i), tone.getZ(i), look, mid);
     glow[i] = surf.getY(i);
-    tone.setXYZ(i, ...(glow[i] ? color : lighter(color)));
+    tone.setXYZ(i, ...(glow[i] ? color : lighter(color, kind === 1 ? LIGHTER.metal : kind === 2 ? LIGHTER.furniture : LIGHTER.other)));
     _v.fromBufferAttribute(pos, i).applyMatrix4(_m);
     _n.fromBufferAttribute(nor, i).applyQuaternion(_q);
     const [sy, sz] = stoutness(_v.y, _v.z);
@@ -141,10 +144,37 @@ function piece(p: Piece, f: GunFrame, look: GunLook, part: number): THREE.Buffer
     pos.setXYZ(i, ...inHand(f, [_v.x, _v.y, _v.z]));
   }
   g.deleteAttribute('surf');
+  g.setAttribute('swell', swell(pos, nor));
   g.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
   g.setAttribute('keep', new THREE.BufferAttribute(glow.slice(), 1)); // what glows keeps its colour in a grey level
   g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
   return g;
+}
+
+/**
+ * What to add to each corner's normal for the way it goes when the gun is drawn bigger (gunGrowth), so
+ * that all the faces that meet there move out alike. Each along its own normal, they would part, and
+ * the top of a box, which is what you see of it from above, would be no wider.
+ */
+function swell(pos: THREE.BufferAttribute, nor: THREE.BufferAttribute): THREE.BufferAttribute {
+  const cell = (v: number) => Math.round(v * 500) + 2 ** 15; // 0 to 2^16, so that three of them make one exact number
+  const corners = new Map<number, { faces: THREE.Vector3[]; at: number[] }>();
+  for (let i = 0; i < pos.count; i++) {
+    const k = cell(pos.getX(i)) * 2 ** 32 + cell(pos.getY(i)) * 2 ** 16 + cell(pos.getZ(i));
+    let c = corners.get(k);
+    if (!c) corners.set(k, (c = { faces: [], at: [] }));
+    c.at.push(i);
+    _n.fromBufferAttribute(nor, i);
+    if (c.faces.every((f) => f.dot(_n) < 0.98)) c.faces.push(_n.clone());
+  }
+  const out = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+  for (const { faces, at } of corners.values()) {
+    _v.set(0, 0, 0);
+    for (let pass = 0; pass < 6; pass++) for (const f of faces) _v.addScaledVector(f, 1 - _v.dot(f));
+    _v.clampLength(0, 2); // a sharp edge would shoot out
+    for (const i of at) out.setXYZ(i, _v.x - nor.getX(i), _v.y - nor.getY(i), _v.z - nor.getZ(i));
+  }
+  return out;
 }
 
 /** The magazine moved so that the end you hold it by is at the origin, and where that end was. */
@@ -181,10 +211,11 @@ function magazine(g: THREE.BufferGeometry, f: GunFrame): Pick<HeldGun, 'mag' | '
 const rgb = (hex: number): [number, number, number] => [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 const times = ([r, g, b]: readonly [number, number, number], k: number): [number, number, number] => [Math.min(1, r * k), Math.min(1, g * k), Math.min(1, b * k)];
 
-/** A colour made lighter, dark ones most, its hue kept: how light a gun in the hand is (CONFIG.look.held.lighter). */
-function lighter(c: readonly [number, number, number]): [number, number, number] {
+const LIGHTER = CONFIG.look.held.lighter;
+/** A colour made lighter, dark ones most, its hue kept. */
+function lighter(c: readonly [number, number, number], by: number): [number, number, number] {
   const l = Math.max(0.02, 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]);
-  return times(c, (1 - (1 - Math.min(1, l)) ** CONFIG.look.held.lighter) / l);
+  return times(c, (1 - (1 - Math.min(1, l)) ** by) / l);
 }
 
 /** The colour of a surface of a gun that looks like `look` (the kinds of surface are art3d/gun/pen.ts Surf). */

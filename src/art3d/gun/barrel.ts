@@ -2,7 +2,7 @@
 // revolver's under-lug), the bolt and the cartridge of every chambering, and the muzzle devices.
 // Rendering only.
 import type { GunFrame } from './frame';
-import { BLACK, BRASS, BRIGHT, COPPER, DARK, RUBBER, STEEL, WRAP, finish, furniture, grey, paint, type GunPen, type Surf } from './pen';
+import { BLACK, BRASS, BRIGHT, COPPER, DARK, GunPen, RUBBER, STEEL, WRAP, finish, furniture, grey, paint, strut, type Surf } from './pen';
 import type { Piece } from './piece';
 
 const BLUED = grey(0.39, 0.9);
@@ -29,7 +29,8 @@ function barrelTube(p: GunPen, id: string, f: GunFrame): void {
   const slide = f.style === 'slide';
   const r0 = barrel * (slide ? Math.min(1.08, k.back) : k.back);
   const r1 = barrel * (slide ? Math.min(1.05, k.front) : k.front);
-  const surf: Surf = id === 'bar_match' ? grey(0.56, 1) : id === 'bar_heavy' ? grey(0.33, 0.6) : id === 'bar_long' ? grey(0.5, 1) : BLUED;
+  const lit = GunPen.small ? 0.14 : 0; // in the game it is what shows you where the gun points
+  const surf: Surf = id === 'bar_match' ? grey(0.56 + lit, 1) : id === 'bar_heavy' ? grey(0.33 + lit, 0.6) : id === 'bar_long' ? grey(0.5 + lit, 1) : grey(0.39 + lit, 0.9);
   const x0 = slide ? -0.95 : -0.5;
   const end = slide ? L + 0.1 : L;
   // The profile: a shoulder at the chamber, then straight, stepped or tapering to the crown.
@@ -384,8 +385,9 @@ function muzzle(p: GunPen, id: string, f: GunFrame, mz: number): void {
       p.part().box(-0.45, -0.15, y - 0.1, -b * 0.8, 0.2, STEEL, { b: 0.03 });
       p.part().side([[-2.6, y - 0.2], [-0.45, y - 0.2], [-0.45, y + 0.2], [-2.6, y + 0.16], [-2.75, y]], 0.34, furniture(1), { b: 0.07, round: true });
       p.part().box(-0.5, -0.36, y - 0.42, y + 0.34, 0.4, STEEL, { b: 0.03 });
-      p.part().side([[-0.36, y - 0.2], [5.3, y - 0.18], [6.3, y + 0.14], [4.6, y + 0.2], [-0.36, y + 0.2]], 0.12, BRIGHT, { b: 0.05 });
-      p.part().side([[0, y + 0.02], [4.4, y + 0.04], [4.4, y + 0.1], [0, y + 0.1]], 0.14, DARK, { b: 0 });
+      const w = 2 * strut(0.06);
+      p.part().side([[-0.36, y - 0.2], [5.3, y - 0.18], [6.3, y + 0.14], [4.6, y + 0.2], [-0.36, y + 0.2]], w, BRIGHT, { b: 0.05 });
+      p.part().side([[0, y + 0.02], [4.4, y + 0.04], [4.4, y + 0.1], [0, y + 0.1]], w + 0.02, DARK, { b: 0 });
       break;
     }
     default:

@@ -30,6 +30,7 @@ export const STEEL = grey(0.5, 0.9);
 export const BRIGHT = grey(0.74, 1);
 export const DARK = grey(0.28, 0.5);
 export const BLACK = grey(0.09, 0.1);
+const RIB = grey(0.17, 0.1);
 export const RUBBER = grey(0.21, 0);
 export const GLASS = paint(0x24404c, 1);
 export const BRASS = paint(0xb08d4a, 1);
@@ -41,14 +42,17 @@ export const WARM_GLOW = paint(0xfff0b8, 0, true);
 type P2 = readonly [number, number];
 type P3 = readonly [number, number, number];
 
-/** Seen from the side at game size (GunPen.small) this would be under a pixel or so. */
+/** At game size (GunPen.small) this would be under a pixel or so, from above (in the hand) and from the side (on the floor). */
 function tooSmall(g: THREE.BufferGeometry): boolean {
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!;
   const long = max.x - min.x;
-  const tall = max.y - min.y;
-  return long * tall < 0.45 || Math.min(long, tall) < 0.12;
+  const speck = (across: number, area: number) => long * across < area || Math.min(long, across) < 0.12;
+  return speck(max.y - min.y, 0.45) && speck(max.z - min.z, 0.35);
 }
+
+/** The radius of a strut, handle or blade: at game size never so thin that it comes and goes along its length. */
+export const strut = (r: number): number => (GunPen.small ? Math.max(r, 0.26) : r);
 
 /** A turned profile without its small steps, for game size. */
 function plainer(prof: readonly P2[]): readonly P2[] {
@@ -241,7 +245,12 @@ export class GunPen {
   teeth(x0: number, x1: number, y: number, w: number, surf: Surf, o: { down?: boolean; h?: number } = {}): this {
     const h = o.h ?? 0.17;
     const dir = o.down ? -1 : 1;
-    if (GunPen.small) return this.box(x0, x1, Math.min(y, y + dir * h), Math.max(y, y + dir * h), w * 0.9, surf);
+    if (GunPen.small) {
+      this.box(x0, x1, Math.min(y, y + dir * h), Math.max(y, y + dir * h), w * 0.9, surf);
+      // Fewer and wider gaps, painted on: ribs you can make out from above. Too fine to draw without the graphics card.
+      if (!o.down && !GunPen.coarse) for (let x = x0 + 0.9; x < x1 - 0.9; x += 1.8) this.keep().add(new THREE.PlaneGeometry(0.6, w * 0.9).rotateX(-Math.PI / 2).translate(x + 0.3, y + h + 0.01, 0), RIB);
+      return this;
+    }
     const lo = Math.min(y, y + dir * h * 0.5);
     this.box(x0, x1, lo, lo + h * 0.5, w * 0.8, surf, { b: 0.015 });
     const pitch = 0.39;

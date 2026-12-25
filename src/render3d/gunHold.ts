@@ -18,9 +18,13 @@ export function gunScale(oal: number): number {
 /** Up to here from the bore (inches, up and across) a gun is made stouter; what is further out only moves out. */
 const TALL = 0.95;
 const WIDE = 0.6;
-const stouter = (v: number, upTo: number) => {
-  const a = Math.abs(v);
-  return Math.sign(v) * (a <= upTo ? a * T.thick : a + upTo * (T.thick - 1));
+/** ... but a barrel, this far out, less than what it comes out of: from above, that step is what makes it a gun. */
+const SLIM = 0.36;
+const REST = (WIDE * T.wide - SLIM * T.slim) / (WIDE - SLIM);
+const taller = (y: number) => Math.sign(y) * (Math.abs(y) <= TALL ? Math.abs(y) * T.tall : Math.abs(y) + TALL * (T.tall - 1));
+const wider = (z: number) => {
+  const a = Math.abs(z);
+  return Math.sign(z) * (a <= SLIM ? a * T.slim : a <= WIDE ? SLIM * T.slim + (a - SLIM) * REST : a + WIDE * (T.wide - 1));
 };
 
 /** The middle of the right hand on the grip, gun axes (art3d/gun/frame.ts), inches. */
@@ -33,11 +37,11 @@ const handOn = (f: GunFrame): V3 => [f.grip.x + 0.42, f.grip.y - 1.25, 0];
 export function inHand(f: GunFrame, [x, y, z]: V3): [number, number, number] {
   const k = gunScale(f.oal);
   const h = handOn(f);
-  return [(x - h[0]) * k, -stouter(z, WIDE) * k, (stouter(y, TALL) - stouter(h[1], TALL)) * k];
+  return [(x - h[0]) * k, -wider(z) * k, (taller(y) - taller(h[1])) * k];
 }
 
 /** How a surface turns when the gun is made stouter there: its normal is multiplied by this, then made 1 long. */
-export const stoutness = (y: number, z: number): readonly [number, number] => [Math.abs(y) <= TALL ? 1 / T.thick : 1, Math.abs(z) <= WIDE ? 1 / T.thick : 1];
+export const stoutness = (y: number, z: number): readonly [number, number] => [Math.abs(y) <= TALL ? 1 / T.tall : 1, Math.abs(z) <= SLIM ? 1 / T.slim : Math.abs(z) <= WIDE ? 1 / REST : 1];
 
 /** Where things are on a held gun: px from the right hand, three's axes (as inHand gives). */
 export interface HoldPoints {
@@ -111,8 +115,9 @@ export interface Lean {
 }
 
 /**
- * The angle they hold a gun at: never level. `aim` is 0 (ready) to 1 (at the eye); `habit` -1 to 1 is
- * the person's own way of it; `time` (s) makes it breathe.
+ * The angle they hold a gun at: upright, so from above you see the top of it, but never quite level.
+ * `aim` is 0 (ready) to 1 (at the eye); `habit` -1 to 1 is the person's own way of it; `time` (s) makes
+ * it breathe.
  */
 export function gunLean(aim: number, sprint: boolean, habit: number, time: number): Lean {
   const mix = (o: { ready: number; aim: number; sprint: number }) => (sprint ? o.sprint : o.ready + (o.aim - o.ready) * clamp(aim, 0, 1));

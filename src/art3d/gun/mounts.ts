@@ -1,7 +1,7 @@
 // What goes on the outside: sights and scopes, foregrips and bipods, lasers and lights.
 // Rendering only.
 import type { GunFrame } from './frame';
-import { BLACK, BRIGHT, DARK, GLASS, GREEN_GLOW, GunPen, RED_GLOW, RUBBER, STEEL, WARM_GLOW, furniture, grey, type Surf } from './pen';
+import { BLACK, BRIGHT, DARK, GLASS, GREEN_GLOW, RED_GLOW, RUBBER, STEEL, WARM_GLOW, furniture, grey, strut, type GunPen, type Surf } from './pen';
 import type { Piece } from './piece';
 
 const FUR = furniture(1);
@@ -12,7 +12,7 @@ const BODY_HI = grey(0.38, 0.6);
 
 function rearSight(p: GunPen, night: boolean, slide: boolean): void {
   if (slide) {
-    p.bar([[-0.36, -0.04], [0.36, -0.04], [0.36, 0.2], [0.09, 0.2], [0.09, 0.08], [-0.09, 0.08], [-0.09, 0.2], [-0.36, 0.2]], -0.16, 0.16, DARK, { b: 0.025 });
+    p.keep().bar([[-0.36, -0.04], [0.36, -0.04], [0.36, 0.2], [0.09, 0.2], [0.09, 0.08], [-0.09, 0.08], [-0.09, 0.2], [-0.36, 0.2]], -0.16, 0.16, DARK, { b: 0.025 });
     if (night) for (const z of [-0.22, 0.22]) p.part().rodX(-0.18, 0.05, 0.05, GREEN_GLOW, { y: 0.11, z });
     return;
   }
@@ -173,8 +173,8 @@ function under(p: GunPen, id: string): void {
       p.box(-0.62, 0.62, -0.34, 0.06, 1.0, DARK, { b: 0.06 });
       p.part().rodX(-0.5, 0.5, 0.2, STEEL, { y: -0.44 });
       for (const s of [-1, 1]) {
-        p.part().rod([0.1, -0.5, s * 0.3], [0.45, -2.5, s * 1.15], GunPen.small ? 0.27 : 0.17, STEEL);
-        p.part().rod([0.42, -2.35, s * 1.09], [0.72, -4.0, s * 1.82], GunPen.small ? 0.27 : 0.1, BRIGHT);
+        p.part().rod([0.1, -0.5, s * 0.3], [0.45, -2.5, s * 1.15], strut(0.17), STEEL);
+        p.part().rod([0.42, -2.35, s * 1.09], [0.72, -4.0, s * 1.82], strut(0.1), BRIGHT);
         p.part().rod([0.4, -2.2, s * 1.02], [0.47, -2.62, s * 1.2], 0.22, DARK);
         p.part().ball(0.74, -4.08, s * 1.85, 0.21, RUBBER);
       }

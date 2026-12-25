@@ -7,6 +7,7 @@
 // Rendering only.
 import Phaser from 'phaser';
 import * as THREE from 'three';
+import { GunPen } from '../art3d/gun/pen';
 import { CONFIG } from '../config';
 import { inkMaterial, setGrey, setSampling } from './materials';
 import { hideFromCameras, SOFTWARE_GL } from '../ui/resolution';
@@ -38,6 +39,7 @@ export function sharedRenderer(): Shared | null {
   if (shared || failed) return shared;
   try {
     THREE.ColorManagement.enabled = false;
+    GunPen.coarse = SOFTWARE_GL;
     const r = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: false, alpha: true });
     r.setPixelRatio(1);
     r.outputColorSpace = THREE.LinearSRGBColorSpace;
